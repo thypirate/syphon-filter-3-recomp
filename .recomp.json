@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "SyphonFilter3",
+  "system": "PS1",
+  "type": "recomp",
+  "toolchain": "psxrecomp",
+  "status": "exploring",
+  "project": "SyphonFilter3Recomp",
+  "original": {
+    "region": "USA",
+    "serial": "SCUS-94640"
+  }
+}
