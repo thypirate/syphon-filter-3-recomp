@@ -7,6 +7,11 @@ right address. Code bytes are copied unchanged.
 Usage:
   python3 -I scripts/psxexe_to_elf.py <SCUS_xxx.xx> <out.elf>
   python3 -I scripts/psxexe_to_elf.py --raw <file.ovl> --load 0x80xxxxxx [--entry 0x...] <out.elf>
+  python3 -I scripts/psxexe_to_elf.py <SCUS_xxx.xx> <out.elf> --overlay INIT.OVL@0x8015E978 ...
+
+--overlay copies an overlay into the EXE image at its load address, producing a snapshot of RAM for
+one game phase. The target range must be all zero in the EXE (the reserved overlay arena) and inside
+the image; anything else is refused, so a wrong address cannot silently overwrite code.
 """
 
 import argparse
@@ -47,6 +52,7 @@ def main():
     p.add_argument("--raw", action="store_true", help="headerless overlay; requires --load")
     p.add_argument("--load", type=lambda s: int(s, 0))
     p.add_argument("--entry", type=lambda s: int(s, 0))
+    p.add_argument("--overlay", action="append", default=[], metavar="FILE@ADDR")
     a = p.parse_args()
     data = a.src.read_bytes()
     if a.raw:
@@ -56,6 +62,17 @@ def main():
         assert data[:8] == b"PS-X EXE", "not a PS-X EXE"
         entry, _gp, load, size = struct.unpack_from("<4I", data, 0x10)
         code = data[0x800 : 0x800 + size]
+    code = bytearray(code)
+    for spec in a.overlay:
+        path, addr = spec.rsplit("@", 1)
+        addr = int(addr, 0)
+        blob = Path(path).read_bytes()
+        lo, hi = addr - load, addr - load + len(blob)
+        assert 0 <= lo and hi <= len(code), f"{path} @ {addr:#x} falls outside the image"
+        assert not any(code[lo:hi]), f"{path} @ {addr:#x} would overwrite non-zero bytes"
+        code[lo:hi] = blob
+        print(f"  overlay {Path(path).name}: 0x{addr:08x}-0x{addr + len(blob):08x}")
+    code = bytes(code)
     a.out.write_bytes(build_elf(code, load, entry))
     print(f"{a.out}: load=0x{load:08x} size=0x{len(code):x} entry=0x{entry:08x}")
 

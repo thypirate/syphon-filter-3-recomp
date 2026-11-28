@@ -1,0 +1,89 @@
+{
+  "schema": "psxrecomp AOT methods v1",
+  "game_id": "SCUS-94640",
+  "disc_hashes": {
+    "sha1": "4abe30077c2b449ea68239083df7932d47ae0b69"
+  },
+  "cross_image_call_roots": true,
+  "checks": [
+    {
+      "method": "words",
+      "file": "SCUS_946.40",
+      "file_offset": "0x800",
+      "base": "0x80010000",
+      "values": {
+        "0x8002adb8": "0x3c058016",
+        "0x8002adbc": "0x24a5e978",
+        "0x8002b048": "0x3c058016",
+        "0x8002b04c": "0x24a5e978",
+        "0x8002c610": "0x3c058015",
+        "0x8002c614": "0x24a50950",
+        "0x8002bd38": "0x3c058014",
+        "0x8002bd3c": "0x24a56950",
+        "0x8002bc88": "0x3c058014",
+        "0x8002bc8c": "0x24a56950",
+        "0x8002bed8": "0x3c048016",
+        "0x8002bedc": "0x24849188",
+        "0x8002bee8": "0x3c048016",
+        "0x8002beec": "0x2484e978"
+      }
+    },
+    {
+      "method": "pointer_strings",
+      "file": "SCUS_946.40",
+      "file_offset": "0x800",
+      "base": "0x80010000",
+      "table": "0x8010f594",
+      "strings": [
+        "TOKYO", "JUNGLE", "JUNGLE3", "AFRICA1", "AFRICA2", "AFGHAN2", "LONDON1", "JUNGLE2",
+        "LONDON2", "LONDON3", "AFGHAN1", "AFGHAN3", "TRIAGE1", "TRIAGE2", "SNOWCAMP", "RIDGE",
+        "MCAVES", "SENATE", "SENATE2", "ARENA01", "ARENA02", "ARENA03", "ARENA04", "ARENA05",
+        "ARENA06", "ARENA07", "ARENA08", "ARENA09", "ARENA10", "ARENA11", "ARENA12", "ARENA13",
+        "ARENA14", "ARENA15", "ARENA16", "ARENA17", "ARENA18", "ARENA19", "ARENA20"
+      ]
+    }
+  ],
+  "images": [
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/INIT.OVL"],
+      "load_addr": "0x8015E978",
+      "allow_missing": true
+    },
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/TITLE.OVL"],
+      "load_addr": "0x80150950",
+      "allow_missing": true,
+      "entries": ["0x80156b24"]
+    },
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/TITLE2.OVL"],
+      "load_addr": "0x80150950",
+      "allow_missing": true,
+      "entries": ["0x80156fd8", "0x80159de8", "0x80159fd0"]
+    },
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/MOVIE.OVL"],
+      "load_addr": "0x80146950",
+      "allow_missing": true
+    },
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/MENU.OVL"],
+      "load_addr": "0x80146950",
+      "allow_missing": true,
+      "entries": ["0x8014f51c"]
+    },
+    {
+      "method": "fixed_address_files",
+      "files": ["BIN/MENU2.OVL"],
+      "load_addr": "0x80146950",
+      "allow_missing": true,
+      "entries": ["0x8014f07c"]
+    }
+  ],
+  "expected_records": 6
+}
