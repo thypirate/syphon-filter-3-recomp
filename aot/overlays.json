@@ -1,6 +1,7 @@
 {
   "schema": "psxrecomp AOT methods v1",
   "game_id": "SCUS-94640",
+  "static_output": "generated/overlays_static.c",
   "disc_hashes": {
     "sha1": "4abe30077c2b449ea68239083df7932d47ae0b69"
   },
@@ -35,54 +36,110 @@
       "base": "0x80010000",
       "table": "0x8010f594",
       "strings": [
-        "TOKYO", "JUNGLE", "JUNGLE3", "AFRICA1", "AFRICA2", "AFGHAN2", "LONDON1", "JUNGLE2",
-        "LONDON2", "LONDON3", "AFGHAN1", "AFGHAN3", "TRIAGE1", "TRIAGE2", "SNOWCAMP", "RIDGE",
-        "MCAVES", "SENATE", "SENATE2", "ARENA01", "ARENA02", "ARENA03", "ARENA04", "ARENA05",
-        "ARENA06", "ARENA07", "ARENA08", "ARENA09", "ARENA10", "ARENA11", "ARENA12", "ARENA13",
-        "ARENA14", "ARENA15", "ARENA16", "ARENA17", "ARENA18", "ARENA19", "ARENA20"
+        "TOKYO",
+        "JUNGLE",
+        "JUNGLE3",
+        "AFRICA1",
+        "AFRICA2",
+        "AFGHAN2",
+        "LONDON1",
+        "JUNGLE2",
+        "LONDON2",
+        "LONDON3",
+        "AFGHAN1",
+        "AFGHAN3",
+        "TRIAGE1",
+        "TRIAGE2",
+        "SNOWCAMP",
+        "RIDGE",
+        "MCAVES",
+        "SENATE",
+        "SENATE2",
+        "ARENA01",
+        "ARENA02",
+        "ARENA03",
+        "ARENA04",
+        "ARENA05",
+        "ARENA06",
+        "ARENA07",
+        "ARENA08",
+        "ARENA09",
+        "ARENA10",
+        "ARENA11",
+        "ARENA12",
+        "ARENA13",
+        "ARENA14",
+        "ARENA15",
+        "ARENA16",
+        "ARENA17",
+        "ARENA18",
+        "ARENA19",
+        "ARENA20"
       ]
     }
   ],
   "images": [
     {
       "method": "fixed_address_files",
-      "files": ["BIN/INIT.OVL"],
+      "files": [
+        "BIN/INIT.OVL"
+      ],
       "load_addr": "0x8015E978",
       "allow_missing": true
     },
     {
       "method": "fixed_address_files",
-      "files": ["BIN/TITLE.OVL"],
+      "files": [
+        "BIN/TITLE.OVL"
+      ],
       "load_addr": "0x80150950",
       "allow_missing": true,
-      "entries": ["0x80156b24"]
+      "entries": [
+        "0x80156b24"
+      ]
     },
     {
       "method": "fixed_address_files",
-      "files": ["BIN/TITLE2.OVL"],
+      "files": [
+        "BIN/TITLE2.OVL"
+      ],
       "load_addr": "0x80150950",
       "allow_missing": true,
-      "entries": ["0x80156fd8", "0x80159de8", "0x80159fd0"]
+      "entries": [
+        "0x80156fd8",
+        "0x80159de8",
+        "0x80159fd0"
+      ]
     },
     {
       "method": "fixed_address_files",
-      "files": ["BIN/MOVIE.OVL"],
+      "files": [
+        "BIN/MOVIE.OVL"
+      ],
       "load_addr": "0x80146950",
       "allow_missing": true
     },
     {
       "method": "fixed_address_files",
-      "files": ["BIN/MENU.OVL"],
+      "files": [
+        "BIN/MENU.OVL"
+      ],
       "load_addr": "0x80146950",
       "allow_missing": true,
-      "entries": ["0x8014f51c"]
+      "entries": [
+        "0x8014f51c"
+      ]
     },
     {
       "method": "fixed_address_files",
-      "files": ["BIN/MENU2.OVL"],
+      "files": [
+        "BIN/MENU2.OVL"
+      ],
       "load_addr": "0x80146950",
       "allow_missing": true,
-      "entries": ["0x8014f07c"]
+      "entries": [
+        "0x8014f07c"
+      ]
     }
   ],
   "expected_records": 6
