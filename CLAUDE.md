@@ -1,0 +1,96 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this repo is
+
+An investigation and static-recompilation project for **Syphon Filter 3 (USA), SCUS-94640**, built on the
+[PSXRecomp](https://github.com/mstan/psxrecomp) framework (PolyForm Noncommercial 1.0.0). Two goals, in order:
+
+1. **Understand** how the shipped game works (boot EXE, overlays, disc streaming, main loop) using REA on the
+   original bytes. Findings go to `scratchpad.md` with addresses and evidence.
+2. **Reproduce and test**: recompile it with PSXRecomp and check the native build against the Beetle PSX
+   reference (`psx-beetle`) running the same disc.
+
+The repo uses PSXRecomp's New Project Layout (scaffolded by `psxrecomp/tools/new_project_layout/setup_project.sh`
+on 2026-11-28): game code and config at the root, `psxrecomp/` as a root-level submodule. `recomp-ui` was
+declined (no launcher/wizard yet); add it later with `git submodule add -b master
+https://github.com/RetroPortingToolKit/recomp-ui.git recomp-ui` if a launcher is wanted.
+
+## Commands
+
+```bash
+# Disc → files (read-only; disc is untrusted data, always run Python with -I)
+python3 -I scripts/extract_disc.py "disc/Syphon Filter 3 (USA).bin" analysis/extracted
+# Boot EXE / overlay → ELF32 MIPS LE, so Ghidra (via REA) loads it at the right address
+python3 -I scripts/psxexe_to_elf.py disc/SCUS_946.40 build/SCUS_946.40.elf
+python3 -I scripts/psxexe_to_elf.py --raw analysis/extracted/BIN/MENU.OVL --load 0x80XXXXXX build/MENU.OVL.elf
+
+# Re-probe disc identity + first-pass JAL seeds (rewrites game.toml identity, catalog, seeds)
+python3 psxrecomp/tools/new_project_layout/probe_disc.py "disc/Syphon Filter 3 (USA).cue" \
+  --write-game-toml game.toml --write-catalog catalog_identity.json \
+  --write-seeds seeds/ghidra_funcs.txt --disc-rel "disc/Syphon Filter 3 (USA).cue" --out-dir disc --players 1
+
+# PSXRecomp pipeline (see psxrecomp/docs/GAME_PROJECT_SETUP.md "Local development loop")
+./psxrecomp/tools/ci/build_emitters.sh
+python3 psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
+python3 psxrecomp/psxrecomp_cli.py rebuild  --config game.toml --project-root . --build-dir build-release --no-pgo
+python3 tools/sync_symbols.py          # symbols.toml → psx_symbols.h
+```
+
+Use `rebuild`, not a bare `cmake --build`: only `rebuild` stages `overlay_toolchain/`, without which every
+overlay gap stays interpreted.
+
+## Layout
+
+- `disc/` (gitignored): symlinks to the dump in `~/Downloads/Syphon Filter 3 (USA)/` plus the boot EXE the
+  probe extracted. `bios/SCPH1001.BIN` (gitignored) → `~/Downloads/SCPH1001.BIN`.
+- `analysis/` (gitignored): files ripped off the disc (`analysis/extracted/`, `manifest.tsv`). Never commit.
+- `build/` (gitignored): analysis ELFs and other local build output.
+- `game.toml`, `catalog_identity.json`, `disc_probe.json`, `.recomp.json`, `seeds/`, `symbols.toml`,
+  `codegen_setup.*`, `CMakeLists.txt`: PSXRecomp title config, scaffold-generated; edit by hand as the
+  investigation produces evidence.
+- `generated/`: recompiled game C. **Committed** (release CI builds from it), **never hand-edited**.
+- `evidence/`: exported REA evidence bundles that back claims in `scratchpad.md`.
+- `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.
+
+## Investigation workflow (REA)
+
+- REA analyses MIPS only through its **Ghidra** provider. REA's MCP server needs `GHIDRA_INSTALL_DIR`
+  pointing at `$(brew --prefix ghidra)/libexec` (Ghidra 12.2, Homebrew) in its launch environment.
+- REA's raw-binary loader has no MIPS option, so wrap code with `scripts/psxexe_to_elf.py` and open the ELF.
+  The wrapper copies the bytes unchanged; addresses in REA equal PS1 RAM addresses.
+- Overlays (`BIN/*.OVL`) have **no header**. Their first word is a small integer (MENU 7, MENU2 8, MOVIE 9,
+  TITLE2 0xB, TITLE 0xC, INIT 0) — its meaning and the load address must come from the loader in the boot
+  EXE, not from guessing.
+- When finished, export evidence to `evidence/` and `close_binary`.
+
+## Testing against the original
+
+PSXRecomp runs two independent processes with the same JSON debug protocol: `psx-runtime` (recompiled,
+TCP 4370) and `psx-beetle` (Beetle PSX reference, TCP 4380). Tests drive both to the same milestone and
+compare via the protocol (`read_ram`, `screenshot`, `fntrace_*`, …). Do not share input in lockstep; do not
+fall back to another emulator. Test tiers: coverage (every function found statically is recompiled or
+listed with a reason) → boot smoke (N frames, no unimplemented-instruction/hardware gap) → differential
+(screenshots/RAM at milestones vs Beetle). Tests skip when the disc or BIOS is absent.
+
+## Project Boundaries
+
+- **Never commit** disc images, the BIOS, files extracted from the disc, or runtime dumps. The `.gitignore`
+  from the scaffold covers `/disc/ /bios/ /analysis/ *.bin *.cue SCPH*.BIN`; keep it that way. Paths in
+  committed files are repo-relative (`disc/...`), never `/Users/...`.
+- **Never modify generated code.** A wrong `generated/` file means fixing the recompiler or config.
+- **Framework rules apply.** `psxrecomp/CLAUDE.md` is the framework's constitution: faithful core over
+  per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing
+  is not. Framework fixes belong upstream in `psxrecomp`, not as patches here.
+- **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
+  server observation. Anything else is listed under open questions. Static analysis never counts as having
+  observed execution.
+- **Local only.** No GitHub remote or CI until the user asks. Non-commercial use only (PolyForm NC).
+
+## Conventions
+
+- `scratchpad.md` is the running log: baseline facts, findings, decisions, progress log, open questions.
+  Update it at the end of each session.
+- Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`.
+- Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.
