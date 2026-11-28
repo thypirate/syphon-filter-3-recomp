@@ -90,3 +90,6 @@ starvation_dump.jsonl
 !/disc_probe.*.json
 !/disc_set.json
 !/.recomp.json
+
+# REA evidence bundles contain decompiled game code (disc-derived) — local only
+/evidence/

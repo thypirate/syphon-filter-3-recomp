@@ -51,7 +51,8 @@ overlay gap stays interpreted.
   `codegen_setup.*`, `CMakeLists.txt`: PSXRecomp title config, scaffold-generated; edit by hand as the
   investigation produces evidence.
 - `generated/`: recompiled game C. **Committed** (release CI builds from it), **never hand-edited**.
-- `evidence/`: exported REA evidence bundles that back claims in `scratchpad.md`.
+- `evidence/` (gitignored): exported REA evidence bundles backing claims in `scratchpad.md`. They hold
+  decompiled game code, so they stay local like other disc-derived data; `scratchpad.md` cites their IDs.
 - `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.
 
 ## Investigation workflow (REA)
@@ -63,7 +64,8 @@ overlay gap stays interpreted.
 - Overlays (`BIN/*.OVL`) have **no header**. Their first word is a small integer (MENU 7, MENU2 8, MOVIE 9,
   TITLE2 0xB, TITLE 0xC, INIT 0) — its meaning and the load address must come from the loader in the boot
   EXE, not from guessing.
-- When finished, export evidence to `evidence/` and `close_binary`.
+- When finished, `export_evidence_bundle` to `evidence/<date>-<topic>.json` and `close_binary`.
+- Map RAM addresses to file offsets in the boot EXE with `offset = addr - 0x80010000 + 0x800`.
 
 ## Testing against the original
 
