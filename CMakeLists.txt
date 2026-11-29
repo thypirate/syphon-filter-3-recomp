@@ -38,7 +38,17 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
     set(PSX_PRELOADED_MODS "NONE")
 endif()
 
+# PGXP hook flavor: sub-pixel vertex positions, perspective-correct textures and the PGXP depth buffer
+# become available ([video] geometry_correction / perspective_texturing, player PGXP settings). The
+# committed generated/ C already carries the PGXP_*() hook sites, so only the compile define changes.
+option(SF3_PGXP "Build the runtime as the PGXP hook flavor" OFF)
+set(_SF3_PGXP_ARG "")
+if(SF3_PGXP)
+    set(_SF3_PGXP_ARG PGXP)
+endif()
+
 psxrecomp_add_game_runtime(psx-runtime
+    ${_SF3_PGXP_ARG}
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     # ENABLE_NETPLAY_IF_PRESENT
     # NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"

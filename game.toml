@@ -54,7 +54,8 @@ aspect_ratio = "4:3"
 #   vsync off: the runtime's wall-clock pacer keeps the 60 Hz cadence. With vsync on, the pacer and the
 #   driver both pace each frame: 54.7 fps and 7.2 ms blocked in the swap. Off: 60.0 fps, 0.55 ms.
 #   Cost: possible tearing. Modelled pad-read -> swap lag 25.5 ms -> 17.2 ms.
-window_width = 960
+# 1280 (was 960): the live test asked for a bigger picture; fullscreen launchers fill the display instead.
+window_width = 1280
 internal_resolution = "720p"
 supersample = 1.0
 antialiasing_mode = "off"
@@ -65,7 +66,15 @@ render_thread = false
 present_thread = false
 
 [controller]
-default_mode = "digital"
+# Analog, locked: Syphon Filter 3 reads the DualShock's left stick for movement (checked 2026-11-29: with the pad
+# held in analog mode, ly=0 walks Gabe forward in the Tokyo hotel lobby). Unlocked, the emulated DualShock powers on
+# digital like a real one (Analog LED off) and the game never switches it, so the stick only drove an 8-way
+# D-pad fold.
+default_mode = "analog"
+lock_mode = true
+# 20% radial deadzone (raw SDL units, 32767 = full tilt) for the D-pad fold and the analog sticks alike. The
+# runtime's 10% default let a worn Xbox One stick that rests just off centre walk Gabe on its own (live test).
+deadzone = 6554
 
 # Online mount gate: digests + track count + optional TOC fingerprint
 # (see docs/NETPLAY.md).

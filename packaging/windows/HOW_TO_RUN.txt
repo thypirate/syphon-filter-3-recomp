@@ -1,0 +1,22 @@
+Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
+
+1. Put your USA CUE and its BIN together in Downloads\Syphon Filter 3 (USA)\
+   and your SCPH1001.BIN in Downloads. Or pass both paths to any launcher:
+     Play_1080p.cmd "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
+2. Double-click a launcher:
+
+   Play_720p.cmd / Play_1080p.cmd / Play_1440p.cmd         in a window
+   Play_1080p_Fullscreen.cmd / Play_1440p_Fullscreen.cmd   borderless fullscreen
+   Play_1080p_Filtered.cmd                                 window, filtered textures
+   Play_1080p_Fullscreen_Filtered.cmd / Play_1440p_Fullscreen_Filtered.cmd
+
+   "Filtered" smooths the textures (less blocky up close) while keeping the
+   original textures and look. Without it textures are the sharp PS1 texels.
+
+   Pick the highest resolution that still runs smoothly on your PC.
+   Fullscreen usually has less input lag than a window.
+
+Controller: the pad is a DualShock locked in analog mode; the left stick moves
+Gabe with a 20% deadzone, so a worn stick should not walk on its own.
+
+Cross-built on macOS (MinGW-w64); VERSION.txt names the source revision.

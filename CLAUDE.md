@@ -73,8 +73,14 @@ cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/tool
   -DPSXRECOMP_REQUIRE_GAME_C=ON -DPSX_EXECUTION_PROFILE=ENHANCED && ninja -C build-windows
 ```
 
-The exe imports only system DLLs + UCRT. Package = `build-windows-x64/` (exe, game.toml, game_options.toml,
-assets/, bios/, mods/bundled/, licences, `Play_720p.cmd`) zipped as `SyphonFilter3-Windows-x64.zip`.
+The exe imports only system DLLs + UCRT. `scripts/package_windows.sh` assembles `build-windows-x64/` (exe, staged
+config/assets/bios/mods, licences, `packaging/windows/` launchers + HOW_TO_RUN, VERSION.txt) and zips it as
+`SyphonFilter3-Windows-x64.zip`. Launchers: `Play_{720p,1080p,1440p}[_Fullscreen][_Filtered].cmd` over one
+`launch.cmd` (fullscreen = `--game-mode`; filtered = `PSX_TEXTURE_FILTER=2` stable filtering).
+
+PGXP (`-DSF3_PGXP=ON`, CMake option in `CMakeLists.txt`) builds and holds 60 fps at 1080p, but only ~7% of Tokyo
+lobby triangles get precise vertices (`geom_correction`: word lookups mostly `partial`), so it does not fix the
+wobble or the 8:14 hand/gun draw-order flips yet; not shipped. Details in the scratchpad.
 
 Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-exact; native reaches game entry
 200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two
