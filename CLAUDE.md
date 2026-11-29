@@ -81,10 +81,12 @@ Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-e
 ReadTOCs, plus its motor spin-up penalty), not from the game. The game phase runs within ~1.8%.
 Align comparisons at game EXE entry (`0x800FB368`).
 
-Open divergence (input-locked run, rel = frames after game entry): native skips the intro movie. At rel 405 the
-game's first far SeekL (50:21:06) completes; Beetle then re-Setlocs 50:21:06 and streams the movie at 51:54:39
-(ReadS), while native retries Setmode/Setloc 51:54:39/SeekL every ~28 frames, gives up at rel 694 and goes
-straight to the title menu. Logs: `analysis/oracle/cdcmds3-title/`, screenshots `analysis/oracle/ishots/`.
+Input-locked status (rel = frames after game entry): since fork `17ac4749` (SeekL/SeekP no longer report Read;
+Beetle's standby model) native plays the intro movie and makes the same 18 game-state writes as Beetle, same PCs
+and order, through title, menu, briefing and gameplay (`analysis/oracle/ilock2-seekstat/`). Open divergence: native
+leaves the title on the Cross press at rel 900 (state write at 912), Beetle ignores 900 and 1020 and takes 1140
+(1148); everything after is shifted by that. Beetle also re-reads 50:21:06 once more before the movie ReadS
+(`analysis/oracle/cdcmds5-seekstat/`); native does not.
 
 psx-beetle: built per `psxrecomp/docs/beetle-macos.md`. Beetle checkout `~/Desktop/workspace/beetle-psx`
 (`5759277b` + the 7 `docs/beetle_*.patch` hooks), symlinked as `psxrecomp/beetle-psx`; binary
