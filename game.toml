@@ -42,6 +42,21 @@ overlay_cache = true
 [video]
 renderer = "opengl"
 aspect_ratio = "4:3"
+# Measured 2026-11-29 with scripts/perf_probe.py (gameplay, visible window, 60 Hz panel):
+#   internal_resolution 720p = 3x the 240-line native height; holds 60.0 fps. The player's own Internal
+#   resolution setting still wins (4x when none is saved), so a machine wanting 720p also saves it.
+#   vsync off: the runtime's wall-clock pacer keeps the 60 Hz cadence. With vsync on, the pacer and the
+#   driver both pace each frame: 54.7 fps and 7.2 ms blocked in the swap. Off: 60.0 fps, 0.55 ms.
+#   Cost: possible tearing. Modelled pad-read -> swap lag 25.5 ms -> 17.2 ms.
+window_width = 960
+internal_resolution = "720p"
+supersample = 1.0
+antialiasing_mode = "off"
+dynamic_resolution = false
+low_latency_input = true
+vsync = "off"
+render_thread = false
+present_thread = false
 
 [controller]
 default_mode = "digital"

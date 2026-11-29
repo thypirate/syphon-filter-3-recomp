@@ -40,7 +40,17 @@ python3 tools/sync_symbols.py          # symbols.toml → psx_symbols.h
 # Boot smoke test: headless run with SCPH1001 + debug server; PASS = clean quit, frames advanced,
 # reached --expect-state (default 4 = title). Output (screenshots, run report) in analysis/smoke/.
 python3 scripts/smoke_boot.py --seconds 40
+
+# Frame rate + input latency with the real OpenGL renderer (A/B via the runtime's env knobs). Gameplay is
+# reached by pressing Cross 5x (title -> One Player -> cutscene -> briefing -> Tokyo). --window visible to
+# confirm (macOS can pace hidden windows differently). Results append to analysis/perf/results.jsonl.
+python3 scripts/perf_probe.py --label NAME --window visible --warmup 60 --measure 30 \
+  --press 15:BFFF --press 23:BFFF --press 31:BFFF --press 39:BFFF --press 47:BFFF [--env PSX_VSYNC=1 ...]
 ```
+
+Video baseline (`game.toml [video]`): 720p, vsync off, low-latency input, measured to hold 60.0 fps
+(see scratchpad). The player's Internal resolution setting overrides the title's (4x when unsaved), so
+this machine also has `build-release/settings.toml` with `internal_resolution='3x'`.
 
 `rebuild` makes a Release binary: no debug TCP listener unless `PSX_DEBUG_SERVER=1` is set (the smoke test
 does this). The debug server takes one JSON command per connection. The runtime's flags are `--headless`,
