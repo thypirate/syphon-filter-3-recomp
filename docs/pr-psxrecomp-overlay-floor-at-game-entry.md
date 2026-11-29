@@ -48,3 +48,5 @@ undefined symbols. A Linux CI run would be the complete check.
 
 Not tested: other titles that set `overlay_region_floor` (Driver 2 is named in the code comment). For them, the
 override now takes effect at game entry instead of at power-on.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
