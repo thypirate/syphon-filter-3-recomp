@@ -95,3 +95,6 @@ starvation_dump.jsonl
 # Recompiled game C (476 MB, disc-derived). Regenerate with `psxrecomp_cli.py generate` (~1 min).
 # Not committed: same setup-host model as the other SF3 port (players generate locally).
 /generated/
+
+# Local working notes (decision 2026-11-29): kept on disk, not committed.
+/scratchpad.md
