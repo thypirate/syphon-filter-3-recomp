@@ -53,6 +53,10 @@ python3 scripts/beetle_compare.py --label NAME [--compare-only]
 
 # Timing vs Beetle: frame-locked write traces, guest-cycle anchors, CD command sequences.
 python3 scripts/beetle_framelock.py --native-exe build-reference/SyphonFilter3_Recompiled --label NAME
+# Input-locked: same pad schedule on both, frames counted from game EXE entry (PSX_INPUT_SCHEDULE, fork branch
+# feat/input-schedule of thypirate/psxrecomp). The title accepts input only after the intro movie (~rel 1140).
+python3 scripts/beetle_framelock.py --schedule inputs/entry_cross.txt --rel-frames 5600 --label NAME \
+  --native-exe build-reference/SyphonFilter3_Recompiled
 python3 scripts/beetle_cycwatch.py [--set shell --hits 64] --native-exe build-reference/SyphonFilter3_Recompiled
 python3 scripts/beetle_cdcmds.py --native-exe build-reference/SyphonFilter3_Recompiled
 ```
@@ -61,6 +65,11 @@ Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-e
 200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two
 ReadTOCs, plus its motor spin-up penalty), not from the game. The game phase runs within ~1.8%.
 Align comparisons at game EXE entry (`0x800FB368`).
+
+Open divergence (input-locked run, rel = frames after game entry): native skips the intro movie. At rel 405 the
+game's first far SeekL (50:21:06) completes; Beetle then re-Setlocs 50:21:06 and streams the movie at 51:54:39
+(ReadS), while native retries Setmode/Setloc 51:54:39/SeekL every ~28 frames, gives up at rel 694 and goes
+straight to the title menu. Logs: `analysis/oracle/cdcmds3-title/`, screenshots `analysis/oracle/ishots/`.
 
 psx-beetle: built per `psxrecomp/docs/beetle-macos.md`. Beetle checkout `~/Desktop/workspace/beetle-psx`
 (`5759277b` + the 7 `docs/beetle_*.patch` hooks), symlinked as `psxrecomp/beetle-psx`; binary

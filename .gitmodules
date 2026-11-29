@@ -1,4 +1,4 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
 	url = https://github.com/thypirate/psxrecomp.git
-	branch = fix/jalr-non-ra-link
+	branch = feat/input-schedule
