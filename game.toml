@@ -38,6 +38,10 @@ strict = true
 window_title = "SyphonFilter3 Recompiled"
 memcard_dir = "saves"
 overlay_cache = true
+# overlay_region_floor stays at its default (EXE text end). Lowering it to 0x10000 makes the game's
+# self-patched per-frame function (0x8001E07C, ~120 instructions) native, but breaks the full LLE BIOS
+# boot: the real shell runs from RAM at 0x80030000 and a cold LLE boot jumps to PC 0 at frame 386
+# (scratchpad 2026-11-29). Keep the default until that is fixed upstream.
 
 [video]
 renderer = "opengl"
