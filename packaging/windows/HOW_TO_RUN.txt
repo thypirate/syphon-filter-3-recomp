@@ -5,13 +5,18 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
      Play_1080p.cmd "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
 2. Double-click a launcher:
 
-   Play_720p.cmd / Play_1080p.cmd / Play_1440p.cmd         in a window
-   Play_1080p_Fullscreen.cmd / Play_1440p_Fullscreen.cmd   borderless fullscreen
-   Play_1080p_Filtered.cmd                                 window, filtered textures
-   Play_1080p_Fullscreen_Filtered.cmd / Play_1440p_Fullscreen_Filtered.cmd
+   Classic (original PS1 rendering, upscaled)
+     Play_720p.cmd / Play_1080p.cmd / Play_1440p.cmd          in a window
+     Play_1080p_Fullscreen.cmd / Play_1440p_Fullscreen.cmd    borderless fullscreen
 
-   "Filtered" smooths the textures (less blocky up close) while keeping the
-   original textures and look. Without it textures are the sharp PS1 texels.
+   Smooth (same models and textures, steadier picture)
+     Play_1080p_Smooth.cmd                                    in a window
+     Play_1080p_Fullscreen_Smooth.cmd / Play_1440p_Fullscreen_Smooth.cmd
+
+   Smooth keeps every vertex at its exact sub-pixel position, so walls,
+   faces and floors stop wobbling and snapping as the camera moves; textures
+   are perspective-correct (no swimming on large walls/floors); a depth
+   buffer decides which surface is in front; textures are gently filtered.
 
    Pick the highest resolution that still runs smoothly on your PC.
    Fullscreen usually has less input lag than a window.

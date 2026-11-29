@@ -75,12 +75,16 @@ cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/tool
 
 The exe imports only system DLLs + UCRT. `scripts/package_windows.sh` assembles `build-windows-x64/` (exe, staged
 config/assets/bios/mods, licences, `packaging/windows/` launchers + HOW_TO_RUN, VERSION.txt) and zips it as
-`SyphonFilter3-Windows-x64.zip`. Launchers: `Play_{720p,1080p,1440p}[_Fullscreen][_Filtered].cmd` over one
-`launch.cmd` (fullscreen = `--game-mode`; filtered = `PSX_TEXTURE_FILTER=2` stable filtering).
+`SyphonFilter3-Windows-x64.zip`. Launchers: `Play_{720p,1080p,1440p}[_Fullscreen][_Smooth].cmd` over one
+`launch.cmd` (fullscreen = `--game-mode`; smooth = PGXP geometry + perspective textures + depth buffer + stable
+texture filtering). The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in `build-windows`); with Smooth off it
+renders like the original.
 
-PGXP (`-DSF3_PGXP=ON`, CMake option in `CMakeLists.txt`) builds and holds 60 fps at 1080p, but only ~7% of Tokyo
-lobby triangles get precise vertices (`geom_correction`: word lookups mostly `partial`), so it does not fix the
-wobble or the 8:14 hand/gun draw-order flips yet; not shipped. Details in the scratchpad.
+PGXP: SF3 packs each projected vertex as x11 | y11 << 11 | (SZ >> 3) << 22 and rebuilds SXY per triangle
+(FUN_8001e07c), which the half-word PGXP engine could not follow (6.8% precise triangles). Fork commit `f980e9dc`
+("pgxp: carry coordinates through bit-field packing") tracks 11-bit coordinate fields at any bit offset: 95.5%
+precise, wall edges move in sub-pixel steps, 60 fps. Measure with `geom_correction` + `screenshot_hires`
+(`screenshot`/`screenshot_file` are native VRAM and blind to PGXP). Details in the scratchpad.
 
 Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-exact; native reaches game entry
 200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two

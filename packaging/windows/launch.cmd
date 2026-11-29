@@ -1,8 +1,9 @@
 @echo off
-rem Shared launcher. The Play_*.cmd files set SF3_RES / SF3_FULLSCREEN / SF3_FILTER and call this.
+rem Shared launcher. The Play_*.cmd files set SF3_RES / SF3_FULLSCREEN / SF3_SMOOTH and call this.
 rem   SF3_RES        internal resolution: 720p, 1080p, 1440p, 4k (default 1080p)
 rem   SF3_FULLSCREEN 1 = borderless fullscreen (--game-mode), 0 = window
-rem   SF3_FILTER     1 = stable texture filtering (smoother textures, same look), 0 = sharp original texels
+rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures, depth buffer,
+rem                  stable texture filtering. Original models and textures. 0 = original PS1 rendering
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
 setlocal
 if "%SF3_RES%"=="" set "SF3_RES=1080p"
@@ -30,9 +31,15 @@ set "PSX_LOW_LATENCY_INPUT=1"
 set "PSX_VSYNC=0"
 set "PSX_RENDER_THREAD=0"
 set "PSX_PRESENT_THREAD=0"
-if "%SF3_FILTER%"=="1" (
+if "%SF3_SMOOTH%"=="1" (
+    set "PSX_GEOMETRY_CORRECTION=1"
+    set "PSX_PERSPECTIVE_TEXTURING=1"
+    set "PSX_PGXP_DEPTH=1"
     set "PSX_TEXTURE_FILTER=2"
 ) else (
+    set "PSX_GEOMETRY_CORRECTION=0"
+    set "PSX_PERSPECTIVE_TEXTURING=0"
+    set "PSX_PGXP_DEPTH=0"
     set "PSX_TEXTURE_FILTER=0"
 )
 set "MODE="
