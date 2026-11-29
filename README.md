@@ -14,6 +14,10 @@ Status: boots with the real BIOS, plays the intro movie and the Tokyo mission, r
 optional "Smooth" mode (sub-pixel geometry, perspective-correct textures), and supports an analog controller.
 Known open issues: occasional input delay when shooting or interacting, untested missions.
 
+**AI disclosure:** developed with AI assistance ([Claude Code](https://claude.com/claude-code)). The project is
+human-directed and playtested; the code, framework fixes and reverse-engineering analysis are largely AI-written and
+are verified against the Beetle PSX reference emulator, with tests for each framework fix.
+
 | | |
 |---|---|
 | Players | 1-2 |
