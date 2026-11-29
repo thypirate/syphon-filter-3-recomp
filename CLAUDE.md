@@ -127,7 +127,8 @@ overlay gap stays interpreted.
 - `game.toml`, `catalog_identity.json`, `disc_probe.json`, `.recomp.json`, `seeds/`, `symbols.toml`,
   `codegen_setup.*`, `CMakeLists.txt`: PSXRecomp title config, scaffold-generated; edit by hand as the
   investigation produces evidence.
-- `generated/`: recompiled game C. **Committed** (release CI builds from it), **never hand-edited**.
+- `generated/` (gitignored): recompiled game C, produced locally by `generate` from the player's own disc. It is
+  derived from the game's code, so it is never committed; **never hand-edited** either.
 - `evidence/` (gitignored): exported REA evidence bundles backing claims in `scratchpad.md`. They hold
   decompiled game code, so they stay local like other disc-derived data; `scratchpad.md` cites their IDs.
 - `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.
@@ -157,20 +158,27 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 
 - **Never commit** disc images, the BIOS, files extracted from the disc, or runtime dumps. The `.gitignore`
   from the scaffold covers `/disc/ /bios/ /analysis/ *.bin *.cue SCPH*.BIN`; keep it that way. Paths in
-  committed files are repo-relative (`disc/...`), never `/Users/...`.
+  committed files are repo-relative (`disc/...`), never `/Users/...`. Also local only: `generated/`, `evidence/`,
+  `scratchpad.md`, `gameplay-recording/`, `live-tests.md`, build trees and the Windows zip (all gitignored).
 - **Never modify generated code.** A wrong `generated/` file means fixing the recompiler or config.
 - **Framework rules apply.** `psxrecomp/CLAUDE.md` is the framework's constitution: faithful core over
   per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing
-  is not. Framework fixes belong upstream in `psxrecomp`, not as patches here.
+  is not. Framework fixes go to the user's fork `thypirate/psxrecomp` (branch `feat/input-schedule`, the submodule's
+  branch), never to mstan/psxrecomp upstream, and never as patches in this repo.
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having
   observed execution.
-- **Local only.** No GitHub remote or CI until the user asks. Non-commercial use only (PolyForm NC).
+- **Remote.** GitHub `thypirate/syphon-filter-3-recomp` (being made public). Push only when the user asks; when
+  main's submodule pointer moved, push the fork first so main never references a commit GitHub lacks. History
+  was rewritten on 2026-11-29 to drop the once-tracked `scratchpad.md`; nothing disc-derived has ever been
+  committed. No CI yet. Non-commercial use only (PolyForm NC): players bring their own disc and BIOS.
 
 ## Conventions
 
-- `scratchpad.md` (local only, gitignored: never commit it) is the running log: baseline facts, findings,
-  decisions, progress log, open questions.
-  Update it at the end of each session.
+- `scratchpad.md` (local only, gitignored, purged from history: never commit it) is the running log: baseline
+  facts, findings, decisions, progress log, open questions, and a "Session handoff" at the end. Update it at the
+  end of each session.
+- Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds, pins,
+  docs, config). Body explains why and the evidence.
 - Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.
