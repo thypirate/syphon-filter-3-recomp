@@ -1,20 +1,22 @@
 # SyphonFilter3 Recompiled
 
-<!-- retcomm-readme-metrics -->
-[![GitHub downloads (all assets, all releases)](https://img.shields.io/github/downloads/RetroPortingToolKit/syphon-filter-3-recomp/total)](https://github.com/RetroPortingToolKit/syphon-filter-3-recomp/releases)
-[![GitHub downloads (latest release)](https://img.shields.io/github/downloads/RetroPortingToolKit/syphon-filter-3-recomp/latest/total)](https://github.com/RetroPortingToolKit/syphon-filter-3-recomp/releases/latest)
-[![GitHub release](https://img.shields.io/github/v/release/RetroPortingToolKit/syphon-filter-3-recomp)](https://github.com/RetroPortingToolKit/syphon-filter-3-recomp/releases/latest)
-<!-- /retcomm-readme-metrics -->
+> [!WARNING]
+> **Work in progress and experimental.** This is an unofficial, early-stage port. Expect bugs,
+> crashes, missing features and breaking changes between builds. So far only the Tokyo mission has been played
+> through end to end (on Windows); the other missions are untested. Builds are test builds, not releases.
+> You need your own copy of the game and an SCPH-1001 BIOS dump; neither is included.
 
-Static recompilation of **SyphonFilter3** built on
-[psxrecomp](https://github.com/mstan/psxrecomp) and
-[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui).
+Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
+[psxrecomp](https://github.com/mstan/psxrecomp), using the fork
+[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) (branch `feat/input-schedule`) for this game's fixes.
 
-_Add a short pitch in catalog_identity.json / README._
+Status: boots with the real BIOS, plays the intro movie and the Tokyo mission, renders at 720p-1440p with an
+optional "Smooth" mode (sub-pixel geometry, perspective-correct textures), and supports an analog controller.
+Known open issues: occasional input delay when shooting or interacting, untested missions.
 
 | | |
 |---|---|
-| Players | 1 |
+| Players | 1-2 |
 | Region | USA |
 | Publisher | 989 Studios |
 | Year | 2001 |
@@ -51,9 +53,8 @@ You must own the original game. Disc images under `disc/` are gitignored and
 must never be committed. Retail BIOS dumps are not redistributed and no C
 derived from one may be committed; releases run on the bundled MIT OpenBIOS.
 
-`generated/` (the recompiled game C) **is committed**: releases ship the
-compiled game, built by CI from that tree. Regenerate and commit it whenever
-seeds or the framework pin change.
+`generated/` (the recompiled game C) is derived from the game's code, so it is
+**gitignored and never committed**: build it locally from your own disc with `generate` (below).
 
 Default app icon: `assets/psxrecomp.ico` (and `.png` / `.svg`) — Retro-themed controller mark from `psxrecomp/assets/`. Windows builds embed it via `APP_ICON`.
 
@@ -107,7 +108,6 @@ git submodule update --init --recursive
 ./psxrecomp/tools/ci/build_emitters.sh
 python3 psxrecomp/psxrecomp_cli.py generate \
   --config game.toml --project-root . --disc disc/<your>.cue
-git add generated && git commit -m "Regenerate game C"
 # Configures, builds, and stages overlay_toolchain/ beside the runtime so
 # streamed overlays can be compiled to native shards (a bare cmake build
 # skips that stage and leaves every overlay gap interpreted).
