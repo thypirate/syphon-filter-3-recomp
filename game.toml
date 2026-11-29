@@ -4,7 +4,7 @@
 [game]
 name = "SyphonFilter3"
 id = "SCUS-94640"
-players = 1
+players = 2
 exe = "disc/SCUS_946.40"
 disc = "disc/Syphon Filter 3 (USA).cue"
 load_address = "0x80010000"

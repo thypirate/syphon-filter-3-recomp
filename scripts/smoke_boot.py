@@ -82,6 +82,8 @@ def main():
     ap.add_argument("--bios", type=Path, default=ROOT / "bios" / "SCPH1001.BIN")
     ap.add_argument("--port", type=int, default=4370)
     ap.add_argument("--out", type=Path, default=ROOT / "analysis" / "smoke")
+    ap.add_argument("--env", action="append", default=[], metavar="K=V",
+                    help="extra runtime environment, e.g. PSX_BIOS_HLE=0 for the full LLE BIOS boot")
     ap.add_argument("--expect-state", type=lambda v: int(v, 0), default=4,
                     help="game state (0x80121B88) that must be reached; 4 = title")
     a = ap.parse_args()
@@ -92,7 +94,7 @@ def main():
            "--disc", str(DISC), "--debug-port", str(a.port)]
     log = (out / "runtime.log").open("w")
     # Release builds have no automatic TCP listener; PSX_DEBUG_SERVER=1 opts in (runtime.cmake).
-    env = {**os.environ, "PSX_DEBUG_SERVER": "1"}
+    env = {**os.environ, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
     proc = subprocess.Popen(cmd, cwd=EXE.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
     samples, ok = [], False
     try:
@@ -141,7 +143,10 @@ def main():
         f"reached_state_{a.expect_state}": a.expect_state in states,
     }
     ok = all(checks.values())
-    print(json.dumps({"checks": checks, "report_frame": rep.get("frame"), "states_seen": sorted(set(states), key=str)}))
+    boot = [ln.strip() for ln in (out / "runtime.log").read_text(errors="replace").splitlines()
+            if "bios_backend=" in ln or "bios phase:" in ln]
+    print(json.dumps({"checks": checks, "report_frame": rep.get("frame"), "states_seen": sorted(set(states), key=str),
+                      "boot": boot}))
     print("PASS" if ok else "FAIL", f"({len(samples)} samples, output in {out})")
     return 0 if ok else 1
 
