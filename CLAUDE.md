@@ -36,7 +36,15 @@ python3 psxrecomp/tools/new_project_layout/probe_disc.py "disc/Syphon Filter 3 (
 python3 psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
 python3 psxrecomp/psxrecomp_cli.py rebuild  --config game.toml --project-root . --build-dir build-release --no-pgo
 python3 tools/sync_symbols.py          # symbols.toml → psx_symbols.h
+
+# Boot smoke test: headless run with SCPH1001 + debug server; PASS = clean quit, frames advanced,
+# reached --expect-state (default 4 = title). Output (screenshots, run report) in analysis/smoke/.
+python3 scripts/smoke_boot.py --seconds 40
 ```
+
+`rebuild` makes a Release binary: no debug TCP listener unless `PSX_DEBUG_SERVER=1` is set (the smoke test
+does this). The debug server takes one JSON command per connection. The runtime's flags are `--headless`,
+`--no-launcher`, `--bios`, `--disc`, `--debug-port`; there is no `--help`, and unknown flags launch the game.
 
 Use `rebuild`, not a bare `cmake --build`: only `rebuild` stages `overlay_toolchain/`, without which every
 overlay gap stays interpreted.

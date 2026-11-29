@@ -1,0 +1,150 @@
+"""Boot smoke test: launch the recompiled runtime headless and watch it through the debug server.
+
+Usage (from the repo root):
+  python3 scripts/smoke_boot.py [--seconds 90] [--bios bios/SCPH1001.BIN] [--port 4370] [--out analysis/smoke]
+
+Starts build-release/SyphonFilter3_Recompiled with --headless, the given BIOS and the disc from game.toml's
+default location, then every few seconds records the frame counter and the game state words found by static
+analysis (scratchpad.md): state 0x80121B88, level index 0x8012E2C4 (u16), variant flag 0x80121B78 (u8).
+Saves a screenshot per sample and the run report, then sends "quit". Exit status 0 only if the runtime
+stayed up for the whole window and the frame counter advanced. This observes the native runtime only;
+the differential test against psx-beetle is a separate step.
+
+The runtime runs with build-release/ as its working directory, so psx_last_run_report.json lands there.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXE = ROOT / "build-release" / "SyphonFilter3_Recompiled"
+DISC = ROOT / "disc" / "Syphon Filter 3 (USA).cue"
+WATCH = {"state": (0x80121B88, 4), "level": (0x8012E2C4, 2), "variant": (0x80121B78, 1)}
+
+
+class Client:
+    """One connection per command, like psxrecomp/tools/debug_client.py query()."""
+
+    def __init__(self, port):
+        self.port = port
+        self.next_id = 1
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()  # reachability probe
+
+    def call(self, cmd, timeout=15, **args):
+        req = {"cmd": cmd, "id": self.next_id, **args}
+        self.next_id += 1
+        with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as sock:
+            sock.sendall((json.dumps(req) + "\n").encode())
+            buf = b""
+            while True:
+                chunk = sock.recv(65536)
+                if chunk:
+                    buf += chunk
+                for line in buf.split(b"\n"):
+                    line = line.strip()
+                    if line.startswith(b"{"):
+                        try:
+                            return json.loads(line)
+                        except json.JSONDecodeError:
+                            pass  # partial line; keep reading
+                if not chunk:
+                    raise ConnectionError(f"no reply to {cmd}")
+
+
+def read_le(client, addr, size):
+    r = client.call("read_ram", addr=f"0x{addr:08X}", len=size)
+    hexdata = r.get("hex") or r.get("data") or ""
+    return int.from_bytes(bytes.fromhex(hexdata[: size * 2]), "little") if hexdata else None
+
+
+def connect(port, proc, deadline):
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return None
+        try:
+            return Client(port)
+        except OSError:
+            time.sleep(0.5)
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seconds", type=float, default=90)
+    ap.add_argument("--interval", type=float, default=10)
+    ap.add_argument("--bios", type=Path, default=ROOT / "bios" / "SCPH1001.BIN")
+    ap.add_argument("--port", type=int, default=4370)
+    ap.add_argument("--out", type=Path, default=ROOT / "analysis" / "smoke")
+    ap.add_argument("--expect-state", type=lambda v: int(v, 0), default=4,
+                    help="game state (0x80121B88) that must be reached; 4 = title")
+    a = ap.parse_args()
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    cmd = [str(EXE), "--headless", "--no-launcher", "--bios", str(a.bios.resolve()),
+           "--disc", str(DISC), "--debug-port", str(a.port)]
+    log = (out / "runtime.log").open("w")
+    # Release builds have no automatic TCP listener; PSX_DEBUG_SERVER=1 opts in (runtime.cmake).
+    env = {**os.environ, "PSX_DEBUG_SERVER": "1"}
+    proc = subprocess.Popen(cmd, cwd=EXE.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
+    samples, ok = [], False
+    try:
+        client = connect(a.port, proc, time.time() + 30)
+        if client is None:
+            print("FAIL: debug server never answered", file=sys.stderr)
+            return 1
+        print("bios_info:", json.dumps(client.call("bios_info"))[:300])
+        start = time.time()
+        while time.time() - start < a.seconds:
+            if proc.poll() is not None:
+                print(f"FAIL: runtime exited with {proc.returncode} at {time.time() - start:.0f}s")
+                break
+            ping = client.call("ping")
+            row = {"t": round(time.time() - start, 1), "frame": ping.get("frame"), "ping": ping}
+            row.update({k: read_le(client, addr, n) for k, (addr, n) in WATCH.items()})
+            shot = out / f"sample_{len(samples):02d}.png"
+            row["shot"] = client.call("screenshot_file", path=str(shot)).get("ok", None)
+            samples.append(row)
+            print(json.dumps(row))
+            time.sleep(a.interval)
+        else:
+            ok = True  # stayed up for the whole window; final verdict below
+        try:
+            client.call("quit")
+        except (OSError, ConnectionError):
+            pass
+    finally:
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=10)
+        log.close()
+        report = EXE.parent / "psx_last_run_report.json"
+        rep = {}
+        if report.exists():
+            shutil.copy(report, out / "psx_last_run_report.json")
+            rep = json.loads(report.read_text())
+        (out / "samples.json").write_text(json.dumps(samples, indent=1))
+    states = [s["state"] for s in samples]
+    checks = {
+        "stayed_up": ok,
+        "clean_quit": rep.get("exit_origin") == "tcp_quit",
+        "frames_advanced": (rep.get("frame") or 0) > 0,
+        f"reached_state_{a.expect_state}": a.expect_state in states,
+    }
+    ok = all(checks.values())
+    print(json.dumps({"checks": checks, "report_frame": rep.get("frame"), "states_seen": sorted(set(states), key=str)}))
+    print("PASS" if ok else "FAIL", f"({len(samples)} samples, output in {out})")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
