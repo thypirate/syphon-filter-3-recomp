@@ -61,6 +61,21 @@ python3 scripts/beetle_cycwatch.py [--set shell --hits 64] --native-exe build-re
 python3 scripts/beetle_cdcmds.py --native-exe build-reference/SyphonFilter3_Recompiled
 ```
 
+Windows x64 cross-build on macOS (Homebrew `mingw-w64`; overlays are static in `generated/`, so no overlay
+toolchain is needed). The framework's toolchain file assumes `/usr/x86_64-w64-mingw32`, and MinGW has no zlib,
+so build a static zlib 1.3.1 into `build-windows-deps/zlib` first (cmake + ninja, `-DCMAKE_SYSTEM_NAME=Windows`):
+
+```bash
+MR=/opt/homebrew/opt/mingw-w64/toolchain-x86_64 Z=$PWD/build-windows-deps/zlib
+cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/toolchain-mingw-w64.cmake \
+  -DCMAKE_FIND_ROOT_PATH="$MR/x86_64-w64-mingw32;$MR;$Z" -DZLIB_ROOT=$Z -DZLIB_INCLUDE_DIR=$Z/include \
+  -DZLIB_LIBRARY=$Z/lib/libzlibstatic.a -DCMAKE_BUILD_TYPE=Release -DPSX_DEBUG_TOOLS=OFF -DBUILD_TESTING=OFF \
+  -DPSXRECOMP_REQUIRE_GAME_C=ON -DPSX_EXECUTION_PROFILE=ENHANCED && ninja -C build-windows
+```
+
+The exe imports only system DLLs + UCRT. Package = `build-windows-x64/` (exe, game.toml, game_options.toml,
+assets/, bios/, mods/bundled/, licences, `Play_720p.cmd`) zipped as `SyphonFilter3-Windows-x64.zip`.
+
 Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-exact; native reaches game entry
 200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two
 ReadTOCs, plus its motor spin-up penalty), not from the game. The game phase runs within ~1.8%.
