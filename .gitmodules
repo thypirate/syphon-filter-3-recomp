@@ -1,4 +1,4 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
 	url = https://github.com/thypirate/psxrecomp.git
-	branch = master
+	branch = fix/overlay-floor-at-game-entry
