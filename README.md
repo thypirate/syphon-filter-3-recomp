@@ -61,6 +61,45 @@ Optional box art under `launcher_assets/img/` may come from
 [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails)
 (`Named_Boxarts`); see `BOXART_SOURCE.txt` when present.
 
+## Local 720p play
+
+Run `./scripts/play_720p.sh` after building the release runtime. The launcher
+uses the USA CUE and SCPH1001 BIOS in Downloads. It keeps the 4:3 aspect ratio,
+forces 720p internal rendering, and enables late controller polling with
+60 Hz wall-clock pacing on the tested display. The launcher overrides saved
+video settings for that session.
+
+## Remap controller buttons
+
+After the first launch, close the game and swap two PS1 button bindings:
+
+```sh
+python3 scripts/remap_controller.py cross circle
+```
+
+This edits `build-release/input.ini`. Use `--config` to select the
+`input.ini` beside a different executable. Run the same command again to
+undo the swap. The game loads the bindings at startup. For custom assignments,
+edit the `[mapping]` section directly. `--guid` targets an existing
+device-specific section that defines both buttons. Keyboard bindings live
+in `keybinds.ini`.
+
+## Compare a Classics disc payload
+
+Given a readable raw MODE2/2352 image of the embedded PS1 disc, generate a
+manifest with the same extractor used for the original disc:
+
+```sh
+python3 scripts/extract_disc.py classics-disc.bin analysis/classics
+python3 scripts/compare_ps1_payload.py   analysis/extracted/manifest.tsv analysis/classics/manifest.tsv
+```
+
+The comparison reports added, missing, and changed paths using the file
+sizes, sector forms, and hashes. It ignores differences in disc layout
+addresses. The `CUSA36095` PS4 1.04 update confirms controller remapping in
+its change notes. The package metadata alone does not establish whether its
+PS1 payload differs from the retail disc.
+
 ## Quick start (dev)
 
 ```bash
