@@ -47,13 +47,20 @@ class Client:
                 chunk = sock.recv(65536)
                 if chunk:
                     buf += chunk
-                for line in buf.split(b"\n"):
-                    line = line.strip()
-                    if line.startswith(b"{"):
-                        try:
-                            return json.loads(line)
-                        except json.JSONDecodeError:
-                            pass  # partial line; keep reading
+                # The whole buffer first: some replies span lines (cyc_watch_dump prints "entries":[, each
+                # entry and ]} on separate lines), and an entry line alone is valid JSON but not the reply.
+                whole = buf.strip()
+                if whole.startswith(b"{"):
+                    try:
+                        return json.loads(whole)
+                    except json.JSONDecodeError:
+                        pass
+                first = whole.split(b"\n", 1)[0].strip()
+                if first.startswith(b"{") and first.endswith(b"}") and b"\n" in whole:
+                    try:
+                        return json.loads(first)  # one-line reply followed by unsolicited lines
+                    except json.JSONDecodeError:
+                        pass
                 if not chunk:
                     raise ConnectionError(f"no reply to {cmd}")
 

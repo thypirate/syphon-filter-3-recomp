@@ -119,7 +119,8 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 
 ## Conventions
 
-- `scratchpad.md` is the running log: baseline facts, findings, decisions, progress log, open questions.
+- `scratchpad.md` (local only, gitignored: never commit it) is the running log: baseline facts, findings,
+  decisions, progress log, open questions.
   Update it at the end of each session.
 - Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.
