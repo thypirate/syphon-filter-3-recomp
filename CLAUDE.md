@@ -46,7 +46,6 @@ python3 scripts/smoke_boot.py --seconds 40
 # confirm (macOS can pace hidden windows differently). Results append to analysis/perf/results.jsonl.
 python3 scripts/perf_probe.py --label NAME --window visible --warmup 60 --measure 30 \
   --press 15:BFFF --press 23:BFFF --press 31:BFFF --press 39:BFFF --press 47:BFFF [--env PSX_VSYNC=1 ...]
-```
 
 # Differential run vs the Beetle PSX oracle (needs psx-beetle, see below). Same disc + SCPH-1001 on both,
 # same state-based input rules; output in analysis/oracle/<label>/ (montages, compare.json, RAM dumps).
@@ -58,7 +57,6 @@ psx-beetle: built per `psxrecomp/docs/beetle-macos.md`. Beetle checkout `~/Deskt
 `psxrecomp/runtime/build-beetle/psx-beetle`. Its BIOS is SCPH-1001 copied to `analysis/oracle/bios/scph5501.bin`
 (Beetle chooses the BIOS by filename; without it, it silently boots its own OpenBIOS). Beetle ignores `quit`.
 
-```
 Video baseline (`game.toml [video]`): 720p, vsync off, low-latency input, measured to hold 60.0 fps
 (see scratchpad). The player's Internal resolution setting overrides the title's (4x when unsaved), so
 this machine also has `build-release/settings.toml` with `internal_resolution='3x'`.
