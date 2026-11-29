@@ -2,6 +2,7 @@
 
 Usage (from the repo root):
   python3 scripts/beetle_cycwatch.py [--native-exe build-reference/SyphonFilter3_Recompiled] [--label cyc1]
+  python3 scripts/beetle_cycwatch.py --set shell --hits 64 --label cyc2-shell   # CD/file steps inside the shell phase
 
 For each anchor (native PC, Beetle PC) both backends boot the disc with SCPH-1001 (native LLE), no input, unpaced,
 with the watch armed from power-on through PSX_CYC_WATCH (the framework's documented boot-anchor mechanism,
@@ -31,10 +32,25 @@ ANCHORS = [
     # entries: FUN_8002c3f8 is the game-state switch; its first call is the game's first state change.
     ("first game-state change (FUN_8002c3f8)", 0x8002C3F8, 0x8002C3F8),
 ]
+# Kernel/ROM entry points on the shell -> game-entry path, from the A0 table the SCPH-1001 kernel installs at
+# 0x200 (read from Beetle RAM). Kernel-RAM (dispatch_key "ram") and ROM code share a PC on both sides.
+SHELL_ANCHORS = [
+    ("A0:54 CdInit", 0xBFC073A0, 0xBFC073A0),
+    ("A0:00 open", 0x80002958, 0x80002958),
+    ("A0:02 read", 0x80002B28, 0x80002B28),
+    ("A0:A5 CdReadSector", 0xBFC07C1C, 0xBFC07C1C),
+    ("A0:51 LoadExec", 0xBFC03AA4, 0xBFC03AA4),
+    ("game EXE entry", 0x800FB368, 0x800FB368),
+]
 
 
-def first_hit(backend, pc, native_exe, port, timeout=150):
-    env = {**os.environ, "PSX_CYC_WATCH": f"0x{pc:08X}", "PSX_CYC_WATCH_N": "1"}
+def frame_of(client, backend):
+    return (client.call("ping") if backend == "beetle" else client.call("frame")).get("frame")
+
+
+def hits(backend, pc, native_exe, port, n=1, until_frame=None, timeout=300):
+    """First n hits of pc as [{cycles, pc}], or stop at until_frame guest frames if fewer arrive."""
+    env = {**os.environ, "PSX_CYC_WATCH": f"0x{pc:08X}", "PSX_CYC_WATCH_N": str(n)}
     if backend == "native":
         env.update(PSX_DEBUG_SERVER="1", PSX_BIOS_HLE="0")
         cmd = [str(native_exe), "--headless", "--no-launcher", "--bios", str(ROOT / "bios" / "SCPH1001.BIN"),
@@ -56,12 +72,14 @@ def first_hit(backend, pc, native_exe, port, timeout=150):
         while time.time() - t0 < timeout:
             r = client.call("cyc_watch_dump")
             entries = r.get("entries") or []
-            if entries:
-                e = entries[0]
-                return {"cycles": int(e["cycles"]), "pc": e.get("pc"), "anchor": r.get("anchor"),
-                        "anchor_phys": r.get("anchor_phys")}
+            done = len(entries) >= n or (until_frame is not None and (frame_of(client, backend) or 0) >= until_frame)
+            if done and entries:
+                return {"cycles": int(entries[0]["cycles"]), "all": [int(e["cycles"]) for e in entries][:n],
+                        "anchor": r.get("anchor"), "anchor_phys": r.get("anchor_phys")}
+            if done:
+                return {"cycles": None, "all": [], "error": f"no hit by frame {until_frame}"}
             time.sleep(0.3)
-        return {"cycles": None, "error": "no hit before timeout"}
+        return {"cycles": None, "all": [], "error": "no hit before timeout"}
     finally:
         proc.terminate()
         try:
@@ -74,11 +92,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--native-exe", type=Path, default=EXE)
     ap.add_argument("--label", default="cyc1")
+    ap.add_argument("--set", choices=("boot", "shell"), default="boot")
+    ap.add_argument("--hits", type=int, default=1, help="hits to record per anchor")
+    ap.add_argument("--until-frame", type=int, default=None,
+                    help="stop waiting for more hits at this guest frame (default: 1500 when --hits > 1)")
     a = ap.parse_args()
+    until = a.until_frame if a.until_frame is not None else (1500 if a.hits > 1 else None)
     rows = []
-    for name, npc, bpc in ANCHORS:
-        n = first_hit("native", npc, a.native_exe.resolve(), 4370)
-        b = first_hit("beetle", bpc, None, 4382)
+    for name, npc, bpc in (ANCHORS if a.set == "boot" else SHELL_ANCHORS):
+        n = hits("native", npc, a.native_exe.resolve(), 4370, a.hits, until)
+        b = hits("beetle", bpc, None, 4382, a.hits, until)
         row = {"anchor": name, "native_pc": hex(npc), "beetle_pc": hex(bpc), "native": n, "beetle": b}
         if n.get("cycles") is not None and b.get("cycles") is not None:
             d = n["cycles"] - b["cycles"]
@@ -86,7 +109,8 @@ def main():
             row["native_minus_beetle_frames"] = round(d / (CPU_HZ / 59.94), 1)
         rows.append(row)
         print(json.dumps({k: row[k] for k in row if k not in ("native", "beetle")}
-                         | {"native_cycles": n.get("cycles"), "beetle_cycles": b.get("cycles")}), flush=True)
+                         | {"native_cycles": n.get("cycles"), "beetle_cycles": b.get("cycles"),
+                            "native_hits": len(n["all"]), "beetle_hits": len(b["all"])}), flush=True)
     for prev, cur in zip(rows, rows[1:]):
         if all(r.get("native", {}).get("cycles") is not None and r.get("beetle", {}).get("cycles") is not None
                for r in (prev, cur)):

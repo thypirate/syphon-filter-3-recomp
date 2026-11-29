@@ -50,12 +50,26 @@ python3 scripts/perf_probe.py --label NAME --window visible --warmup 60 --measur
 # Differential run vs the Beetle PSX oracle (needs psx-beetle, see below). Same disc + SCPH-1001 on both,
 # same state-based input rules; output in analysis/oracle/<label>/ (montages, compare.json, RAM dumps).
 python3 scripts/beetle_compare.py --label NAME [--compare-only]
+
+# Timing vs Beetle: frame-locked write traces, guest-cycle anchors, CD command sequences.
+python3 scripts/beetle_framelock.py --native-exe build-reference/SyphonFilter3_Recompiled --label NAME
+python3 scripts/beetle_cycwatch.py [--set shell --hits 64] --native-exe build-reference/SyphonFilter3_Recompiled
+python3 scripts/beetle_cdcmds.py --native-exe build-reference/SyphonFilter3_Recompiled
 ```
+
+Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-exact; native reaches game entry
+200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two
+ReadTOCs, plus its motor spin-up penalty), not from the game. The game phase runs within ~1.8%.
+Align comparisons at game EXE entry (`0x800FB368`).
 
 psx-beetle: built per `psxrecomp/docs/beetle-macos.md`. Beetle checkout `~/Desktop/workspace/beetle-psx`
 (`5759277b` + the 7 `docs/beetle_*.patch` hooks), symlinked as `psxrecomp/beetle-psx`; binary
 `psxrecomp/runtime/build-beetle/psx-beetle`. Its BIOS is SCPH-1001 copied to `analysis/oracle/bios/scph5501.bin`
 (Beetle chooses the BIOS by filename; without it, it silently boots its own OpenBIOS). Beetle ignores `quit`.
+The local checkout also has an uncommitted opt-in tweak in `mednafen/psx/cdc.cpp`: `PSX_BEETLE_CDC_VERSION=94`
+makes Test 0x20 report the SCPH-1001 controller (94/09/19 C0) like the native runtime; default behaviour is
+unchanged. Rebuild after editing Beetle: `make platform=osx STATIC_LINKING=1 HAVE_LIGHTREC=0`, copy
+`mednafen_psx_libretro.dylib` to `libmednafen_psx.a`, then `ninja psx-beetle` in `runtime/build-beetle`.
 
 Video baseline (`game.toml [video]`): 720p, vsync off, low-latency input, measured to hold 60.0 fps
 (see scratchpad). The player's Internal resolution setting overrides the title's (4x when unsaved), so
