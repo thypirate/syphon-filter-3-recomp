@@ -246,9 +246,36 @@
           ]
         }
       ]
+    },
+    {
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "note": "FUN_8001e07c (boot EXE), the per-frame world renderer, as the game runs it: each frame it stores a nop over the jalr at 0x8001E0D0 (game.toml overlay_region_floor note; debug-server RAM diff in Tokyo gameplay 2026-11-29: the only word of 0x8001E07C..0x8001F920 that differs from the disc). Below the lowered overlay floor the patched function is overlay code; without this image builds that ship no overlay toolchain (the Windows zip) interpret it every frame (Tokyo lobby, unpaced headless on M4: 70-80 fps interpreted vs 90-102 compiled).",
+      "extents": [
+        {
+          "file": "SCUS_946.40",
+          "file_offset": "0x800",
+          "base": "0x80010000",
+          "address": "0x8001E07C",
+          "size": "0x18A4",
+          "sha256": "5be7a2508c2cb56c2e5492d03fa4bf6a741372bd8ee8e83c16f53893f2c94799",
+          "load_addr": "0x8001E07C",
+          "entries": [
+            "0x8001e07c"
+          ],
+          "runtime_patches": [
+            {
+              "address": "0x8001E0D0",
+              "stock": "0x01204009",
+              "value": "0x00000000",
+              "reason": "the game replaces this jalr with a nop at runtime"
+            }
+          ]
+        }
+      ]
     }
   ],
-  "expected_records": 10,
+  "expected_records": 11,
   "notes": [
     "AFRICA1.OVL / AFRICA2.OVL (FOG members, same slot) are not declared: no static or observed entry yet; they compile at runtime on first visit."
   ]
