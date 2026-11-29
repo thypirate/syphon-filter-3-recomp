@@ -93,3 +93,7 @@ starvation_dump.jsonl
 
 # REA evidence bundles contain decompiled game code (disc-derived) — local only
 /evidence/
+
+# Recompiled game C (476 MB, disc-derived). Regenerate with `psxrecomp_cli.py generate` (~1 min).
+# Not committed: same setup-host model as the other SF3 port (players generate locally).
+/generated/
