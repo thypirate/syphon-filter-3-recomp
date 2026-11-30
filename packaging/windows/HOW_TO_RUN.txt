@@ -3,17 +3,7 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
 1. Put your USA CUE and its BIN together in Downloads\Syphon Filter 3 (USA)\
    and your SCPH1001.BIN in Downloads. Or pass both paths to any launcher:
      Play_1080p.cmd "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
-2. Double-click Playtest.cmd to choose 1080p or 1440p and Classic,
-   Smooth, or Smooth (depth off). All six choices use the same executable,
-   game files and saves. Close the game and run Playtest.cmd again to
-   switch. The playtest menu keeps every choice windowed.
-
-   For the plane sky in the cargo bay (00:31 in the recording), replay
-   the same view at the same resolution in all three modes. Smooth
-   (depth off) changes only the depth buffer. Test the same way for the
-   South Africa floor flicker.
-
-   You can also double-click a preset launcher:
+2. Double-click a launcher:
 
    Classic (original PS1 rendering, upscaled)
      Play_720p.cmd / Play_1080p.cmd / Play_1440p.cmd          in a window
@@ -23,8 +13,11 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
      Play_1080p_Smooth.cmd                                    in a window
      Play_1080p_Fullscreen_Smooth.cmd / Play_1440p_Fullscreen_Smooth.cmd
 
-   Smooth uses sub-pixel geometry correction where available, perspective-
-   correct textures, a depth buffer, and gentle texture filtering.
+   Smooth keeps vertices at their exact sub-pixel position where the game's
+   data allows it, so walls, faces and floors stop wobbling and snapping as
+   the camera moves; textures are perspective-correct (no swimming on large
+   walls/floors); a depth buffer decides which surface is in front; textures
+   are gently filtered.
 
    Pick the highest resolution that still runs smoothly on your PC.
    Fullscreen usually has less input lag than a window.
@@ -33,3 +26,9 @@ Controller: the pad is a DualShock locked in analog mode; the left stick moves
 Gabe with a 20% deadzone, so a worn stick should not walk on its own.
 
 Cross-built on macOS (MinGW-w64); VERSION.txt names the source revision.
+
+Comparing modes: Playtest.cmd asks for 1080p or 1440p and Classic, Smooth,
+or Smooth (depth off), always windowed. Smooth (depth off) differs from
+Smooth only in the depth buffer, so if a glitch shows in Smooth but not in
+Smooth (depth off), the depth buffer causes it. Same executable and saves
+in every mode; close the game and run Playtest.cmd again to switch.
