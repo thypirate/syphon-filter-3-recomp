@@ -1,0 +1,102 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository. `CLAUDE.md` has the full detail. Where the two differ,
+`CLAUDE.md` wins. The owner's instructions and the current task come before both.
+
+## What this repo is
+
+This is a static-recompilation port of **Syphon Filter 3 (USA), SCUS-94640**, built on
+[PSXRecomp](https://github.com/mstan/psxrecomp) (PolyForm Noncommercial 1.0.0). There are two goals, in order:
+
+1. **Understand** the shipped game: boot EXE, overlays, disc streaming and the main loop. Work from the original
+   bytes and record findings with addresses and evidence.
+2. **Reproduce and test**: recompile the game with PSXRecomp and compare the native build against the Beetle PSX
+   reference (`psx-beetle`) running the same disc.
+
+Game code and config sit at the repo root. The framework is the `psxrecomp/` submodule, which tracks the owner's fork
+`thypirate/psxrecomp` on branch `feat/input-schedule`.
+
+`psxrecomp/AGENTS.md` belongs to the upstream framework author. Its Beads database, `F:/` paths, campaign IDs and
+build-serialisation rules apply to their machine, not this one. The framework's engineering rules in
+`psxrecomp/CLAUDE.md` do apply (see Rules).
+
+## Hard rules
+
+- **Never commit disc-derived or proprietary data.** That covers disc images, the BIOS, files extracted from the
+  disc, runtime dumps, `generated/` (recompiled game C), `evidence/` (decompiled code), `analysis/`, build trees,
+  the Windows zip, `gameplay-recording/` and `live-tests.md`. All of them are gitignored; keep it that way.
+  Players bring their own disc and BIOS.
+- **Never commit `scratchpad.md`.** It is the local running log and was purged from history on 2026-11-29.
+- **Never hand-edit `generated/`.** If a generated file is wrong, fix the recompiler or the config.
+- **Framework fixes go only to the fork** `thypirate/psxrecomp` (branch `feat/input-schedule`). Never send them to
+  mstan/psxrecomp upstream, and never keep them as patch files in this repo.
+- **Push only when the owner asks.** If main's submodule pointer moved, push the fork first, so that main never
+  references a commit GitHub does not have.
+- **Don't post issues or PRs** to any upstream without explicit approval.
+- **Evidence over inference.** A finding cites an address plus an REA Evidence ID or a debug-server observation.
+  Anything else goes under open questions. Static analysis never counts as observed execution.
+- Committed paths are repo-relative (`disc/...`), never absolute (`/Users/...`).
+
+## Commands
+
+```bash
+# Generate + build (use rebuild, not a bare cmake --build: only rebuild stages overlay_toolchain/)
+./psxrecomp/tools/ci/build_emitters.sh
+python3 psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
+python3 psxrecomp/psxrecomp_cli.py rebuild  --config game.toml --project-root . --build-dir build-release --no-pgo
+python3 tools/sync_symbols.py                       # symbols.toml -> psx_symbols.h
+
+# Ahead-of-time overlay compile (config in aot/overlays.json)
+python3 psxrecomp/tools/aot_overlay_pipeline.py {extract,static,release} --profile aot/overlays.json \
+  --game-toml game.toml --recompiler <recompiler> --work-dir <dir>   # see --help; extract verifies the images
+
+# Tests and checks
+python3 scripts/smoke_boot.py --seconds 40          # headless boot to title, debug server on
+python3 scripts/beetle_compare.py --label NAME      # differential run vs Beetle
+python3 scripts/beetle_framelock.py --schedule inputs/entry_cross.txt --rel-frames 5600 --label NAME \
+  --native-exe build-reference/SyphonFilter3_Recompiled   # input-locked, frames from game entry 0x800FB368
+python3 scripts/perf_probe.py --label NAME --window visible ...   # fps + input latency
+
+# Windows x64 package (cross-built on macOS with mingw-w64, PGXP flavor)
+ninja -C build-windows && scripts/package_windows.sh   # -> SyphonFilter3-Windows-x64.zip
+```
+
+Framework tests live in `psxrecomp/runtime/tests/` (C/C++) and `psxrecomp/tools/tests/` (Python). Tests skip when the
+disc or BIOS is absent. Every framework fix ships with a test.
+
+Run any Python that reads disc data with `python3 -I`. Extractor output goes in `analysis/`, never next to the
+scripts.
+
+## Runtime facts agents trip over
+
+- Release builds open the debug TCP server only with `PSX_DEBUG_SERVER=1`. It takes one JSON command per
+  connection. Native listens on 4370, Beetle on 4380.
+- Runtime flags: `--headless`, `--no-launcher`, `--bios`, `--disc`, `--debug-port`, `--game-mode` (borderless
+  fullscreen). There is no `--help`, and an unknown flag launches the game.
+- `screenshot` and `screenshot_file` capture native VRAM and cannot show PGXP. Use `screenshot_hires` together with
+  `geom_correction` to judge smooth geometry.
+- Beetle chooses its BIOS by filename (`analysis/oracle/bios/scph5501.bin` is a copy of SCPH-1001). Without that
+  file it silently boots OpenBIOS. Beetle also ignores `quit`.
+- Don't share input between the two processes in lockstep, and don't fall back to another emulator.
+- `build-release/settings.toml` sets the internal resolution to 3x on this machine. Keep it in mind when you
+  compare frame rates.
+
+## Layout
+
+- `disc/` and `bios/`: symlinks to the owner's dump in `~/Downloads` (gitignored).
+- `game.toml`, `catalog_identity.json`, `disc_probe.json`, `seeds/`, `symbols.toml`, `CMakeLists.txt`: the
+  title's config, edited by hand as evidence comes in.
+- `aot/overlays.json`: ahead-of-time overlay images, including declared runtime patches.
+- `scripts/`: this project's tools. `psxrecomp/tools/` has the framework's tools; use those rather than
+  reimplementing them.
+- `packaging/windows/`: launchers (`launch.cmd` + `Play_*.cmd`, CRLF) and `HOW_TO_RUN.txt`.
+- `inputs/`: pad schedules for input-locked runs.
+
+## Conventions
+
+- Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds,
+  submodule bumps, docs, config). The body explains why and gives the evidence.
+- Bump the `psxrecomp` submodule deliberately, and record the reason in `scratchpad.md`.
+- Update the "Session handoff" at the end of `scratchpad.md` when a session ends. Read it first when you resume.
+- Framework rules (`psxrecomp/CLAUDE.md`): a faithful core over per-game hacks; no printf debugging or log files
+  (use the debug server); unknown is acceptable, guessing is not.
