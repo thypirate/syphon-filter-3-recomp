@@ -4,6 +4,7 @@ rem   SF3_RES        internal resolution: 720p, 1080p, 1440p, 4k (default 1080p)
 rem   SF3_FULLSCREEN 1 = borderless fullscreen (--game-mode), 0 = window
 rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures, depth buffer,
 rem                  stable texture filtering. Original models and textures. 0 = original PS1 rendering
+rem   SF3_DEPTH      off = disable only the depth buffer when Smooth is on
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
 setlocal
 if "%SF3_RES%"=="" set "SF3_RES=1080p"
@@ -35,6 +36,7 @@ if "%SF3_SMOOTH%"=="1" (
     set "PSX_GEOMETRY_CORRECTION=1"
     set "PSX_PERSPECTIVE_TEXTURING=1"
     set "PSX_PGXP_DEPTH=1"
+    if /i "%SF3_DEPTH%"=="off" set "PSX_PGXP_DEPTH=0"
     set "PSX_TEXTURE_FILTER=2"
 ) else (
     set "PSX_GEOMETRY_CORRECTION=0"
