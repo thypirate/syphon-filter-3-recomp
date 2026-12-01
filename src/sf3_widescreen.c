@@ -23,6 +23,15 @@ static void sf3_widen_cell_bound(struct CPUState* cpu, uint32_t address) {
     cpu->gpr[5] += (uint32_t)psx_ws_x_margin();
 }
 
+
+/* Three copies of the object/section origin test (FUN_8001adc4, FUN_80018cb0, FUN_8009c6d8): RTPS the origin,
+ * keep it while 0 < SZ <= $a0 and |SX| < $a1, where $a1 is the caller's half-width (200 / 240 / 205...). Hook
+ * the compare (sub $t2,$t2,$a1) so every caller, including computed ones, gets the revealed margin. $a1 is an
+ * argument register, so the caller does not rely on it afterwards. Without this, objects and characters whose
+ * origin sits in the new side area are not drawn (Lian vanishing at the screen edge, missing wall pieces). */
+#define SF3_ORIGIN_TEST_WORD 0x01455022u   /* sub $t2, $t2, $a1 */
+static const uint32_t sf3_origin_test_pcs[] = { 0x8001AE1Cu, 0x80018D08u, 0x8009C730u };
+
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
@@ -38,4 +47,7 @@ PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {
     (void)psx_mod_register_activation_plugin("sf3.widescreen", sf3_widescreen_activate);
     (void)psx_mod_register_instruction_plugin("sf3.widescreen", SF3_CELL_BOUND_PC, SF3_CELL_BOUND_WORD,
                                               sf3_widen_cell_bound);
+    for (unsigned i = 0; i < sizeof sf3_origin_test_pcs / sizeof sf3_origin_test_pcs[0]; i++)
+        (void)psx_mod_register_instruction_plugin("sf3.widescreen", sf3_origin_test_pcs[i], SF3_ORIGIN_TEST_WORD,
+                                                  sf3_widen_cell_bound);
 }

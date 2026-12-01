@@ -13,7 +13,7 @@ if "%PICK%"=="2" set "SF3_RES=1440p"
 if "%PICK%"=="3" exit /b 0
 if not "%PICK%"=="1" if not "%PICK%"=="2" exit /b 2
 
-choice /c 123Q /n /m "[1] Classic  [2] Smooth  [3] Smooth + depth buffer  [Q] Quit: "
+choice /c 123Q /n /m "[1] Classic  [2] Smooth  [3] Smooth + depth buffer (experimental: sky/face/floor glitches)  [Q] Quit: "
 set "PICK=%ERRORLEVEL%"
 if "%PICK%"=="2" set "SF3_SMOOTH=1"
 if "%PICK%"=="3" (
