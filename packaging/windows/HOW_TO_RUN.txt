@@ -17,7 +17,8 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
    data allows it, so walls, faces and floors stop wobbling and snapping as
    the camera moves; textures are perspective-correct (no swimming on large
    walls/floors); textures are gently filtered; the PS1 dither pattern is
-   made fine and 3D gets light sharpening (HUD and text untouched). Surfaces
+   made fine and 3D gets light sharpening, a little local contrast and colour
+   (HUD, text and movies untouched). Surfaces
    are drawn in the original PS1 order (no depth buffer). Set SF3_POLISH=0
    to keep the original dithering.
 
@@ -40,3 +41,7 @@ Smooth + depth buffer, and 4:3, 16:9 or 21:9, always windowed. The depth buffer 
 it puts the Costa Rica sky inside the plane. If a glitch shows only with
 it, the depth buffer causes it. Same executable and saves
 in every mode; close the game and run Playtest.cmd again to switch.
+
+ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
+plain GLSL, editable); unlike ReShade it only touches 3D pixels. ReShade
+does work on the OpenGL exe if you want your own effects on top.
