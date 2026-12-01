@@ -22,6 +22,11 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
    are drawn in the original PS1 order (no depth buffer). Set SF3_POLISH=0
    to keep the original dithering.
 
+   Smooth, original geometry (no sub-pixel correction: characters and walls
+   wobble like the PS1, but faces never split; textures, filtering, polish kept)
+     Play_1440p_Fullscreen_Smooth_OriginalGeometry.cmd
+     Play_1080p_/Play_1440p_Fullscreen_Smooth_OriginalGeometry_Widescreen.cmd
+
    Widescreen (wider view in 3D gameplay; menus, briefings and movies stay 4:3)
      Play_1080p_Widescreen.cmd                                in a window
      Play_1080p_Fullscreen_Smooth_Widescreen.cmd / Play_1440p_Fullscreen_Smooth_Widescreen.cmd  16:9

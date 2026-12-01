@@ -8,6 +8,8 @@ rem   SF3_POLISH     0 = in Smooth, keep PS1 dithering and skip the polish shade
 rem                  dithering, light sharpening and colour on 3D only; shaders\polish.pfx)
 rem   SF3_WIDESCREEN 16:9 = wider view in 3D gameplay (menus, briefings, movies stay 4:3);
 rem                  unset = original 4:3. Read by the game's sf3.enhancement.widescreen package.
+rem   SF3_GEOMETRY   0 = in Smooth, keep the original PS1 geometry (no sub-pixel correction): models wobble like
+rem                  the original but faces never split; textures, filtering and polish stay
 rem   SF3_DEPTH      on = also use the PGXP depth buffer (off by default: it draws the Costa Rica sky
 rem                  inside the plane, and the PS1 draw order is what the game was built for)
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
@@ -48,6 +50,9 @@ if "%SF3_SMOOTH%"=="1" (
     set "PSX_POST_SHADER="
     if not "%SF3_POLISH%"=="0" set "PSX_DITHERING=2"
     if not "%SF3_POLISH%"=="0" set "PSX_POST_SHADER=%~dp0shaders\polish.pfx"
+    if "%SF3_GEOMETRY%"=="0" set "PSX_GEOMETRY_CORRECTION=0"
+    if "%SF3_GEOMETRY%"=="0" set "PSX_PGXP_WELD=0"
+    if "%SF3_GEOMETRY%"=="0" if not "%SF3_POLISH%"=="0" set "PSX_POST_SHADER=%~dp0shaders\polish_all.pfx"
 ) else (
     set "PSX_GEOMETRY_CORRECTION=0"
     set "PSX_PERSPECTIVE_TEXTURING=0"
