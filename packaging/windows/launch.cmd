@@ -2,9 +2,10 @@
 rem Shared launcher. The Play_*.cmd files set SF3_RES / SF3_FULLSCREEN / SF3_SMOOTH and call this.
 rem   SF3_RES        internal resolution: 720p, 1080p, 1440p, 4k (default 1080p)
 rem   SF3_FULLSCREEN 1 = borderless fullscreen (--game-mode), 0 = window
-rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures, depth buffer,
+rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures,
 rem                  stable texture filtering. Original models and textures. 0 = original PS1 rendering
-rem   SF3_DEPTH      off = disable only the depth buffer when Smooth is on
+rem   SF3_DEPTH      on = also use the PGXP depth buffer (off by default: it draws the Costa Rica sky
+rem                  inside the plane, and the PS1 draw order is what the game was built for)
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
 setlocal
 if "%SF3_RES%"=="" set "SF3_RES=1080p"
@@ -35,8 +36,8 @@ set "PSX_PRESENT_THREAD=0"
 if "%SF3_SMOOTH%"=="1" (
     set "PSX_GEOMETRY_CORRECTION=1"
     set "PSX_PERSPECTIVE_TEXTURING=1"
-    set "PSX_PGXP_DEPTH=1"
-    if /i "%SF3_DEPTH%"=="off" set "PSX_PGXP_DEPTH=0"
+    set "PSX_PGXP_DEPTH=0"
+    if /i "%SF3_DEPTH%"=="on" set "PSX_PGXP_DEPTH=1"
     set "PSX_TEXTURE_FILTER=2"
 ) else (
     set "PSX_GEOMETRY_CORRECTION=0"
