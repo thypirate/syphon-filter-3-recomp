@@ -21,6 +21,7 @@ cp "$EXE" "$BUILD/game.toml" "$BUILD/game_options.toml" "$PKG/"
 cp -R "$BUILD/assets" "$BUILD/bios" "$PKG/"
 cp -R "$BUILD/mods/bundled" "$PKG/mods/"
 cp "$ROOT"/packaging/windows/*.cmd "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$PKG/"
+mkdir -p "$PKG/shaders" && cp "$ROOT"/packaging/windows/shaders/*.pfx "$ROOT"/packaging/windows/shaders/*.glsl "$PKG/shaders/"
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
 done

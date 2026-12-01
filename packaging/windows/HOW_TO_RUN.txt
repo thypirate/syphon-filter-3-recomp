@@ -16,8 +16,10 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
    Smooth keeps vertices at their exact sub-pixel position where the game's
    data allows it, so walls, faces and floors stop wobbling and snapping as
    the camera moves; textures are perspective-correct (no swimming on large
-   walls/floors); textures are gently filtered. Surfaces are drawn in the
-   original PS1 order (no depth buffer).
+   walls/floors); textures are gently filtered; the PS1 dither pattern is
+   made fine and 3D gets light sharpening (HUD and text untouched). Surfaces
+   are drawn in the original PS1 order (no depth buffer). Set SF3_POLISH=0
+   to keep the original dithering.
 
    Pick the highest resolution that still runs smoothly on your PC.
    Fullscreen usually has less input lag than a window.

@@ -82,3 +82,8 @@ deadzone = 6554
 require_cue = true
 required_tracks = 1
 required_disc_fp = "d1f6f599489032f4ce1a0566312a7dd798ce95da159cd532a740cc31ed4788de"
+
+# Widescreen is opt-in (a mod/launcher selects the aspect); 4:3 stays the original game. The GTE-activity
+# detector classifies 3D gameplay frames, so menus, briefings and FMV keep their 4:3 pillarbox.
+[widescreen]
+gte_game_mode = true

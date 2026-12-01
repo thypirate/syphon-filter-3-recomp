@@ -4,6 +4,8 @@ rem   SF3_RES        internal resolution: 720p, 1080p, 1440p, 4k (default 1080p)
 rem   SF3_FULLSCREEN 1 = borderless fullscreen (--game-mode), 0 = window
 rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures,
 rem                  stable texture filtering. Original models and textures. 0 = original PS1 rendering
+rem   SF3_POLISH     0 = in Smooth, keep PS1 dithering and skip the polish shader (default 1: fine
+rem                  dithering, light sharpening and colour on 3D only; shaders\polish.pfx)
 rem   SF3_DEPTH      on = also use the PGXP depth buffer (off by default: it draws the Costa Rica sky
 rem                  inside the plane, and the PS1 draw order is what the game was built for)
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
@@ -38,12 +40,20 @@ if "%SF3_SMOOTH%"=="1" (
     set "PSX_PERSPECTIVE_TEXTURING=1"
     set "PSX_PGXP_DEPTH=0"
     if /i "%SF3_DEPTH%"=="on" set "PSX_PGXP_DEPTH=1"
+    set "PSX_PGXP_WELD=1"
     set "PSX_TEXTURE_FILTER=2"
+    set "PSX_DITHERING=1"
+    set "PSX_POST_SHADER="
+    if not "%SF3_POLISH%"=="0" set "PSX_DITHERING=2"
+    if not "%SF3_POLISH%"=="0" set "PSX_POST_SHADER=%~dp0shaders\polish.pfx"
 ) else (
     set "PSX_GEOMETRY_CORRECTION=0"
     set "PSX_PERSPECTIVE_TEXTURING=0"
     set "PSX_PGXP_DEPTH=0"
+    set "PSX_PGXP_WELD=0"
     set "PSX_TEXTURE_FILTER=0"
+    set "PSX_DITHERING=1"
+    set "PSX_POST_SHADER="
 )
 set "MODE="
 if "%SF3_FULLSCREEN%"=="1" set "MODE=--game-mode"
