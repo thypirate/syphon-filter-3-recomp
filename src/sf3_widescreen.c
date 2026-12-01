@@ -8,6 +8,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "mod_plugins.h"
+#include "cpu_state.h"
+#include "gpu.h"
+
+/* FUN_8001e07c's per-cell test projects each cell's bounding corners and skips the cell when every corner in
+ * depth range lies beyond |SX| > $a1 on the same side (0x8001E42C..0x8001E580). $a1 is computed at run time
+ * (mflo $a1 at 0x8001E250, from H and the caller's size), so it cannot be a config bias site: widen it here,
+ * right before the next instruction, by the revealed margin (0 at 4:3). Without this, wall cells whose corners
+ * all sit in the new side area are not drawn (black wedges, worst at 21:9). */
+#define SF3_CELL_BOUND_PC   0x8001E254u
+#define SF3_CELL_BOUND_WORD 0x3C028012u   /* lui $v0, 0x8012 */
+static void sf3_widen_cell_bound(struct CPUState* cpu, uint32_t address) {
+    (void)address;
+    cpu->gpr[5] += (uint32_t)psx_ws_x_margin();
+}
 
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
@@ -22,4 +36,6 @@ static void sf3_widescreen_activate(void) {
 
 PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {
     (void)psx_mod_register_activation_plugin("sf3.widescreen", sf3_widescreen_activate);
+    (void)psx_mod_register_instruction_plugin("sf3.widescreen", SF3_CELL_BOUND_PC, SF3_CELL_BOUND_WORD,
+                                              sf3_widen_cell_bound);
 }
