@@ -1,7 +1,7 @@
 /* Syphon Filter 3: widescreen view.
  *
  * Widescreen is mod-owned in PSXRecomp: a title package selects the display aspect at activation. This one reads
- * SF3_WIDESCREEN ("16:9", "21:9" or any "W:H" up to 32:9, set by the Windows launchers); unset or "4:3" keeps the
+ * SF3_WIDESCREEN ("16:9", set by the Windows launchers; wider values are capped at 16:9); unset or "4:3" keeps the
  * original view. The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
  * (menus, briefings and FMV stay 4:3), and [widescreen.cull] bias_sites widens the renderer's off-screen vertex
  * test (0x8001E8C4) by the revealed margin. */
@@ -37,6 +37,9 @@ static void sf3_widescreen_activate(void) {
     unsigned num = 0, den = 0;
     if (!aspect || sscanf(aspect, "%u:%u", &num, &den) != 2 || !num || !den) return;
     if (num * 3u == den * 4u) return;   /* 4:3 is the original view */
+    /* Wider than 16:9 shows room geometry SF3's 4:3 room visibility never draws (black holes behind stairwell
+     * walls at 21:9), so the view is capped at 16:9. */
+    if (num * 9u > den * 16u) { num = 16u; den = 9u; }
     if (!psx_mod_set_fixed_display_aspect(num, den)) return;
     /* In-engine cutscenes draw their letterbox as two opaque black quads spanning -192..192 (the full 4:3
      * width at the centred draw offset); widen them over the revealed margins. */

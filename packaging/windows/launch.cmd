@@ -6,7 +6,7 @@ rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correc
 rem                  stable texture filtering. Original models and textures. 0 = original PS1 rendering
 rem   SF3_POLISH     0 = in Smooth, keep PS1 dithering and skip the polish shader (default 1: fine
 rem                  dithering, light sharpening and colour on 3D only; shaders\polish.pfx)
-rem   SF3_WIDESCREEN 16:9 or 21:9 = wider view in 3D gameplay (menus, briefings, movies stay 4:3);
+rem   SF3_WIDESCREEN 16:9 = wider view in 3D gameplay (menus, briefings, movies stay 4:3);
 rem                  unset = original 4:3. Read by the game's sf3.enhancement.widescreen package.
 rem   SF3_DEPTH      on = also use the PGXP depth buffer (off by default: it draws the Costa Rica sky
 rem                  inside the plane, and the PS1 draw order is what the game was built for)

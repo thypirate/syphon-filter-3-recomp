@@ -23,13 +23,12 @@ if "%PICK%"=="3" (
 if "%PICK%"=="4" exit /b 0
 if not "%PICK%"=="1" if not "%PICK%"=="2" if not "%PICK%"=="3" exit /b 2
 
-choice /c 123Q /n /m "[1] 4:3  [2] 16:9  [3] 21:9  [Q] Quit: "
+choice /c 12Q /n /m "[1] 4:3  [2] 16:9  [Q] Quit: "
 set "PICK=%ERRORLEVEL%"
 set "SF3_WIDESCREEN="
 if "%PICK%"=="2" set "SF3_WIDESCREEN=16:9"
-if "%PICK%"=="3" set "SF3_WIDESCREEN=21:9"
-if "%PICK%"=="4" exit /b 0
-if not "%PICK%"=="1" if not "%PICK%"=="2" if not "%PICK%"=="3" exit /b 2
+if "%PICK%"=="3" exit /b 0
+if not "%PICK%"=="1" if not "%PICK%"=="2" exit /b 2
 
 echo Launching %SF3_RES% in windowed mode.
 call "%~dp0launch.cmd" %*
