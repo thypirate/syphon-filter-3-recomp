@@ -13,7 +13,8 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
      Play_1080p_Smooth.cmd                                    in a window
      Play_1080p_Fullscreen_Smooth.cmd / Play_1440p_Fullscreen_Smooth.cmd
 
-   Smooth keeps vertices at their exact sub-pixel position where the game's
+   Characters keep the PS1's own geometry (faces never split); the world gets
+   sub-pixel correction. Smooth keeps vertices at their exact sub-pixel position where the game's
    data allows it, so walls, faces and floors stop wobbling and snapping as
    the camera moves; textures are perspective-correct (no swimming on large
    walls/floors); textures are gently filtered; the PS1 dither pattern is

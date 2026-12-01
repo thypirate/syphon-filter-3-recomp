@@ -31,7 +31,9 @@ known_crc32 = [
 
 [recompiler]
 # sf3.enhancement.widescreen widens the world renderer's per-cell screen bound right before this instruction.
-mod_instruction_sites = ["0x8001E254", "0x8001AE1C", "0x80018D08", "0x8009C730"]
+# sf3.enhancement.character-geometry forgets PGXP data right after the character renderer stores SXY.
+mod_instruction_sites = ["0x8001E254", "0x8001AE1C", "0x80018D08", "0x8009C730",
+                         "0x8001B81C", "0x8001B828", "0x8001B834", "0x8001B8D8", "0x8001B8E0", "0x8001B8E8", "0x8001B938"]
 seeds = "seeds/ghidra_funcs.txt"
 out_dir = "generated"
 strict = true
@@ -97,3 +99,6 @@ gte_game_mode = true
 # sf3.enhancement.widescreen (mod_instruction_sites above), which cover every caller.
 [widescreen.cull]
 bias_sites = ["0x8001E8C4"]
+# Character renderer (FUN_8001b10c): small triangles are kept only while |SX| of their first vertex < 195
+# (slti $at,$t6,0xc3); widened so characters at the revealed edges are drawn.
+slti_sites = ["0x8001B79C"]

@@ -67,6 +67,7 @@ psxrecomp_add_game_runtime(psx-runtime
     # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_fast_loading.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_widescreen.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_character_geometry.c"
 )
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy

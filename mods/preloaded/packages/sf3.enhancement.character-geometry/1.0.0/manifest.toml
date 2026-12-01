@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf3.enhancement.character-geometry"
+version = "1.0.0"
+name = "Original Character Geometry"
+author = "syphon-filter-3-recomp"
+description = "With Smooth geometry, characters keep the PS1's own vertex positions so faces never split; walls and floors stay smooth. SF3_CHAR_PGXP=1 corrects characters too."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "character-geometry"
+name = "Original Character Geometry"
+description = "Characters drawn exactly as on the PS1 while the world is geometry-corrected."
+group = "Video"
+default_enabled = true
+
+[[plugin]]
+feature = "character-geometry"
+id = "sf3.character-geometry"
