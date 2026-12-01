@@ -87,3 +87,9 @@ required_disc_fp = "d1f6f599489032f4ce1a0566312a7dd798ce95da159cd532a740cc31ed47
 # detector classifies 3D gameplay frames, so menus, briefings and FMV keep their 4:3 pillarbox.
 [widescreen]
 gte_game_mode = true
+
+# SF3's world renderer (FUN_8001e07c, vertex pack after RTPT) flags a vertex as off-screen when
+# |SX| > 200 (half of 384 + 8): `addiu $a3, $zero, 0xc8` at 0x8001E8C4. With widescreen the margin is added
+# (16:9: 200 -> 264), so walls and props at the revealed edges are drawn. 4:3 is unchanged (margin 0).
+[widescreen.cull]
+bias_sites = ["0x8001E8C4"]

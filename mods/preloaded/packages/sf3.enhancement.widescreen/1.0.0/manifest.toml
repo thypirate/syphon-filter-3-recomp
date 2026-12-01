@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf3.enhancement.widescreen"
+version = "1.0.0"
+name = "Widescreen"
+author = "syphon-filter-3-recomp"
+description = "Wider view in 3D gameplay (16:9 or 21:9, chosen by the launcher through SF3_WIDESCREEN). Menus, briefings and movies stay 4:3. Does nothing when SF3_WIDESCREEN is unset."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "widescreen"
+name = "Widescreen"
+description = "Selects the display aspect from SF3_WIDESCREEN. Unset keeps the original 4:3 view."
+group = "Video"
+default_enabled = true
+
+[[plugin]]
+feature = "widescreen"
+id = "sf3.widescreen"
