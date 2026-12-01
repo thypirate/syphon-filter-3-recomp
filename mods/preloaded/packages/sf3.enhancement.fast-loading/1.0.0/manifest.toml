@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf3.enhancement.fast-loading"
+version = "1.0.0"
+name = "Fast Mission Loads"
+author = "syphon-filter-3-recomp"
+description = "Runs the mission briefing (the level load) as fast as this PC allows. The game sees exactly the same load; only waiting time is shorter."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "fast-loading"
+name = "Fast Mission Loads"
+description = "Speeds up the mission briefing load screen. Guest timing is unchanged, so it cannot break the game."
+group = "Quality of Life"
+default_enabled = true
+
+[[plugin]]
+feature = "fast-loading"
+id = "sf3.fast-loading"

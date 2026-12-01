@@ -65,6 +65,7 @@ psxrecomp_add_game_runtime(psx-runtime
     GEN_FULL_GLOB "generated/SCUS_946.40_full_*.c"
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
     # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
+    EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_fast_loading.c"
 )
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
