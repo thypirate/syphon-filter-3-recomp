@@ -13,6 +13,7 @@
  *   0x8001B92C/B930/B934 -> s4+0x08/0x0C/0x10      0x8001BFDC/BFE4/BFEC -> s4+0x08/0x10/0x18
  *   0x8001C090/C094/C098 -> s4+0x08/0x0C/0x10
  * SF3_CHAR_PGXP=1 keeps characters corrected too (comparison). Inert without geometry correction. */
+#include <stdio.h>
 #include <stdlib.h>
 #include "mod_plugins.h"
 #include "cpu_state.h"
@@ -34,6 +35,10 @@ static void after_c(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x0
 static void sf3_character_geometry_activate(void) {
     const char* e = getenv("SF3_CHAR_PGXP");
     s_char_native = !(e && e[0] == '1');
+    /* Visible in the launcher's console window, so a player can confirm the build has the fix. */
+    fprintf(stdout, "sf3: characters use %s geometry (sf3.enhancement.character-geometry 1.1)\n",
+            s_char_native ? "original PS1" : "corrected");
+    fflush(stdout);
 }
 
 #define ID "sf3.character-geometry"
