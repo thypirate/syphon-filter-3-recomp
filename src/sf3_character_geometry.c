@@ -7,9 +7,11 @@
  *
  * This package forgets PGXP's precise copy of every vertex the character renderer stores (swc2 SXY0..2 into the
  * packet), right after each store, so characters are drawn exactly as the PS1 draws them; walls, floors and props
- * keep the correction. Three packet layouts store SXY:
+ * keep the correction. Two character renderers (FUN_8001b10c, and its Gouraud twin at 0x8001BExx used in
+ * gameplay) store SXY in five packet layouts:
  *   0x8001B818/B824/B830 -> s4+0x08/0x14/0x20      0x8001B8D4/B8DC/B8E4 -> s4+0x08/0x10/0x18
- *   0x8001B92C/B930/B934 -> s4+0x08/0x0C/0x10
+ *   0x8001B92C/B930/B934 -> s4+0x08/0x0C/0x10      0x8001BFDC/BFE4/BFEC -> s4+0x08/0x10/0x18
+ *   0x8001C090/C094/C098 -> s4+0x08/0x0C/0x10
  * SF3_CHAR_PGXP=1 keeps characters corrected too (comparison). Inert without geometry correction. */
 #include <stdlib.h>
 #include "mod_plugins.h"
@@ -45,4 +47,8 @@ PSX_MOD_CONSTRUCTOR(sf3_register_character_geometry) {
     (void)psx_mod_register_instruction_plugin(ID, 0x8001B8E0u, 0xAE890014u, after_b1);   /* sw $t1,0x14($s4) */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001B8E8u, 0xA68A001Cu, after_b2);   /* sh $t2,0x1c($s4) */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001B938u, 0xAE980014u, after_c);    /* sw $t8,0x14($s4) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001BFE0u, 0xAE88000Cu, after_b0);   /* sw $t0,0xc($s4)  */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001BFE8u, 0xAE890014u, after_b1);   /* sw $t1,0x14($s4) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001BFF0u, 0xA68A001Cu, after_b2);   /* sh $t2,0x1c($s4) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001C09Cu, 0xAE980014u, after_c);    /* sw $t8,0x14($s4) */
 }
