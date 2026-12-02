@@ -147,14 +147,86 @@ static void object_tri(struct CPUState* cpu, uint32_t pc) {
                                                                  (float)p.z, (float)(h / 2));
     }
 }
+/* Subdivision (FUN_8001FF00, recursive): splits a near textured polygon
+ * (source packet a0) into sub-quads (also FUN_80021588); corners are the source corners, edge
+ * midpoints and the centre, built from the clamped SX/SY so they carry no
+ * projection. At each sub-quad link (80020B3C / 80020BE8, sw s3,(a1)) place
+ * every new corner on the source's 3x3 lattice by its texture coordinates
+ * (the game halves those the same way) and attach the bilinear mix of the
+ * source records: homogeneous coordinates are linear in 3D. */
+typedef struct {
+    float x, y, z, near_z;
+} NcProj;
+extern int pgxp_load_projection(uint32_t addr, uint32_t packed, NcProj* out);
+static uint32_t sub_attached, sub_skipped, sub_nosrc;
+static void sub_quad(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled)
+        return;
+    const uint32_t a0 = cpu->gpr[4], s3 = cpu->gpr[19];
+    static const uint32_t xy[4] = {8, 0x14, 0x20, 0x2C}, uv[4] = {0xC, 0x18, 0x24, 0x30};
+    int sat = 0;
+    for (unsigned i = 0; i < 4; i++)
+        sat |= saturated(psx_mod_read_word(s3 + xy[i]));
+    if (!sat)
+        return;
+    const int quad = (psx_mod_read_word(a0 + 4) >> 24 & 8) != 0;
+    /* A polygon subdivided straight from the world renderer (call at 8001F318)
+     * never passed a packet link: give it the records computed for it at
+     * 8001ED80, if its visible corners match them. */
+    NcProj src[4];
+    double su[4], sv[4];
+    for (unsigned i = 0; i < 4; i++) {
+        const unsigned k = (i == 3 && !quad) ? 0 : i; /* a triangle has no 4th corner (weight 0) */
+        if (!pgxp_load_projection(a0 + xy[k], psx_mod_read_word(a0 + xy[k]), &src[i])) {
+            sub_nosrc++;
+            return;
+        }
+        const uint16_t t = psx_mod_read_half(a0 + uv[k]);
+        su[i] = t & 0xff, sv[i] = t >> 8;
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        const uint16_t t = psx_mod_read_half(s3 + uv[i]);
+        const double u = t & 0xff, v = t >> 8;
+        /* Candidate positions as weights on the source corners: the 3x3 lattice
+         * for a quad; corners, edge midpoints and centre for a triangle. */
+        static const double qw[9][4] = {{1, 0, 0, 0},   {.5, .5, 0, 0}, {0, 1, 0, 0},  {.5, 0, .5, 0},     {.25, .25, .25, .25},
+                                        {0, .5, 0, .5}, {0, 0, 1, 0},   {0, 0, .5, .5}, {0, 0, 0, 1}};
+        static const double tw[8][4] = {{1, 0, 0, 0},   {0, 1, 0, 0},   {0, 0, 1, 0},          {.5, .5, 0, 0},
+                                        {0, .5, .5, 0}, {.5, 0, .5, 0}, {1 / 3., 1 / 3., 1 / 3., 0}, {.5, .25, .25, 0}};
+        const double(*cw)[4] = quad ? qw : tw;
+        const int nc = quad ? 9 : 8;
+        double best = 1e9, second = 1e9;
+        int bi = 0;
+        for (int c = 0; c < nc; c++) {
+            const double eu = cw[c][0] * su[0] + cw[c][1] * su[1] + cw[c][2] * su[2] + cw[c][3] * su[3];
+            const double ev = cw[c][0] * sv[0] + cw[c][1] * sv[1] + cw[c][2] * sv[2] + cw[c][3] * sv[3];
+            const double d = fabs(eu - u) + fabs(ev - v);
+            if (d < best)
+                second = best, best = d, bi = c;
+            else if (d < second)
+                second = d;
+        }
+        if (best > 2 || second < best + 1) { /* degenerate texture mapping: cannot place it */
+            sub_skipped++;
+            continue;
+        }
+        const double* w = cw[bi];
+        double x = 0, y = 0, z = 0;
+        for (unsigned j = 0; j < 4; j++)
+            x += w[j] * src[j].x, y += w[j] * src[j].y, z += w[j] * src[j].z;
+        sub_attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + xy[i], psx_mod_read_word(s3 + xy[i]), (float)x,
+                                                                 (float)y, (float)z, src[0].near_z);
+    }
+}
 static int command(const char* args, char* reply, int cap) {
     if (args && (args[0] == '0' || args[0] == '1')) {
         enabled = args[0] == '1';
         psx_mod_set_near_clip(enabled);
     }
     return snprintf(reply, (size_t)cap,
-                    "{\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    enabled, kept, attached, attached_obj, checked, mismatched, kx);
+                    "{\"sub\":%u,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    sub_attached, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
@@ -169,5 +241,10 @@ PSX_MOD_CONSTRUCTOR(sf3_register_near_clip) {
     for (unsigned i = 0; i < 3; i++)
         (void)psx_mod_register_instruction_plugin(ID, links[i], 0xAD130000u, link);
     (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_tri);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020B3Cu, 0xACB30000u, sub_quad);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020BE8u, 0xACB30000u, sub_quad);
+    /* Sibling subdivision FUN_80021588 (same packet layout, recursive). */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800219A4u, 0xACB30000u, sub_quad);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80021A50u, 0xACB30000u, sub_quad);
     (void)psx_mod_register_command("sf3_near", command);
 }
