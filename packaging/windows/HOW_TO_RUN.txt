@@ -56,6 +56,11 @@ walls instead of passing through them. Play_Original_Camera.cmd turns it off
 (the game's original camera) for comparison, with the usual resolution and
 rendering menu.
 
+Experimental: Play_Smooth_Characters.cmd draws characters with corrected
+geometry and grows each polygon slightly so the separate parts of a face
+overlap. Faces no longer jump pixel to pixel; edges may look a touch fuller.
+SF3_CHAR_EXPAND (default 0.35) sets the overlap in original pixels.
+
 Updating: memory card saves always carry over to a new zip. Save states only
 load in the exact build that made them, so a newer zip refuses older save
 states. Save to the memory card at a checkpoint before you update.
