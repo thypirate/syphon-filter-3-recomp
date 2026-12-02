@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf3.enhancement.near-clip"
+version = "1.0.0"
+name = "Near Wall Drawing"
+author = "syphon-filter-3-recomp"
+description = "Draws world polygons that pass behind the camera instead of dropping them, so walls next to the camera do not vanish."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "near-clip"
+name = "Near Wall Drawing"
+description = "Walls running past the camera stay drawn instead of disappearing."
+group = "Graphics"
+default_enabled = true
+
+[[plugin]]
+feature = "near-clip"
+id = "sf3.near-clip"
