@@ -50,3 +50,7 @@ in every mode; close the game and run Playtest.cmd again to switch.
 ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
 plain GLSL, editable); unlike ReShade it only touches 3D pixels. ReShade
 does work on the OpenGL exe if you want your own effects on top.
+
+Camera wall test: Play_Camera_Test.cmd enables the experimental follow camera
+and opens the usual resolution and rendering menu. For comparison, replay the
+same checkpoint with Playtest.cmd at the same settings.

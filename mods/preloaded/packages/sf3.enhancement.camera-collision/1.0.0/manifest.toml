@@ -1,0 +1,22 @@
+format_version = 5
+id = "sf3.enhancement.camera-collision"
+version = "1.0.0"
+name = "Camera Wall Collision"
+author = "syphon-filter-3-recomp"
+description = "Experimental follow camera clearance against nearby static walls. Set SF3_CAMERA_COLLISION=1 to enable it."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "camera-collision"
+name = "Camera Wall Collision"
+description = "The camera stays in front of walls instead of passing through them."
+group = "Gameplay"
+default_enabled = true
+
+[[plugin]]
+feature = "camera-collision"
+id = "sf3.camera-collision"
