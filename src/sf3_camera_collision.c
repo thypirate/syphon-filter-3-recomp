@@ -111,10 +111,54 @@ typedef struct {
     Vec vertices[4];
     unsigned count;
 } WallFace;
-static WallFace faces[512];
+#define ACTOR_FACES 512
+#define SCENE_FACES 1024
+static WallFace faces[ACTOR_FACES + SCENE_FACES];
 static unsigned face_count;
 static Vec follow_pivot;
 static uint32_t follow_model;
+
+/* The actor list only holds faces with a vertex inside a box around the actor
+ * (FUN_8001F4C0, half-size [0x801219C0]), so the walls the trailing camera runs
+ * into arrive late or not at all. Also gather, from the world renderer, every
+ * polygon near the last camera segment. 8001ED80 is passed by each world polygon
+ * after its vertices are transformed and before culling; its vertex positions
+ * are at s2 + (t0|t1|t2 - v1), and a quad's fourth at s2 + 4*([v1+0x3B8]&0xff)
+ * when [v1+0x3B0] < 0 (the same addressing FUN_8001F4C0 stores in face lists).
+ * Faces gathered during one render are used at the next camera update. */
+static WallFace scene[2][SCENE_FACES];
+static unsigned scene_count[2], scene_build;
+static int box_valid;
+static Vec box_lo, box_hi;
+
+static Vec read_vertex(uint32_t p) {
+    return (Vec){(int16_t)psx_mod_read_half(p), (int16_t)psx_mod_read_half(p + 2), (int16_t)psx_mod_read_half(p + 4)};
+}
+static void render_face(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled || !box_valid)
+        return;
+    unsigned* count = &scene_count[scene_build];
+    if (*count >= SCENE_FACES)
+        return;
+    const uint32_t v1 = cpu->gpr[3], s2 = cpu->gpr[18];
+    WallFace* f = &scene[scene_build][*count];
+    f->count = (int32_t)psx_mod_read_word(v1 + 0x3b0) < 0 ? 4 : 3;
+    for (unsigned j = 0; j < 3; j++)
+        f->vertices[j] = read_vertex(s2 + (cpu->gpr[8 + j] - v1));
+    if (f->count == 4)
+        f->vertices[3] = read_vertex(s2 + (psx_mod_read_word(v1 + 0x3b8) & 0xff) * 4);
+    Vec lo = f->vertices[0], hi = lo;
+    for (unsigned j = 1; j < f->count; j++) {
+        Vec v = f->vertices[j];
+        lo = (Vec){fmin(lo.x, v.x), fmin(lo.y, v.y), fmin(lo.z, v.z)};
+        hi = (Vec){fmax(hi.x, v.x), fmax(hi.y, v.y), fmax(hi.z, v.z)};
+    }
+    if (hi.x < box_lo.x || lo.x > box_hi.x || hi.y < box_lo.y || lo.y > box_hi.y || hi.z < box_lo.z ||
+        lo.z > box_hi.z)
+        return;
+    ++*count;
+}
 
 static void collect_faces(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
@@ -127,13 +171,14 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
     uint32_t model = psx_mod_read_word(FOLLOW);
     if (!enabled || !node || !model || psx_mod_read_word(node + 12) != model) {
         fraction = 1;
+        box_valid = 0;
         return;
     }
     follow_model = model;
     follow_pivot = read_pos(FOLLOW + 4);
     follow_pivot.y = -follow_pivot.y;
     uint32_t face = psx_mod_read_word(node + 0x28);
-    for (unsigned i = 0; face && i < 512; ++i) {
+    for (unsigned i = 0; face && i < ACTOR_FACES; ++i) {
         if (!ram(face, 0x30))
             break;
         unsigned n = psx_mod_read_word(face + 0x1c);
@@ -154,6 +199,12 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
         }
         face = psx_mod_read_word(face + 4);
     }
+    /* Faces the renderer gathered since the last update, then start a new set. */
+    const unsigned ready = scene_build;
+    scene_build ^= 1;
+    scene_count[scene_build] = 0;
+    for (unsigned i = 0; i < scene_count[ready]; i++)
+        faces[face_count++] = scene[ready][i];
 }
 
 static void apply_camera(struct CPUState* cpu, uint32_t pc) {
@@ -180,8 +231,16 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     double len2 = dot(ray, ray);
     if (len2 < 32 * 32 || len2 > 1800 * 1800) {
         fraction = 1;
+        box_valid = 0;
         return;
     }
+    /* Region the renderer gathers faces from for the next update. */
+    const double reach = MARGIN + SLACK + 96;
+    box_lo = (Vec){fmin(follow_pivot.x, eye.x) - reach, fmin(follow_pivot.y, eye.y) - reach,
+                   fmin(follow_pivot.z, eye.z) - reach};
+    box_hi = (Vec){fmax(follow_pivot.x, eye.x) + reach, fmax(follow_pivot.y, eye.y) + reach,
+                   fmax(follow_pivot.z, eye.z) + reach};
+    box_valid = 1;
     double limit = 1;
     for (unsigned i = 0; i < face_count; ++i) {
         const WallFace* wall = &faces[i];
@@ -221,6 +280,7 @@ PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
     (void)psx_mod_register_activation_plugin(ID, activate);
     (void)psx_mod_register_instruction_plugin(ID, 0x80091918u, 0x0C02E398u, record_actor);
     (void)psx_mod_register_instruction_plugin(ID, 0x80031B64u, 0x0C00953Bu, collect_faces);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001ED80u, 0x11600003u, render_face);
     (void)psx_mod_register_instruction_plugin(ID, 0x800357C4u, 0x8FBF0020u, apply_camera);
     (void)psx_mod_register_command("sf3_camera", command);
 }
