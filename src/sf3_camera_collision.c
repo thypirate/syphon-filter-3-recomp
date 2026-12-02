@@ -126,8 +126,9 @@ static uint32_t follow_model;
 #define CACHE_SLOTS 4096 /* open addressing; power of two */
 #define CACHE_AGE 60
 #define REACH 512.0
+#define OBJECT_AGE 10 /* updates (0.5 s): objects such as doors can move */
 typedef struct {
-    uint32_t key[3], seen;
+    uint32_t key[3], seen, object;
     WallFace face;
 } CacheEntry;
 static CacheEntry cache[CACHE_SLOTS];
@@ -136,15 +137,55 @@ static int box_valid;
 static Vec box_lo, box_hi;
 
 static volatile int clear_request;
-static int cache_live(const CacheEntry* e) { return e->seen && updates - e->seen <= CACHE_AGE; }
+static int cache_live(const CacheEntry* e) {
+    return e->seen && updates - e->seen <= (e->object ? OBJECT_AGE : CACHE_AGE);
+}
 static void cache_clear(void) { memset(cache, 0, sizeof cache); }
 static Vec read_vertex(uint32_t p) {
     return (Vec){(int16_t)psx_mod_read_half(p), (int16_t)psx_mod_read_half(p + 2), (int16_t)psx_mod_read_half(p + 4)};
+}
+static int16_t lo16(uint32_t w) { return (int16_t)(w & 0xFFFFu); }
+static int16_t hi16(uint32_t w) { return (int16_t)(w >> 16); }
+static double cam_r[9], cam_t[3], cam_n2[3];
+static int cam_valid;
+static uint32_t object_faces;
+static void cache_add(const WallFace* f, uint32_t k0, uint32_t k1, uint32_t k2, uint32_t object) {
+    Vec lo = f->vertices[0], hi = lo;
+    for (unsigned j = 1; j < f->count; j++) {
+        Vec v = f->vertices[j];
+        lo = (Vec){fmin(lo.x, v.x), fmin(lo.y, v.y), fmin(lo.z, v.z)};
+        hi = (Vec){fmax(hi.x, v.x), fmax(hi.y, v.y), fmax(hi.z, v.z)};
+    }
+    if (hi.x < box_lo.x || lo.x > box_hi.x || hi.y < box_lo.y || lo.y > box_hi.y || hi.z < box_lo.z ||
+        lo.z > box_hi.z)
+        return;
+    uint32_t h = (k0 * 0x9E3779B1u) ^ (k1 * 0x85EBCA77u) ^ (k2 * 0xC2B2AE3Du);
+    for (unsigned probe = 0; probe < 32; probe++) {
+        CacheEntry* e = &cache[(h + probe) & (CACHE_SLOTS - 1)];
+        int same = e->seen && e->key[0] == k0 && e->key[1] == k1 && e->key[2] == k2;
+        if (same || !cache_live(e)) {
+            e->key[0] = k0, e->key[1] = k1, e->key[2] = k2;
+            e->face = *f; /* refresh: a moving polygon keeps its latest position */
+            e->seen = updates;
+            e->object = object;
+            return;
+        }
+    }
 }
 static void render_face(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     if (!enabled || !box_valid)
         return;
+    { /* the world renderer's GTE matrix is the camera's (with rows scaled) */
+        const uint32_t* c = cpu->gte_ctrl;
+        const double r[9] = {lo16(c[0]), hi16(c[0]), lo16(c[1]), hi16(c[1]), lo16(c[2]), hi16(c[2]),
+                             lo16(c[3]), hi16(c[3]), lo16(c[4])};
+        memcpy(cam_r, r, sizeof r);
+        cam_t[0] = (int32_t)c[5], cam_t[1] = (int32_t)c[6], cam_t[2] = (int32_t)c[7];
+        for (int i = 0; i < 3; i++)
+            cam_n2[i] = r[3 * i] * r[3 * i] + r[3 * i + 1] * r[3 * i + 1] + r[3 * i + 2] * r[3 * i + 2];
+        cam_valid = cam_n2[0] > 1 && cam_n2[1] > 1 && cam_n2[2] > 1;
+    }
     const uint32_t v1 = cpu->gpr[3], s2 = cpu->gpr[18];
     uint32_t addr[4];
     WallFace f;
@@ -155,26 +196,50 @@ static void render_face(struct CPUState* cpu, uint32_t pc) {
         addr[3] = s2 + (psx_mod_read_word(v1 + 0x3b8) & 0xff) * 4;
     for (unsigned j = 0; j < f.count; j++)
         f.vertices[j] = read_vertex(addr[j]);
-    Vec lo = f.vertices[0], hi = lo;
-    for (unsigned j = 1; j < f.count; j++) {
-        Vec v = f.vertices[j];
-        lo = (Vec){fmin(lo.x, v.x), fmin(lo.y, v.y), fmin(lo.z, v.z)};
-        hi = (Vec){fmax(hi.x, v.x), fmax(hi.y, v.y), fmax(hi.z, v.z)};
-    }
-    if (hi.x < box_lo.x || lo.x > box_hi.x || hi.y < box_lo.y || lo.y > box_hi.y || hi.z < box_lo.z ||
-        lo.z > box_hi.z)
+    cache_add(&f, addr[0], addr[1], addr[2], 0);
+}
+
+/* Second renderer (FUN_80018xxx, scenery objects: rock passages, props). Its
+ * RTPT at 80018EA4 leaves the triangle's local vertices in GTE data 0-5 and
+ * the object's view matrix in the GTE control registers at 80018FE8. The
+ * world renderer's matrix (saved by render_face) is the camera's own, so
+ * world = M^-1 (view - Tc); M's rows are the camera
+ * rotation scaled per axis (lengths ~27700, ~23100, ~4100 observed). */
+static void object_face(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled || !box_valid || !cam_valid)
         return;
-    uint32_t h = (addr[0] * 0x9E3779B1u) ^ (addr[1] * 0x85EBCA77u) ^ (addr[2] * 0xC2B2AE3Du);
-    for (unsigned probe = 0; probe < 32; probe++) {
-        CacheEntry* e = &cache[(h + probe) & (CACHE_SLOTS - 1)];
-        int same = e->seen && e->key[0] == addr[0] && e->key[1] == addr[1] && e->key[2] == addr[2];
-        if (same || !cache_live(e)) {
-            e->key[0] = addr[0], e->key[1] = addr[1], e->key[2] = addr[2];
-            e->face = f; /* refresh: a moving object's polygon keeps its latest position */
-            e->seen = updates;
-            return;
-        }
+    const uint32_t* c = cpu->gte_ctrl;
+    const uint32_t* d = cpu->gte_data;
+    double r[9] = {lo16(c[0]), hi16(c[0]), lo16(c[1]), hi16(c[1]), lo16(c[2]), hi16(c[2]), lo16(c[3]), hi16(c[3]),
+                   lo16(c[4])};
+    WallFace f;
+    f.count = 3;
+    for (unsigned j = 0; j < 3; j++) {
+        const double x = lo16(d[2 * j]), y = hi16(d[2 * j]), z = lo16(d[2 * j + 1]);
+        const double view[3] = {(r[0] * x + r[1] * y + r[2] * z) / 4096 + (int32_t)c[5] - cam_t[0],
+                                (r[3] * x + r[4] * y + r[5] * z) / 4096 + (int32_t)c[6] - cam_t[1],
+                                (r[6] * x + r[7] * y + r[8] * z) / 4096 + (int32_t)c[7] - cam_t[2]};
+        /* M = S*Q (rows scaled by the game's projection), so
+         * w = sum_i m_i * (view_i - T_i) * 4096 / |m_i|^2. */
+        const double k0 = view[0] * 4096 / cam_n2[0], k1 = view[1] * 4096 / cam_n2[1],
+                     k2 = view[2] * 4096 / cam_n2[2];
+        f.vertices[j] = (Vec){cam_r[0] * k0 + cam_r[3] * k1 + cam_r[6] * k2, cam_r[1] * k0 + cam_r[4] * k1 + cam_r[7] * k2,
+                              cam_r[2] * k0 + cam_r[5] * k1 + cam_r[8] * k2};
     }
+    /* Skip the followed character's own polygons (they surround the pivot). */
+    for (unsigned j = 0; j < 3; j++) {
+        Vec dv = sub(f.vertices[j], follow_pivot);
+        if (dot(dv, dv) < 160.0 * 160.0)
+            return;
+    }
+    uint32_t key[3];
+    for (unsigned j = 0; j < 3; j++)
+        key[j] = (uint32_t)((int32_t)lround(f.vertices[j].x) >> 2) * 73856093u ^
+                 (uint32_t)((int32_t)lround(f.vertices[j].y) >> 2) * 19349663u ^
+                 (uint32_t)((int32_t)lround(f.vertices[j].z) >> 2) * 83492791u;
+    object_faces++;
+    cache_add(&f, key[0], key[1], key[2], 1);
 }
 
 static void collect_faces(struct CPUState* cpu, uint32_t pc) {
@@ -264,7 +329,7 @@ static double clear_limit(Vec pivot, Vec ray) {
             Vec a = v[0], b = v[k], c = v[k + 1]; /* (0,1,2), and (0,2,3) for a quad */
             Vec n = cross(sub(b, a), sub(c, a));
             double n2 = dot(n, n);
-            if (n2 < 1 || n.y * n.y > 0.5 * n2)
+            if (n2 < 1 || n.y * n.y > 0.8 * n2) /* floors and flat ceilings; slopes count */
                 continue;
             if (fmax(a.x, fmax(b.x, c.x)) < lo.x || fmin(a.x, fmin(b.x, c.x)) > hi.x ||
                 fmax(a.y, fmax(b.y, c.y)) < lo.y || fmin(a.y, fmin(b.y, c.y)) > hi.y ||
@@ -370,7 +435,9 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
         hits++;
     /* Distances in world units: the ray length changes as the game's own
      * camera moves, so a fraction would make the shown distance jump. */
-    const double wall = limit * len, target = fmin(wall, ahead);
+    /* Anticipation pulls in at most halfway: a predicted wall that never comes
+     * must not park the camera at the player's head. */
+    const double wall = limit * len, target = fmin(wall, fmax(ahead, 0.5 * wall));
     if (shown < 0)
         shown = len;
     if (target < shown)
@@ -409,6 +476,13 @@ static int command(const char* args, char* reply, int cap) {
         follow_node = 0;
         follow_model = 0;
     }
+    if (args && args[0] == 'm') { /* camera matrix row lengths and orthogonality (4096 = unit) */
+        double n[3], o;
+        for (int i = 0; i < 3; i++)
+            n[i] = sqrt(cam_r[3 * i] * cam_r[3 * i] + cam_r[3 * i + 1] * cam_r[3 * i + 1] + cam_r[3 * i + 2] * cam_r[3 * i + 2]);
+        o = (cam_r[0] * cam_r[3] + cam_r[1] * cam_r[4] + cam_r[2] * cam_r[5]) / 4096;
+        return snprintf(reply, (size_t)cap, "[%.1f,%.1f,%.1f,%.1f]", n[0], n[1], n[2], o);
+    }
     if (args && args[0] == 's') {
         snap_request = 1;
         return snprintf(reply, (size_t)cap, "ok");
@@ -431,8 +505,8 @@ static int command(const char* args, char* reply, int cap) {
             n += snprintf(reply + n, (size_t)(cap - n), "]}");
         return n;
     }
-    return snprintf(reply, (size_t)cap, "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u}",
-                    enabled, (int)lround(4096 * fraction), runs, hits, face_count);
+    return snprintf(reply, (size_t)cap, "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u,\"objects\":%u}",
+                    enabled, (int)lround(4096 * fraction), runs, hits, face_count, object_faces);
 }
 static void activate(void) {
     const char* e = getenv("SF3_CAMERA_COLLISION");
@@ -447,6 +521,7 @@ PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80091918u, 0x0C02E398u, record_actor);
     (void)psx_mod_register_instruction_plugin(ID, 0x80031B64u, 0x0C00953Bu, collect_faces);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001ED80u, 0x11600003u, render_face);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_face);
     (void)psx_mod_register_instruction_plugin(ID, 0x800357C4u, 0x8FBF0020u, apply_camera);
     (void)psx_mod_register_command("sf3_camera", command);
 }
