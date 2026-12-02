@@ -44,7 +44,7 @@ static void record_actor(struct CPUState* cpu, uint32_t pc) {
         follow_node = node;
 }
 
-/* Return the squared distance to the finite triangle, including its edges. */
+/* Squared distance from a point to a finite triangle, including its edges. */
 static double edge_dist2(Vec point, Vec a, Vec b) {
     Vec edge = sub(b, a), delta = sub(point, a);
     double len2 = dot(edge, edge);
@@ -62,24 +62,46 @@ static double face_dist2(Vec p, Vec a, Vec b, Vec c, Vec normal) {
     return fmin(edge_dist2(p, a, b), fmin(edge_dist2(p, b, c), edge_dist2(p, c, a)));
 }
 
-/* Keep clearance for the camera's near field. Ignore a surface if moving
- * away from it. Distance to a convex triangle along a segment is convex. */
+/* How far along pivot->eye the camera may go before this triangle is in the way.
+ *
+ * The followed actor's list (built at 8001F6F0) only holds faces near the actor,
+ * so a wall the camera reaches often continues past its listed faces: a plane
+ * hit counts within SLACK units of the triangle, not only inside it. The camera
+ * stops MARGIN units in front of the plane so the near plane does not cut into
+ * the wall. A wall the player is already standing against (pivot closer than
+ * 2*MARGIN) only counts when the segment really crosses it; pulling the camera
+ * to the player's head for a wall beside them was the sewer regression. Floors
+ * and ceilings count only for a real crossing. */
+#define MARGIN 40.0
+#define SLACK 128.0
 static double wall_limit(Vec pivot, Vec ray, Vec a, Vec b, Vec c, double limit) {
     Vec normal = cross(sub(b, a), sub(c, a));
     double n2 = dot(normal, normal);
-    if (n2 < 1 || normal.y * normal.y > 0.5 * n2)
+    if (n2 < 1)
         return limit;
-    const double radius = 96;
-    double initial = face_dist2(pivot, a, b, c, normal);
-    double threshold = fmin(radius * radius, initial * 0.81);
-    double length = sqrt(dot(ray, ray));
-    for (double t = 0; t < limit;) {
-        double next = fmin(limit, t + 8.0 / length);
-        if (face_dist2(add(pivot, scale(ray, next)), a, b, c, normal) < threshold)
-            return t;
-        t = next;
+    double inv = 1 / sqrt(n2);
+    double dp = dot(sub(pivot, a), normal) * inv;
+    if (fabs(dp) < 1)
+        return limit;
+    if (dp < 0) { /* orient the plane so the pivot is on the positive side */
+        normal = scale(normal, -1);
+        dp = -dp;
     }
-    return limit;
+    double de = dot(sub(add(pivot, ray), a), normal) * inv;
+    int wall = normal.y * normal.y <= 0.5 * n2;
+    int near_rule = wall && dp > 2 * MARGIN;
+    if (de >= (near_rule ? MARGIN : 0))
+        return limit;
+    /* Test the wall where the camera would stop: MARGIN in front of the plane,
+     * or the real crossing for a wall the pivot is already against. */
+    double t = near_rule ? (dp - MARGIN) / (dp - de) : dp / (dp - de);
+    if (t >= limit)
+        return limit;
+    double slack = near_rule ? SLACK : 0;
+    Vec at = add(pivot, scale(ray, near_rule ? t : dp / (dp - de)));
+    if (face_dist2(at, a, b, c, normal) > slack * slack + 1)
+        return limit;
+    return fmax(0, t);
 }
 
 /* These faces are valid during actor processing. Keep their geometry until the
@@ -172,7 +194,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     if (limit < 1)
         hits++;
     fraction = fmin(limit, fraction + 0.12);
-    if (fraction >= 1)
+    if (fraction >= 1 || enabled == 2) /* 2 = measure only (debug command) */
         return;
     Vec corrected = add(follow_pivot, scale(ray, fraction));
     psx_mod_write_word(camera + 0x14, (uint32_t)(int32_t)lround(corrected.x));
@@ -180,8 +202,8 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     psx_mod_write_word(camera + 0x1c, (uint32_t)(int32_t)lround(corrected.z));
 }
 static int command(const char* args, char* reply, int cap) {
-    if (args && (args[0] == '0' || args[0] == '1')) {
-        enabled = args[0] == '1';
+    if (args && args[0] >= '0' && args[0] <= '2') {
+        enabled = args[0] - '0';
         fraction = 1;
         follow_node = 0;
         follow_model = 0;
