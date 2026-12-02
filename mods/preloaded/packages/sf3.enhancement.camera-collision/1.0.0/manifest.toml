@@ -3,7 +3,7 @@ id = "sf3.enhancement.camera-collision"
 version = "1.0.0"
 name = "Camera Wall Collision"
 author = "syphon-filter-3-recomp"
-description = "Experimental follow camera clearance against nearby static walls. Set SF3_CAMERA_COLLISION=1 to enable it."
+description = "Keeps the follow camera in front of walls instead of passing through them. Set SF3_CAMERA_COLLISION=0 for the original camera."
 resolver = "declarative"
 save_compatibility = "shared"
 

@@ -25,7 +25,8 @@ static Vec cross(Vec a, Vec b) {
 
 static int enabled;
 static uint32_t follow_node, runs, hits;
-static double fraction = 1.0;
+static double fraction = 1.0, shown = -1;
+static int settle;
 static int ram(uint32_t p, uint32_t size) { return !(p & 3) && p >= 0x80000000u && p <= 0x80200000u - size; }
 static Vec read_pos(uint32_t p) {
     return (Vec){(int32_t)psx_mod_read_word(p), (int32_t)psx_mod_read_word(p + 4),
@@ -90,6 +91,10 @@ static double crossing(Vec pivot, Vec ray, Vec a, Vec b, Vec c, double limit) {
  * versions extended walls past their listed faces, which made the camera snap
  * in at building corners; the renderer faces now cover the camera segment. */
 #define MARGIN 40.0
+#define LOOKAHEAD 2.0     /* camera updates (0.1 s) */
+#define EASE_IN 30.0      /* units per camera update (20/s) towards a nearer wall */
+#define EASE_OUT 24.0     /* units per update back out */
+#define SETTLE_UPDATES 4  /* updates (0.2 s) before easing back out */
 #define STEP 8.0
 #define MAX_TESTED 1024
 /* These faces are valid during actor processing. Keep their geometry until the
@@ -183,6 +188,7 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
     uint32_t model = psx_mod_read_word(FOLLOW);
     if (!enabled || !node || !model || psx_mod_read_word(node + 12) != model) {
         fraction = 1;
+        shown = -1;
         box_valid = 0;
         return;
     }
@@ -231,6 +237,55 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
     }
 }
 
+/* How far along pivot->eye (0..1) the camera may go: stop at the first face
+ * the segment really crosses, then back off until the camera is MARGIN units
+ * from every wall (a wall the player is already closer to is tolerated at 0.9x
+ * her own distance). */
+static double clear_limit(Vec pivot, Vec ray) {
+    const double len = sqrt(dot(ray, ray));
+    double limit = 1;
+    for (unsigned i = 0; i < face_count; ++i) {
+        const Vec* v = faces[i].vertices;
+        limit = crossing(pivot, ray, v[0], v[1], v[2], limit);
+        if (faces[i].count == 4)
+            limit = crossing(pivot, ray, v[0], v[2], v[3], limit);
+    }
+    static struct {
+        Vec a, b, c, n;
+        double need2;
+    } near[MAX_TESTED];
+    unsigned near_count = 0;
+    const Vec eye = add(pivot, ray);
+    const Vec lo = {fmin(pivot.x, eye.x) - MARGIN, fmin(pivot.y, eye.y) - MARGIN, fmin(pivot.z, eye.z) - MARGIN};
+    const Vec hi = {fmax(pivot.x, eye.x) + MARGIN, fmax(pivot.y, eye.y) + MARGIN, fmax(pivot.z, eye.z) + MARGIN};
+    for (unsigned i = 0; i < face_count; ++i) {
+        const Vec* v = faces[i].vertices;
+        for (unsigned k = 1; k + 1 < faces[i].count && near_count < MAX_TESTED; k++) {
+            Vec a = v[0], b = v[k], c = v[k + 1]; /* (0,1,2), and (0,2,3) for a quad */
+            Vec n = cross(sub(b, a), sub(c, a));
+            double n2 = dot(n, n);
+            if (n2 < 1 || n.y * n.y > 0.5 * n2)
+                continue;
+            if (fmax(a.x, fmax(b.x, c.x)) < lo.x || fmin(a.x, fmin(b.x, c.x)) > hi.x ||
+                fmax(a.y, fmax(b.y, c.y)) < lo.y || fmin(a.y, fmin(b.y, c.y)) > hi.y ||
+                fmax(a.z, fmax(b.z, c.z)) < lo.z || fmin(a.z, fmin(b.z, c.z)) > hi.z)
+                continue;
+            near[near_count].a = a, near[near_count].b = b, near[near_count].c = c, near[near_count].n = n;
+            near[near_count++].need2 = fmin(MARGIN * MARGIN, 0.81 * face_dist2(pivot, a, b, c, n));
+        }
+    }
+    double t = limit < 1 ? limit - STEP / len : 1;
+    for (; t > 0; t -= STEP / len) {
+        const Vec at = add(pivot, scale(ray, t));
+        unsigned j = 0;
+        while (j < near_count && face_dist2(at, near[j].a, near[j].b, near[j].c, near[j].n) >= near[j].need2)
+            j++;
+        if (j == near_count)
+            break;
+    }
+    return fmax(0, t);
+}
+
 /* Last camera updates for the debug command: ray length, hard wall limit and
  * the distance shown, in game units (tuning the smoothing needs the sequence). */
 typedef struct {
@@ -260,6 +315,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     follow_model = 0;
     if (model != psx_mod_read_word(FOLLOW)) {
         fraction = 1;
+        shown = -1;
         return;
     }
     Vec eye = read_pos(camera + 0x14);
@@ -267,6 +323,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     double len2 = dot(ray, ray);
     if (len2 < 32 * 32 || len2 > 1800 * 1800) {
         fraction = 1;
+        shown = -1;
         box_valid = 0;
         return;
     }
@@ -286,50 +343,20 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     box_hi = (Vec){fmax(follow_pivot.x, eye.x) + reach, fmax(follow_pivot.y, eye.y) + reach,
                    fmax(follow_pivot.z, eye.z) + reach};
     box_valid = 1;
-    double limit = 1, len = sqrt(len2);
-    for (unsigned i = 0; i < face_count; ++i) {
-        const Vec* v = faces[i].vertices;
-        limit = crossing(follow_pivot, ray, v[0], v[1], v[2], limit);
-        if (faces[i].count == 4)
-            limit = crossing(follow_pivot, ray, v[0], v[2], v[3], limit);
+    const double len = sqrt(len2);
+    const double limit = clear_limit(follow_pivot, ray);
+    /* Where the view will be in LOOKAHEAD updates if it keeps moving: start
+     * easing in now when a wall is coming, instead of jumping at it later. */
+    static Vec prev_pivot, prev_eye;
+    static int have_prev;
+    double ahead = len;
+    if (have_prev && dot(sub(follow_pivot, prev_pivot), sub(follow_pivot, prev_pivot)) < 200.0 * 200.0) {
+        const Vec p2 = add(follow_pivot, scale(sub(follow_pivot, prev_pivot), LOOKAHEAD));
+        const Vec e2 = add(eye, scale(sub(eye, prev_eye), LOOKAHEAD));
+        const Vec r2 = sub(e2, p2);
+        ahead = clear_limit(p2, r2) * sqrt(dot(r2, r2));
     }
-    /* Wall triangles near the segment, with the clearance each one needs. */
-    static struct {
-        Vec a, b, c, n;
-        double need2;
-    } near[MAX_TESTED];
-    unsigned near_count = 0;
-    Vec seg_lo = {fmin(follow_pivot.x, eye.x) - MARGIN, fmin(follow_pivot.y, eye.y) - MARGIN,
-                  fmin(follow_pivot.z, eye.z) - MARGIN};
-    Vec seg_hi = {fmax(follow_pivot.x, eye.x) + MARGIN, fmax(follow_pivot.y, eye.y) + MARGIN,
-                  fmax(follow_pivot.z, eye.z) + MARGIN};
-    for (unsigned i = 0; i < face_count; ++i) {
-        const Vec* v = faces[i].vertices;
-        for (unsigned k = 1; k + 1 < faces[i].count && near_count < MAX_TESTED; k++) {
-            Vec a = v[0], b = v[k], c = v[k + 1]; /* (0,1,2), and (0,2,3) for a quad */
-            Vec n = cross(sub(b, a), sub(c, a));
-            double n2 = dot(n, n);
-            if (n2 < 1 || n.y * n.y > 0.5 * n2)
-                continue;
-            if (fmax(a.x, fmax(b.x, c.x)) < seg_lo.x || fmin(a.x, fmin(b.x, c.x)) > seg_hi.x ||
-                fmax(a.y, fmax(b.y, c.y)) < seg_lo.y || fmin(a.y, fmin(b.y, c.y)) > seg_hi.y ||
-                fmax(a.z, fmax(b.z, c.z)) < seg_lo.z || fmin(a.z, fmin(b.z, c.z)) > seg_hi.z)
-                continue;
-            near[near_count].a = a, near[near_count].b = b, near[near_count].c = c, near[near_count].n = n;
-            near[near_count++].need2 = fmin(MARGIN * MARGIN, 0.81 * face_dist2(follow_pivot, a, b, c, n));
-        }
-    }
-    /* Back off from the first crossing until the camera clears every face. */
-    double t = limit < 1 ? limit - STEP / len : 1;
-    for (; t > 0; t -= STEP / len) {
-        Vec at = add(follow_pivot, scale(ray, t));
-        unsigned j = 0;
-        while (j < near_count && face_dist2(at, near[j].a, near[j].b, near[j].c, near[j].n) >= near[j].need2)
-            j++;
-        if (j == near_count)
-            break;
-    }
-    limit = fmax(0, t);
+    prev_pivot = follow_pivot, prev_eye = eye, have_prev = 1;
     if (snap_request) {
         memcpy(snap_faces, faces, sizeof faces);
         snap_count = face_count;
@@ -341,8 +368,20 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     runs++;
     if (limit < 1)
         hits++;
-    fraction = fmin(limit, fraction + 0.12);
-    trace[(runs - 1) & 15] = (Trace){runs - 1, (int)sqrt(len2), (int)(limit * sqrt(len2)), (int)(fmin(1, fraction) * sqrt(len2))};
+    /* Distances in world units: the ray length changes as the game's own
+     * camera moves, so a fraction would make the shown distance jump. */
+    const double wall = limit * len, target = fmin(wall, ahead);
+    if (shown < 0)
+        shown = len;
+    if (target < shown)
+        shown = fmax(target, shown - EASE_IN);
+    else if (++settle > SETTLE_UPDATES)
+        shown = fmin(target, shown + EASE_OUT);
+    if (target < shown + 1)
+        settle = 0;
+    shown = fmin(shown, wall); /* never behind a wall */
+    fraction = fmin(1, shown / len);
+    trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown};
     if (fraction >= 1 || enabled == 2) /* 2 = measure only (debug command) */
         return;
     Vec corrected = add(follow_pivot, scale(ray, fraction));
@@ -366,6 +405,7 @@ static int command(const char* args, char* reply, int cap) {
         enabled = args[0] - '0';
         clear_request = 1; /* the cache belongs to the emulation thread */
         fraction = 1;
+        shown = -1;
         follow_node = 0;
         follow_model = 0;
     }
@@ -396,9 +436,10 @@ static int command(const char* args, char* reply, int cap) {
 }
 static void activate(void) {
     const char* e = getenv("SF3_CAMERA_COLLISION");
-    enabled = e && e[0] == '1';
+    enabled = !e || e[0] != '0'; /* on by default; SF3_CAMERA_COLLISION=0 = original camera */
     cache_clear();
     fraction = 1;
+    shown = -1;
     follow_node = 0;
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
