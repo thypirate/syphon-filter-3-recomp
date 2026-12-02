@@ -56,6 +56,11 @@ walls instead of passing through them. Play_Original_Camera.cmd turns it off
 (the game's original camera) for comparison, with the usual resolution and
 rendering menu.
 
+Experimental: Play_Smooth_Characters.cmd keeps every character's original
+shape (no holes in faces) but moves the whole model by sub-pixel amounts, so
+characters glide instead of stepping a pixel at a time. Faces still show the
+original pixel jitter of their features.
+
 Updating: memory card saves always carry over to a new zip. Save states only
 load in the exact build that made them, so a newer zip refuses older save
 states. Save to the memory card at a checkpoint before you update.
