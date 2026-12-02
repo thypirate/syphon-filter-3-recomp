@@ -22,7 +22,7 @@
 /* 0 = corrected (SF3_CHAR_PGXP=1), 1 = original PS1 (default), 2 = smooth: corrected and every
  * character triangle grown by SF3_CHAR_EXPAND native pixels (default 0.35) so the parts overlap
  * instead of leaving slivers; no snapping, so the face does not jump pixel to pixel
- * (SF3_CHAR_GEOMETRY=smooth, experimental). */
+ * (SF3_CHAR_GEOMETRY=smooth, experimental: holes open where face parts meet, see scratchpad 2026-12-02). */
 static int s_char_native = 1;
 static float s_expand = 0.35f;
 
