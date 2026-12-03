@@ -1,0 +1,488 @@
+# Release: per-platform BUILD KITS for SyphonFilter3 Recompiled.
+#
+# What ships, and why not the game itself. The recompiled game C is derived from the disc, so this repo never
+# commits generated/ and CI never has a disc or BIOS. Without that C no runner can link the game. The framework's
+# prebuilt CI path (psxrecomp/docs/ci/BUNDLED_RELEASES.md, templates/game-release.yml) requires committed
+# generated/; its GUI self-build wizard requires recomp-ui, which this repo does not use. So each release
+# attaches a kit per platform: the sources committed at the tag (git archive of this repo and every submodule at
+# its pinned commit) plus packaging/kit/, whose script runs the framework's headless pipeline
+# (psxrecomp_cli.py generate + rebuild, psxrecomp/docs/LOCAL_CODEGEN_SDK.md) on the player's own disc.
+#
+# A compiled build for players without a toolchain is made the framework's official way, on a machine with the
+# disc: scripts/package_release.sh --channel public (psxrecomp/docs/RELEASING_A_TITLE.md), then
+# `gh release upload <tag> dist/*`. That command never uploads by itself; this workflow never sees its output.
+#
+# Jobs:
+#   prepare  resolve the version and tag
+#   kits     assemble the three kits on Linux (scripts/package_source_kit.sh; it refuses disc/BIOS/card/generated)
+#   verify   on each OS, unpack the kit exactly as a player would and run its toolchain path without a disc:
+#            build the emitters, run the player script up to the disc check, compile the runtime and title
+#            sources in setup-host mode with dependency downloads forbidden
+#   release  publish the kits + .sha256 files; notes from CHANGELOG.md (or RELEASE_NOTES.md)
+#
+# Needs: Settings > Actions > General > Workflow permissions may stay read-only; the release job asks for
+# contents: write itself. No secrets: the kits contain no executables, so there is nothing to sign.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version X.Y.Z (empty = the VERSION file)'
+        required: false
+        type: string
+        default: ''
+      publish:
+        description: 'Create a DRAFT GitHub release for v<version> (otherwise artifacts only)'
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PRODUCT: SyphonFilter3
+
+jobs:
+  prepare:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Version and tag
+        id: meta
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_PUBLISH: ${{ inputs.publish }}
+          IN_PRERELEASE: ${{ inputs.prerelease }}
+          STABLE: ${{ vars.SF3_STABLE_RELEASES }}
+        run: |
+          set -euo pipefail
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${EVENT}" == push ]]; then
+            RAW="${REF_NAME}"; PUBLISH=true; DRAFT=false
+            # Every tag is a pre-release while the port is experimental. Set the repository variable
+            # SF3_STABLE_RELEASES=true to let plain vX.Y.Z tags become normal ("Latest") releases.
+            PRERELEASE=true
+            if [[ "${STABLE}" == true && "${RAW}" != *-* ]]; then PRERELEASE=false; fi
+          else
+            RAW="${IN_VERSION:-${FILE_VERSION}}"; PUBLISH="${IN_PUBLISH}"; DRAFT=true; PRERELEASE="${IN_PRERELEASE}"
+          fi
+          RAW="$(printf '%s' "${RAW}" | tr -d '[:space:]')"
+          VERSION="${RAW#v}"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]]; then
+            echo "::error::'${RAW}' is not a version (want vX.Y.Z)"; exit 1
+          fi
+          if [[ "${VERSION}" != "${FILE_VERSION}" ]]; then
+            echo "::warning::release ${VERSION} differs from the committed VERSION file (${FILE_VERSION}); the kits carry ${VERSION}"
+          fi
+          {
+            echo "version=${VERSION}"
+            echo "tag=v${VERSION}"
+            echo "publish=${PUBLISH}"
+            echo "draft=${DRAFT}"
+            echo "prerelease=${PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "version ${VERSION}, tag v${VERSION}, publish=${PUBLISH}, draft=${DRAFT}, prerelease=${PRERELEASE}"
+
+  kits:
+    name: Assemble kits
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Belt and braces on top of the packer's own gates: nothing disc-derived may even be tracked.
+      - name: Refuse tracked game data
+        shell: bash
+        run: |
+          set -euo pipefail
+          bad="$(git ls-files | grep -iE '^(generated|disc|bios|saves|evidence|analysis|gameplay-recording)/|^scratchpad\.md$|\.(bin|cue|iso|img|chd|ccd|sub|mcd|mcr|zip)$' || true)"
+          if [[ -n "${bad}" ]]; then
+            echo "::error::disc-derived or private files are tracked:"; echo "${bad}"; exit 1
+          fi
+          bash psxrecomp/tools/ci/record_pins.sh || true
+
+      - name: Cache vendored dependency archives
+        uses: actions/cache@v4
+        with:
+          path: .cache/kit-deps
+          key: kit-deps-${{ hashFiles('psxrecomp/third_party/deps.manifest') }}
+
+      - name: Package kits
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          for platform in windows-x64 linux-x64 macos-universal; do
+            bash scripts/package_source_kit.sh --platform "${platform}" --version "${VERSION}" \
+              --out-dir dist --deps-cache .cache/kit-deps
+          done
+          ls -la dist
+
+      - name: Upload Windows kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-windows-x64
+          path: dist/${{ env.PRODUCT }}-v${{ needs.prepare.outputs.version }}-windows-x64-build-kit.*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Upload Linux kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-linux-x64
+          path: dist/${{ env.PRODUCT }}-v${{ needs.prepare.outputs.version }}-linux-x64-build-kit.*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Upload macOS kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-macos-universal
+          path: dist/${{ env.PRODUCT }}-v${{ needs.prepare.outputs.version }}-macos-universal-build-kit.*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  verify:
+    name: Verify ${{ matrix.name }}
+    needs: [prepare, kits]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64 (system toolchain)
+            os: ubuntu-24.04
+            platform: linux-x64
+            ext: tar.gz
+            toolchain: system
+            script: build_from_disc.sh
+          - name: windows-x64 (portable toolchain)
+            os: windows-2022
+            platform: windows-x64
+            ext: zip
+            toolchain: pack
+            script: Build_From_Disc.cmd
+          - name: macos arm64 (portable toolchain)
+            os: macos-15
+            platform: macos-universal
+            ext: zip
+            toolchain: pack
+            script: build_from_disc.sh
+          - name: macos x86_64 (system toolchain)
+            os: macos-15-intel
+            platform: macos-universal
+            ext: zip
+            toolchain: system
+            script: build_from_disc.sh
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Relative to the workspace, so bash on Windows never sees a D:\ path.
+      KIT: kit/SyphonFilter3-${{ needs.prepare.outputs.version }}
+      KIT_FILE: SyphonFilter3-v${{ needs.prepare.outputs.version }}-${{ matrix.platform }}-build-kit.${{ matrix.ext }}
+      # The framework's shared toolchain cache stays inside the job workspace.
+      RETCOMM_TOOLCHAIN_DIR: ${{ github.workspace }}/.toolchains
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Exactly what BUILD_FROM_DISC.txt tells Linux players to install.
+      - name: Linux packages (as documented for players)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config \
+            libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev libasound2-dev libpulse-dev libudev-dev ccache
+
+      - name: macOS system toolchain (brew cmake + ninja)
+        if: runner.os == 'macOS' && matrix.toolchain == 'system'
+        run: brew install cmake ninja ccache || brew upgrade cmake ninja ccache
+
+      - name: ccache
+        if: matrix.toolchain == 'system'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: kit-${{ matrix.os }}
+          max-size: 1G
+
+      # Same as build_from_disc.sh does for players (CMake reads SDKROOT for its default sysroot).
+      - name: macOS SDK
+        if: runner.os == 'macOS'
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+
+      - name: Download kit
+        uses: actions/download-artifact@v4
+        with:
+          name: kit-${{ matrix.platform }}
+          path: download
+
+      - name: Check and unpack
+        run: |
+          set -euo pipefail
+          cd download
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "${KIT_FILE}.sha256"; else shasum -a 256 -c "${KIT_FILE}.sha256"; fi
+          mkdir -p ../kit
+          # As a player would: tar keeps modes; unzip (macOS) keeps them from the zip; Windows has no modes.
+          case "${KIT_FILE}" in
+            *.tar.gz) tar -xzf "${KIT_FILE}" -C ../kit ;;
+            *.zip) if command -v unzip >/dev/null 2>&1; then unzip -q "${KIT_FILE}" -d ../kit; else python -m zipfile -e "${KIT_FILE}" ../kit; fi ;;
+          esac
+          cd "../${KIT}"
+          for p in generated disc bios saves evidence analysis build-release; do
+            if [[ -e "${p}" ]]; then echo "::error::kit contains ${p}/"; exit 1; fi
+          done
+          test -f "${{ matrix.script }}"
+          test -f BUILD_FROM_DISC.txt
+          cat KIT_MANIFEST.txt
+
+      - name: Build the emitters (player toolchain path)
+        working-directory: ${{ env.KIT }}
+        run: |
+          set -euo pipefail
+          args=(ensure-emitters --project-root .)
+          if [[ "${{ matrix.toolchain }}" == system ]]; then
+            args+=(--no-download)
+            export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          fi
+          python psxrecomp/psxrecomp_cli.py "${args[@]}"
+
+      # The player script up to the disc: a missing disc must stop it with its usage message (exit 2/1), and a
+      # stand-in .cue must get it past Python detection and the VERSION read into `generate`, which must then
+      # refuse the stand-in. No real disc ever exists on a runner.
+      - name: Player script smoke test (Linux/macOS)
+        if: runner.os != 'Windows'
+        working-directory: ${{ env.KIT }}
+        env:
+          SF3_KIT_TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          set -uo pipefail
+          chmod +x build_from_disc.sh
+          ./build_from_disc.sh "${RUNNER_TEMP}/missing.cue" </dev/null > missing.log 2>&1; rc=$?
+          cat missing.log
+          if [[ ${rc} -eq 0 ]] || ! grep -q 'disc not found' missing.log; then echo "::error::missing disc not reported"; exit 1; fi
+          printf 'FILE "standin.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n' > "${RUNNER_TEMP}/standin.cue"
+          head -c 2352 /dev/zero > "${RUNNER_TEMP}/standin.bin"
+          ./build_from_disc.sh "${RUNNER_TEMP}/standin.cue" </dev/null > standin.log 2>&1; rc=$?
+          tail -40 standin.log
+          if [[ ${rc} -eq 0 ]]; then echo "::error::a stand-in disc was accepted"; exit 1; fi
+          grep -q '== SyphonFilter3 Recompiled' standin.log || { echo "::error::script never reached generate"; exit 1; }
+          if [[ -e generated/SCUS_946.40_dispatch.c ]]; then echo "::error::generate produced game C from a stand-in"; exit 1; fi
+          rm -rf disc generated missing.log standin.log
+
+      - name: Player script smoke test (Windows)
+        if: runner.os == 'Windows'
+        working-directory: ${{ env.KIT }}
+        shell: cmd
+        run: |
+          call Build_From_Disc.cmd "%RUNNER_TEMP%\missing.cue" < NUL > missing.log 2>&1
+          set RC=%ERRORLEVEL%
+          type missing.log
+          if not "%RC%"=="2" (echo ::error::missing disc: expected exit 2, got %RC% & exit /b 1)
+          findstr /c:"Disc not found" missing.log >NUL || (echo ::error::missing disc not reported & exit /b 1)
+          > "%RUNNER_TEMP%\standin.cue" echo FILE "standin.bin" BINARY
+          >> "%RUNNER_TEMP%\standin.cue" echo   TRACK 01 MODE2/2352
+          >> "%RUNNER_TEMP%\standin.cue" echo     INDEX 01 00:00:00
+          fsutil file createnew "%RUNNER_TEMP%\standin.bin" 2352 >NUL
+          call Build_From_Disc.cmd "%RUNNER_TEMP%\standin.cue" < NUL > standin.log 2>&1
+          set RC=%ERRORLEVEL%
+          type standin.log
+          if not "%RC%"=="1" (echo ::error::stand-in disc: expected exit 1, got %RC% & exit /b 1)
+          findstr /c:"== SyphonFilter3 Recompiled" standin.log >NUL || (echo ::error::script never reached generate & exit /b 1)
+          if exist generated\SCUS_946.40_dispatch.c (echo ::error::generate produced game C from a stand-in & exit /b 1)
+          if exist disc rmdir /s /q disc
+          if exist generated rmdir /s /q generated
+          del /q missing.log standin.log
+          exit /b 0
+
+      # Everything the player's `rebuild` compiles except the game C: runtime, title sources (src/, mods),
+      # framework cores, vendored SDL3/zlib/libwebp. PSX_DEPS_OFFLINE makes any download a hard error, proving
+      # the kit is self-contained. Setup-host mode is the framework's no-game-C configuration.
+      - name: Compile runtime and title sources (no game C)
+        working-directory: ${{ env.KIT }}
+        run: |
+          set -euo pipefail
+          args=(rebuild --config game.toml --project-root . --build-dir build-ci
+            --exe-basename SyphonFilter3_Recompiled --no-pgo
+            --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED
+            --cmake-extra=-DPSX_SDL_BACKEND=SDL3 --cmake-extra=-DPSX_PGXP_VARIANT=OFF
+            --cmake-extra=-DBUILD_TESTING=OFF
+            "--cmake-extra=-DPSX_GAME_VERSION=${{ needs.prepare.outputs.version }}"
+            --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=OFF --cmake-extra=-DPSXRECOMP_FORCE_SETUP_HOST=ON
+            --cmake-extra=-DPSX_SETUP_WIZARD=ON --cmake-extra=-DPSXRECOMP_ALLOW_NO_BIOS=ON
+            --cmake-extra=-DPSX_DEPS_OFFLINE=ON)
+          if [[ "${{ matrix.toolchain }}" == system ]]; then
+            args+=(--no-toolchain-download)
+            export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          fi
+          python psxrecomp/psxrecomp_cli.py "${args[@]}" 2>&1 | tee build-ci.log
+          grep -q 'setup host (no game C' build-ci.log || { echo "::error::configure did not take the no-game-C path"; exit 1; }
+          if [[ ! -f build-ci/SyphonFilter3_Recompiled && ! -f build-ci/SyphonFilter3_Recompiled.exe ]]; then
+            echo "::error::no SyphonFilter3_Recompiled executable in build-ci"; exit 1
+          fi
+
+  release:
+    name: Publish release
+    needs: [prepare, kits, verify]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download kits
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kit-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check assets
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -la
+          for p in windows-x64.zip linux-x64.tar.gz macos-universal.zip; do
+            f="${PRODUCT}-v${VERSION}-${p%%.*}-build-kit.${p#*.}"
+            test -f "${f}" && test -f "${f}.sha256" || { echo "::error::missing ${f}"; exit 1; }
+          done
+          test "$(ls | wc -l)" -eq 6 || { echo "::error::unexpected files in dist"; exit 1; }
+          sha256sum -c ./*.sha256
+          # Last look at what would be published (same rules as scripts/package_source_kit.sh): no generated/,
+          # disc/, bios/ or saves/ at a kit root, no game C shard, retail BIOS C/image, disc image or memory card
+          # anywhere, and no .bin but the framework's MIT OpenBIOS.
+          for f in *.zip; do unzip -Z1 "${f}"; done > ../list.txt
+          tar -tzf ./*.tar.gz >> ../list.txt
+          if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' ../list.txt; then
+            echo "::error::a kit holds disc/BIOS/card/generated content"; exit 1
+          fi
+          if grep -iE '\.bin$' ../list.txt | grep -vE '^[^/]+/psxrecomp/bios/openbios\.bin$'; then
+            echo "::error::a kit holds a .bin other than OpenBIOS"; exit 1
+          fi
+          rm ../list.txt
+
+      - name: Release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          : > notes.md
+          for src in CHANGELOG.md RELEASE_NOTES.md; do
+            [[ -f "${src}" ]] || continue
+            # The section whose "## " heading names this version: "## [0.1.0]", "## v0.1.0 - 2026-12-03", ...
+            awk -v v="${VERSION}" '
+              /^## / {
+                if (found) exit
+                h = $0; gsub(/[][]/, "", h); split(h, w, /[ \t]+/); x = w[2]; sub(/^v/, "", x)
+                if (x == v) { found = 1; next }
+              }
+              found { print }
+            ' "${src}" > section.md
+            if [[ -s section.md ]] && grep -q '[^[:space:]]' section.md; then
+              cat section.md >> notes.md
+              echo "notes from ${src}"
+              break
+            fi
+          done
+          rm -f section.md
+          if [[ -s notes.md ]]; then
+            echo "GENERATE_NOTES=false" >> "$GITHUB_ENV"
+          else
+            # Keep a Changelog: rename "## [Unreleased]" to "## [X.Y.Z] - date" before tagging.
+            echo "::warning::no '## [${VERSION}]' section in CHANGELOG.md or RELEASE_NOTES.md; using GitHub's generated notes"
+            echo "GENERATE_NOTES=true" >> "$GITHUB_ENV"
+          fi
+          cat >> notes.md <<EOF
+
+          ## Downloads: build kits
+
+          These archives do **not** contain the game. Each is the source at this tag plus a script that builds
+          SyphonFilter3 Recompiled on your computer from **your own** Syphon Filter 3 (USA, SCUS-94640) disc dump.
+          No disc image, BIOS dump or recompiled game code is included. Pick your platform, unpack it and follow
+          \`BUILD_FROM_DISC.txt\`:
+
+          | Platform | File |
+          |---|---|
+          | Windows x64 | \`${PRODUCT}-v${VERSION}-windows-x64-build-kit.zip\` (\`Build_From_Disc.cmd\`) |
+          | Linux x64 | \`${PRODUCT}-v${VERSION}-linux-x64-build-kit.tar.gz\` (\`build_from_disc.sh\`) |
+          | macOS, Apple Silicon and Intel | \`${PRODUCT}-v${VERSION}-macos-universal-build-kit.zip\` (\`build_from_disc.sh\`) |
+
+          Needs Python 3.11+; the build fetches a compiler toolchain if you have none. SHA-256 sums are attached.
+          Experimental: expect bugs. Non-commercial use only (PolyForm Noncommercial 1.0.0).
+          EOF
+          cat notes.md
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "release ${TAG} exists: replacing its kit assets"
+            gh release upload "${TAG}" dist/* --clobber
+            exit 0
+          fi
+          args=("${TAG}" dist/* --title "SyphonFilter3 Recompiled ${TAG}" --notes-file notes.md)
+          if [[ "${EVENT}" == push ]]; then
+            args+=(--verify-tag)
+          else
+            args+=(--target "${GITHUB_SHA}")
+          fi
+          [[ "${DRAFT}" == true ]] && args+=(--draft)
+          [[ "${PRERELEASE}" == true ]] && args+=(--prerelease)
+          [[ "${GENERATE_NOTES}" == true ]] && args+=(--generate-notes)
+          gh release create "${args[@]}"

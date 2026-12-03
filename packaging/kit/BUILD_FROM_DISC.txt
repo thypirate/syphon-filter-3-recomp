@@ -1,0 +1,66 @@
+SyphonFilter3 Recompiled @VERSION@ - build kit (@PLATFORM@)
+
+This is not the game. It is the source of the recompiled port plus a script
+that builds the game on your computer from YOUR OWN Syphon Filter 3 disc
+(USA, SCUS-94640). No game data, no recompiled game code and no BIOS image
+are included. Use a dump of a disc you own.
+
+Experimental work in progress: expect bugs. Only the Tokyo mission has been
+played end to end.
+
+You need
+  - a dump of the USA disc as BIN + CUE (single track). The build checks
+    its checksum and refuses other dumps.
+  - optional: an SCPH-1001 BIOS dump you made from your own console
+  - Python 3.11 or newer (python.org; on Windows tick "Add python.exe to PATH")
+  - about 3 GB of free disk space
+  - a compiler toolchain. Windows: nothing to install, the build downloads
+    the framework's portable cmake/clang toolchain once (about 200 MB).
+    Linux and macOS: cmake, ninja and a C/C++ compiler on PATH are used as
+    they are; without cmake or ninja the portable toolchain is downloaded
+    instead (about 100 MB on macOS, 800 MB on Linux).
+  - 10 to 30 minutes, mostly compiling
+
+Linux also needs the libraries SDL3 builds against, for example on
+Debian/Ubuntu:
+    sudo apt install build-essential cmake ninja-build pkg-config \
+      libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+      libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+      libwayland-dev libasound2-dev libpulse-dev libudev-dev
+macOS needs the Xcode Command Line Tools (xcode-select --install);
+"brew install cmake ninja" avoids the toolchain download.
+Apple Silicon and Intel Macs both work: the kit is source and builds for
+the Mac it runs on.
+
+Build
+  Windows: extract to a short folder such as C:\SF3 (Windows limits paths
+           to 260 characters and the build nests deeply), then
+           double-click Build_From_Disc.cmd and drag your .cue into the
+           window, or run
+             Build_From_Disc.cmd "C:\Games\Syphon Filter 3 (USA).cue" "C:\Games\SCPH1001.BIN"
+  Linux / macOS:
+             ./build_from_disc.sh "/path/to/Syphon Filter 3 (USA).cue" --bios /path/to/SCPH1001.BIN
+           On macOS add --app to also get a .app in release-macos/.
+           If macOS blocks the script, run it as: bash build_from_disc.sh ...
+
+The script runs two steps of the psxrecomp framework:
+  generate  verifies the disc and recompiles the game into generated/
+  rebuild   compiles build-release/SyphonFilter3_Recompiled
+If a step fails, its messages say why; it is safe to run the script again.
+
+Play
+  Windows: open build-release\ and use the Play_*.cmd launchers described in
+           HOW_TO_RUN.txt there.
+  Linux / macOS: build-release/play.sh (it remembers your disc and BIOS paths).
+
+Saves and settings live in build-release/. Keep that folder when you move to
+a newer kit: copy saves/ and settings across, or build the new kit and copy
+your old build-release/saves into it. Save states only load in the exact
+build that made them; memory card saves always carry over.
+
+Never share generated/, build-release/ or disc/ from this folder: they are
+derived from your disc.
+
+Licences: psxrecomp is PolyForm Noncommercial 1.0.0 (psxrecomp/LICENSE,
+psxrecomp/PERMISSIONS.md); OpenBIOS (psxrecomp/bios/openbios.bin) is MIT.
+Non-commercial use only. KIT_MANIFEST.txt lists the exact source commits.

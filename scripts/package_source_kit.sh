@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# Assemble a self-build kit: the tagged sources plus a script that builds the
+# game on the player's machine from the player's own disc.
+#
+#   scripts/package_source_kit.sh --platform windows-x64|linux-x64|macos-universal \
+#       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules]
+#
+# Writes dist/SyphonFilter3-v<version>-<platform>-build-kit.{zip|tar.gz} (one folder, SyphonFilter3-<version>/)
+# and a .sha256 beside it.
+#
+# Why a kit and not the game: the recompiled game C is derived from the disc, so this repo never commits
+# generated/ (see .gitignore and CLAUDE.md) and CI has no disc. Without that C, CI cannot link the game. The
+# framework's prebuilt release path (psxrecomp/docs/ci/BUNDLED_RELEASES.md) requires committed generated/; its
+# GUI self-build wizard requires recomp-ui, which this repo does not use. What CI can ship is the source and the
+# framework's headless contract (psxrecomp/docs/LOCAL_CODEGEN_SDK.md: psxrecomp_cli.py generate + rebuild),
+# driven by packaging/kit/. The compiled game is built where the disc is.
+#
+# What can ship: only files COMMITTED at HEAD, taken with `git archive` from this repo and from every submodule
+# at the commit this repo pins. Untracked files (generated/, disc/, bios/, saves/, evidence/, analysis/, build
+# trees, zips) cannot enter the kit, whatever is on disk. The tracked-file and staged-tree gates below refuse
+# the kit anyway if a disc image, BIOS dump, memory card or generated game C ever gets committed.
+#
+# --no-vendor skips tools/ci/vendor_deps.sh (SDL3, zlib and libwebp archives into psxrecomp/third_party/). With
+# them vendored the player's build needs no download beyond the portable toolchain.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PLATFORM=""
+VERSION=""
+OUT_DIR="${ROOT}/dist"
+DEPS_CACHE=""
+VENDOR=1
+ALLOW_MOVED=0
+PRODUCT="SyphonFilter3"
+# Pinned archives the runtime build would otherwise download (psxrecomp/third_party/deps.manifest).
+VENDOR_DEPS=(SDL3 psx_zlib psx_libwebp)
+
+die() { echo "package_source_kit: error: $*" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --platform) PLATFORM="${2:?}"; shift 2 ;;
+    --version) VERSION="${2:?}"; shift 2 ;;
+    --out-dir) OUT_DIR="${2:?}"; shift 2 ;;
+    --deps-cache) DEPS_CACHE="${2:?}"; shift 2 ;;
+    --no-vendor) VENDOR=0; shift ;;
+    --allow-moved-submodules) ALLOW_MOVED=1; shift ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+case "${PLATFORM}" in
+  windows-x64|macos-universal) ARCHIVE_KIND=zip ;;
+  linux-x64) ARCHIVE_KIND=tar.gz ;;
+  *) die "--platform must be windows-x64, linux-x64 or macos-universal" ;;
+esac
+VERSION="${VERSION#v}"
+[[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
+
+cd "${ROOT}"
+git rev-parse --verify -q HEAD >/dev/null || die "${ROOT} is not a git checkout"
+[[ -f psxrecomp/runtime/runtime.cmake ]] || die "psxrecomp submodule missing: git submodule update --init --recursive"
+if ! git diff --quiet HEAD -- 2>/dev/null; then
+  echo "package_source_kit: note: uncommitted changes are NOT part of the kit (it is built from HEAD)" >&2
+fi
+
+# --- Submodules: archive each at the commit the parent pins, never a moved checkout. ---
+SUBMODULES=()
+while IFS= read -r sm; do
+  [[ -n "${sm}" ]] && SUBMODULES+=("${sm}")
+done < <(git submodule foreach --recursive --quiet 'printf "%s\n" "$displaypath"')
+[[ " ${SUBMODULES[*]} " == *" psxrecomp "* ]] || die "psxrecomp is not an initialised submodule"
+for sm in "${SUBMODULES[@]}"; do
+  parent="$(dirname "${sm}")"
+  base="$(basename "${sm}")"
+  [[ "${parent}" == "." ]] && parent=""
+  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "${base}" | awk '{print $3}')"
+  actual="$(git -C "${ROOT}/${sm}" rev-parse HEAD)"
+  if [[ "${pinned}" != "${actual}" ]]; then
+    if [[ "${ALLOW_MOVED}" == 1 ]]; then
+      echo "package_source_kit: warning: ${sm} is at ${actual}, pinned ${pinned}; archiving the pin" >&2
+    else
+      die "${sm} is checked out at ${actual} but HEAD pins ${pinned} (git submodule update --recursive)"
+    fi
+  fi
+done
+
+# --- Gate 1: nothing disc-derived or proprietary may be COMMITTED in the title repo. ---
+TRACKED_BAD="$(git ls-files | grep -iE \
+  '^(generated|disc|bios|isos|prepared_disc|saves|evidence|analysis|gameplay-recording|build[^/]*|dist|release-stage)/|^scratchpad\.md$|^live-tests\.md$|\.(bin|cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|zip)$|(^|/)SCPH[^/]*$' \
+  || true)"
+[[ -z "${TRACKED_BAD}" ]] || die "refusing: disc-derived/private files are tracked in this repo:
+${TRACKED_BAD}"
+
+# --- Stage from git archive (committed files only). ---
+KIT_NAME="${PRODUCT}-v${VERSION}-${PLATFORM}-build-kit"
+# The folder inside the archive is short: on Windows, Explorer extracts X.zip into X\, the kit's deepest source
+# path is ~130 characters and CMake adds object paths under the build tree, all under MAX_PATH (260).
+TOP_DIR="${PRODUCT}-${VERSION}"
+WORK="${OUT_DIR}/.kit-work-${PLATFORM}"
+STAGE="${WORK}/${TOP_DIR}"
+rm -rf "${WORK}"
+mkdir -p "${STAGE}" "${OUT_DIR}"
+
+git archive --format=tar HEAD | tar -xf - -C "${STAGE}"
+for sm in "${SUBMODULES[@]}"; do
+  parent="$(dirname "${sm}")"
+  [[ "${parent}" == "." ]] && parent=""
+  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+  mkdir -p "${STAGE}/${sm}"
+  git -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
+done
+
+# Not player inputs: this repo's CI, the framework's committed scratch cache, and the framework's synthetic
+# memory-card test fixtures (kept out so the kit carries no card image of any kind).
+rm -rf "${STAGE}/.github" "${STAGE}/psxrecomp/.cache"
+rm -f "${STAGE}"/psxrecomp/runtime/tests/fixtures/memcards/*.mcd \
+      "${STAGE}"/psxrecomp/runtime/tests/fixtures/memcards/*.mcr \
+      "${STAGE}"/psxrecomp/runtime/tests/test_card_synth.mcd \
+      "${STAGE}"/psxrecomp/runtime/tests/test_dir/card1.mcd
+
+# --- Vendored dependency archives (verified against psxrecomp/third_party/deps.manifest). ---
+if [[ "${VENDOR}" == 1 ]]; then
+  TP="${STAGE}/psxrecomp/third_party"
+  if [[ -n "${DEPS_CACHE}" && -d "${DEPS_CACHE}" ]]; then
+    for f in "${DEPS_CACHE}"/*; do [[ -f "${f}" ]] && cp -f "${f}" "${TP}/"; done
+  fi
+  bash "${STAGE}/psxrecomp/tools/ci/vendor_deps.sh" "${VENDOR_DEPS[@]}"
+  bash "${STAGE}/psxrecomp/tools/ci/vendor_deps.sh" --check "${VENDOR_DEPS[@]}"
+  if [[ -n "${DEPS_CACHE}" ]]; then
+    mkdir -p "${DEPS_CACHE}"
+    while read -r name file _rest; do
+      [[ -z "${name}" || "${name}" == \#* ]] && continue
+      for want in "${VENDOR_DEPS[@]}"; do
+        [[ "${name}" == "${want}" && -f "${TP}/${file}" ]] && cp -f "${TP}/${file}" "${DEPS_CACHE}/"
+      done
+    done < "${TP}/deps.manifest"
+  fi
+fi
+
+# --- Player-facing build entry points and instructions. ---
+KIT_SRC="${ROOT}/packaging/kit"
+[[ -f "${KIT_SRC}/BUILD_FROM_DISC.txt" ]] || die "missing ${KIT_SRC}/BUILD_FROM_DISC.txt"
+case "${PLATFORM}" in
+  windows-x64)
+    cp "${KIT_SRC}/Build_From_Disc.cmd" "${STAGE}/Build_From_Disc.cmd"
+    ;;
+  linux-x64|macos-universal)
+    cp "${KIT_SRC}/build_from_disc.sh" "${STAGE}/build_from_disc.sh"
+    chmod 755 "${STAGE}/build_from_disc.sh"
+    ;;
+esac
+sed -e "s/@VERSION@/${VERSION}/g" -e "s/@PLATFORM@/${PLATFORM}/g" \
+  "${KIT_SRC}/BUILD_FROM_DISC.txt" > "${STAGE}/BUILD_FROM_DISC.txt"
+if [[ "${PLATFORM}" == windows-x64 ]]; then
+  # Notepad-friendly line endings for the one file Windows players open first.
+  awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "${STAGE}/BUILD_FROM_DISC.txt" > "${STAGE}/BUILD_FROM_DISC.txt.crlf"
+  mv "${STAGE}/BUILD_FROM_DISC.txt.crlf" "${STAGE}/BUILD_FROM_DISC.txt"
+fi
+printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
+{
+  echo "${PRODUCT} build kit v${VERSION} (${PLATFORM})"
+  echo "title $(git rev-parse HEAD)"
+  for sm in "${SUBMODULES[@]}"; do
+    parent="$(dirname "${sm}")"; [[ "${parent}" == "." ]] && parent=""
+    echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+  done
+  echo "contains: sources committed at the commits above; no game data, no generated game C, no BIOS dump"
+} > "${STAGE}/KIT_MANIFEST.txt"
+
+# --- Gate 2: the staged tree, whatever produced it. ---
+STAGED_BAD="$(cd "${STAGE}" && find . -type f | sed 's|^\./||' | grep -iE \
+  '^(generated|disc|bios|saves|evidence|analysis|prepared_disc|gameplay-recording)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' \
+  || true)"
+STAGED_BIN="$(cd "${STAGE}" && find . -type f -iname '*.bin' | sed 's|^\./||' | grep -vx 'psxrecomp/bios/openbios.bin' || true)"
+if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
+  die "refusing to package: staged kit holds disc/BIOS/card/generated content:
+${STAGED_BAD}
+${STAGED_BIN}"
+fi
+[[ ! -e "${STAGE}/generated" ]] || die "staged kit has a generated/ directory"
+[[ -f "${STAGE}/psxrecomp/psxrecomp_cli.py" && -f "${STAGE}/game.toml" && -f "${STAGE}/CMakeLists.txt" ]] \
+  || die "staged kit is incomplete (psxrecomp_cli.py, game.toml or CMakeLists.txt missing)"
+
+# --- Archive. ---
+EPOCH="$(git log -1 --format=%ct HEAD)"
+export SOURCE_DATE_EPOCH="${EPOCH}"
+case "${ARCHIVE_KIND}" in
+  zip)
+    ARCHIVE="${OUT_DIR}/${KIT_NAME}.zip"
+    rm -f "${ARCHIVE}"
+    # No -y: symlinks are stored as the files they point to (Windows extractors mishandle links).
+    (cd "${WORK}" && zip -qr -X "${ARCHIVE}" "${TOP_DIR}")
+    unzip -tq "${ARCHIVE}" >/dev/null
+    ;;
+  tar.gz)
+    ARCHIVE="${OUT_DIR}/${KIT_NAME}.tar.gz"
+    rm -f "${ARCHIVE}"
+    if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+      (cd "${WORK}" && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${EPOCH}" \
+        -czf "${ARCHIVE}" "${TOP_DIR}")
+    else
+      (cd "${WORK}" && tar --uid 0 --gid 0 -czf "${ARCHIVE}" "${TOP_DIR}")
+    fi
+    tar -tzf "${ARCHIVE}" >/dev/null
+    ;;
+esac
+(
+  cd "${OUT_DIR}"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$(basename "${ARCHIVE}")" > "$(basename "${ARCHIVE}").sha256"
+  else
+    shasum -a 256 "$(basename "${ARCHIVE}")" > "$(basename "${ARCHIVE}").sha256"
+  fi
+)
+rm -rf "${WORK}"
+ls -la "${ARCHIVE}" "${ARCHIVE}.sha256"
