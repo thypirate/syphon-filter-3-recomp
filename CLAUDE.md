@@ -63,9 +63,41 @@ python3 scripts/beetle_cycwatch.py [--set shell --hits 64] --native-exe build-re
 python3 scripts/beetle_cdcmds.py --native-exe build-reference/SyphonFilter3_Recompiled
 ```
 
-Windows x64 cross-build on macOS (Homebrew `mingw-w64`; overlays are static in `generated/`, so no overlay
-toolchain is needed). The framework's toolchain file assumes `/usr/x86_64-w64-mingw32`, and MinGW has no zlib,
-so build a static zlib 1.3.1 into `build-windows-deps/zlib` first (cmake + ninja, `-DCMAKE_SYSTEM_NAME=Windows`):
+### Windows build (primary since 2026-12-03)
+
+Builds are done natively on Windows with the retcomm `cmake-clang-v1` pack (llvm-mingw clang 22, UCRT; ships
+cmake, ninja, ccache, zlib, SDL3 and Python 3.12, so no MSYS2 or Visual Studio is needed). Work in Git Bash and
+source the pack's `env.sh` first in every shell: Git Bash puts its own `/mingw64/bin` ahead of the toolchain, and a
+foreign `libstdc++`/`libc++` DLL makes tools exit non-zero with no output (`psxrecomp/docs/WINDOWS_TOOLCHAIN_TRAPS.md`).
+Use the pack's `python` (or `py -3`); a bare `python` outside it is the Microsoft Store stub.
+
+```bash
+source ~/.local/share/retcomm/toolchains/cmake-clang-v1/latest/env.sh
+./psxrecomp/tools/ci/build_emitters.sh --build-dir build-win-recompiler
+export PSXRECOMP_GAME="$PWD/build-win-recompiler/psxrecomp-game.exe" PSXRECOMP_BIOS="$PWD/build-win-recompiler/psxrecomp-bios.exe"
+python psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
+python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --build-dir build-win-pgxp --no-pgo \
+  --no-toolchain-download --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
+  --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=ON --cmake-extra=-DBUILD_TESTING=OFF
+scripts/package_windows.sh build-win-pgxp build-win-x64-native SyphonFilter3-Windows-x64.zip
+build-win-x64-native/Play_60fps_Test.cmd   # or Playtest.cmd / launch.cmd; they find the disc + BIOS in %USERPROFILE%\Downloads
+```
+
+- `PSXRECOMP_GAME`/`PSXRECOMP_BIOS` matter when an older `build-recompiler/` exists (e.g. macOS binaries copied
+  over): the CLI searches it before anything else and would pick the wrong emitters.
+- `generate` on Windows reproduces the macOS output byte for byte except the 12 static overlay shards and
+  `AOT_STATIC_AUDIT.json`, which record the overlay compiler (clang here); variant counts are identical (10682).
+- The fork's `runtime/runtime.cmake` defines `FMT_CONSTEVAL=` for the runtime: clang 22 otherwise rejects vendored
+  fmt 9.1.0's consteval format checks (fork `fc57aa22`).
+- `package_windows.sh` zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
+  has `unzip` for the test step.
+- Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
+- Not yet set up on Windows: psx-beetle (so `beetle_*.py` comparisons), REA/Ghidra, and the recomp-ui launcher.
+
+### Windows x64 cross-build on macOS (previous path)
+
+Homebrew `mingw-w64`; overlays are static in `generated/`, so no overlay toolchain is needed. The framework's
+toolchain file assumes `/usr/x86_64-w64-mingw32`, and MinGW has no zlib, so build a static zlib 1.3.1 into `build-windows-deps/zlib` first (cmake + ninja, `-DCMAKE_SYSTEM_NAME=Windows`):
 
 ```bash
 MR=/opt/homebrew/opt/mingw-w64/toolchain-x86_64 Z=$PWD/build-windows-deps/zlib
@@ -123,8 +155,9 @@ overlay gap stays interpreted.
 
 ## Layout
 
-- `disc/` (gitignored): symlinks to the dump in `~/Downloads/Syphon Filter 3 (USA)/` plus the boot EXE the
-  probe extracted. `bios/SCPH1001.BIN` (gitignored) → `~/Downloads/SCPH1001.BIN`.
+- `disc/` (gitignored): the dump from `Downloads/Syphon Filter 3 (USA)/` (copies on Windows, symlinks on macOS)
+  plus the boot EXE the probe extracted. `bios/SCPH1001.BIN` (gitignored): copy of / link to
+  `Downloads/SCPH1001.BIN`.
 - `analysis/` (gitignored): files ripped off the disc (`analysis/extracted/`, `manifest.tsv`). Never commit.
 - `build/` (gitignored): analysis ELFs and other local build output.
 - `game.toml`, `catalog_identity.json`, `disc_probe.json`, `.recomp.json`, `seeds/`, `symbols.toml`,
