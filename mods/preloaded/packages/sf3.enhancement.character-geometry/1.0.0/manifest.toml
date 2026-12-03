@@ -1,9 +1,9 @@
 format_version = 5
 id = "sf3.enhancement.character-geometry"
 version = "1.0.0"
-name = "Original Character Geometry"
+name = "Character Geometry"
 author = "syphon-filter-3-recomp"
-description = "With Smooth geometry, characters keep the PS1's own vertex positions so faces never split; walls and floors stay smooth. SF3_CHAR_PGXP=1 corrects characters too."
+description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces. Test overrides: SF3_CHAR_GEOMETRY=corrected/original/anchor/smooth, SF3_CHAR_PGXP=1, SF3_CHAR_DEPTH=0/1, PSX_PGXP_WELD=0/1, PSX_PGXP_CULLING=0/1."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -12,10 +12,53 @@ game_id = "SCUS-94640"
 
 [[feature]]
 id = "character-geometry"
-name = "Original Character Geometry"
-description = "Characters drawn exactly as on the PS1 while the world is geometry-corrected."
+name = "Character Geometry"
+description = "How characters are drawn while the world is geometry-corrected. Has no effect while PGXP vertex correction is off."
 group = "Video"
 default_enabled = true
+
+[[option]]
+feature = "character-geometry"
+id = "mode"
+label = "Characters"
+description = "Corrected: the same sub-pixel geometry as the world, no pixel stepping. Original: the exact PS1 shape, which steps a pixel at a time. Anchored (experimental): the PS1 shape, gliding by sub-pixel steps. Smooth (experimental): corrected and slightly grown."
+group = "Video"
+type = "choice"
+default = "corrected"
+
+[[option.choice]]
+value = "corrected"
+label = "Corrected (default)"
+
+[[option.choice]]
+value = "original"
+label = "Original (PS1 shape)"
+
+[[option.choice]]
+value = "anchored"
+label = "Anchored (experimental)"
+
+[[option.choice]]
+value = "smooth"
+label = "Smooth (experimental)"
+
+[[option]]
+feature = "character-geometry"
+id = "weld"
+label = "Weld seams"
+description = "Closes the thin slivers where separately drawn parts meet once vertex correction moves them off the PS1 pixel grid."
+group = "Video"
+type = "boolean"
+default = "true"
+
+[[option]]
+feature = "character-geometry"
+id = "depth"
+label = "Character depth test (experimental)"
+description = "Sorts each character's polygons by depth instead of the PS1's coarse order, meant for a gun showing through the leg in front of it. The scenery keeps the PS1's drawing order. Experimental: may leave single-pixel specks where clothing folds."
+group = "Video"
+type = "boolean"
+default = "false"
 
 [[plugin]]
 feature = "character-geometry"
