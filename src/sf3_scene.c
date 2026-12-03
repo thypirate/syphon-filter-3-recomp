@@ -29,7 +29,7 @@
  * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
- * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | lists | untagged L]. */
+ * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | u0/u1 underlay | lists | untagged L]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -1285,7 +1285,7 @@ static struct { uint64_t tried, rebuilt; } s_der;
  * applied to the level vertices that only the newer frame has. */
 #define REP_SAMPLES 8192
 #define REP_SCALE 1024.0
-static struct { uint64_t old_seq, nw_seq; int ok; double m[3][4]; uint32_t n; float median; } s_rep;
+static struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } s_rep;
 static struct { uint64_t fits, ok; } s_reps;
 static P3 s_rep_a[REP_SAMPLES], s_rep_b[REP_SAMPLES]; /* newer, older */
 static float s_rep_e[REP_SAMPLES];
@@ -1357,7 +1357,7 @@ static void rep_fit(const Rec* old, const Rec* nw) {
     if (s_rep.old_seq == os && s_rep.nw_seq == ns) return;
     s_rep.old_seq = os;
     s_rep.nw_seq = ns;
-    s_rep.ok = 0;
+    s_rep.ok = s_rep.inv_ok = 0;
     s_reps.fits++;
     uint32_t n = 0;
     for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
@@ -1386,6 +1386,19 @@ static void rep_fit(const Rec* old, const Rec* nw) {
     memcpy(s_rep.m, m, sizeof m);
     s_rep.ok = 1;
     s_reps.ok++;
+    /* The inverse (older record -> newer) carries level geometry that only the older frame drew forward. */
+    const double a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0],
+                 h = m[2][1], k = m[2][2];
+    const double det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+    if (fabs(det) < 1e-9) return;
+    const double r[3][3] = {{(e * k - f * h) / det, (c * h - b * k) / det, (b * f - c * e) / det},
+                            {(f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det},
+                            {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
+    for (int o = 0; o < 3; o++) {
+        for (int j = 0; j < 3; j++) s_rep.inv[o][j] = r[o][j];
+        s_rep.inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
+    }
+    s_rep.inv_ok = 1;
 }
 /* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
  * level geometry moved back with the camera, 'A' ambiguous, 'T' none. */
@@ -1456,6 +1469,130 @@ int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-co
 static int s_persp;
 
 static uint64_t s_t0;
+
+/* Level geometry leaving the view. Turning, the older frame draws wall and floor polygons at the screen edge that
+ * the newer frame no longer draws (off screen), and an in-between built from the newer frame's triangles alone left
+ * the strip between the two frames' edges uncovered: a black band at the screen edge for one vblank. Those older
+ * triangles are drawn first, under the scene list, carried toward their newer position (the newer record of the
+ * vertex when the newer frame transformed it, otherwise the inverse of rep_fit's camera map), so the newer frame's
+ * triangles cover them wherever they exist. Opaque, fully projected level triangles only: semi-transparent ones
+ * would blend twice where they overlap. Debug: mod_cmd sf3_scene u0/u1. */
+static int s_under_on = 1;
+static struct { uint64_t frames, tris, no_map; } s_under;
+#define TRISET_BITS 16
+#define TRISET_SIZE (1u << TRISET_BITS)
+static uint64_t s_triset[TRISET_SIZE];
+static uint64_t s_triset_seq;
+static uint64_t tri_key(const Tri* t) {
+    uint64_t a = t->tok[0], b = t->tok[1], c = t->tok[2], s;
+    if (a > b) { s = a; a = b; b = s; }
+    if (b > c) { s = b; b = c; c = s; }
+    if (a > b) { s = a; a = b; b = s; }
+    const uint64_t k = mix(mix(mix(0x5F3759DFull, a), b), c);
+    return k ? k : 1;
+}
+static void triset_build(const Rec* nw) {
+    const uint64_t seq = atomic_load(&nw->seq);
+    if (seq == s_triset_seq) return;
+    s_triset_seq = seq;
+    memset(s_triset, 0, sizeof s_triset);
+    for (uint32_t i = 0; i < nw->ntris; i++) {
+        const Tri* t = &nw->tris[i];
+        if (!t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
+        const uint64_t k = tri_key(t);
+        uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
+        for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h] && s_triset[h] != k; probe++)
+            h = (h + 1) & (TRISET_SIZE - 1);
+        s_triset[h] = k;
+    }
+}
+static int triset_has(uint64_t k) {
+    uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
+    for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h]; probe++) {
+        if (s_triset[h] == k) return 1;
+        h = (h + 1) & (TRISET_SIZE - 1);
+    }
+    return 0;
+}
+static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, int y, int cx0, int cx1, int h,
+                         int wide_w, uint32_t n) {
+    if (!s_under_on || !s_rep.ok) return n;
+    triset_build(nw);
+    const uint32_t cap = n + (MAX_TRIS - nw->ntris) / 2; /* the newer frame's triangles must still fit */
+    s_under.frames++;
+    for (uint32_t i = 0; i < old->ntris && n < cap; i++) {
+        const Tri* t = &old->tris[i];
+        if (t->ax != old->ax || t->ay != old->ay || t->list != old->main_list || t->kind != 1) continue;
+        if (t->world != 7 || t->proj != 7 || t->far || t->sat || t->skip || t->m.semi >= 0) continue;
+        if (!t->tok[0] || !t->tok[1] || !t->tok[2] || triset_has(tri_key(t))) continue;
+        P3 p[3];
+        int ok = 1;
+        for (int k = 0; k < 3 && ok; k++) {
+            const P3 q = t->p[k];
+            P3 pn;
+            const uint32_t hh = map_find(nw, t->tok[k]);
+            if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn = nw->val[hh];
+            else if (s_rep.inv_ok) rep_apply(s_rep.inv, &q, &pn);
+            else { s_under.no_map++; ok = 0; break; }
+            p[k].x = (float)(q.x + (pn.x - q.x) * alpha);
+            p[k].y = (float)(q.y + (pn.y - q.y) * alpha);
+            p[k].z = (float)(q.z + (pn.z - q.z) * alpha);
+            if (p[k].z < fmaxf(t->near_z, 16.0f)) ok = 0;
+        }
+        if (!ok) continue;
+        PsxPresentationMaterial m = t->m;
+        int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
+        if (wide_w > 0 && t->band != 3) {
+            c0 = cx0;
+            c2 = cx1;
+        }
+        if (c0 < cx0) c0 = cx0;
+        if (c1 < y) c1 = y;
+        if (c2 > cx1) c2 = cx1;
+        if (c3 > y + h - 1) c3 = y + h - 1;
+        if (c2 < c0 || c3 < c1) continue;
+        m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        const int persp = s_persp && !t->affine;
+        float uv[3][2];
+        if (t->textured) {
+            m.texture_version = nw->texture;
+            tri_limits(t, persp, &m, uv);
+            m.filter = (uint8_t)(persp ? s_filter : 0);
+        } else {
+            for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
+        }
+        PsxPresentationTriangle* o = &s_out_tri[n];
+        memset(o, 0, sizeof *o);
+        o->identity = (1ull << 32) | i;
+        o->resource = n;
+        o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+        for (int k = 0; k < 3; k++) {
+            PsxPresentationDrawVertex* v = &o->vertices[k];
+            v->x = p[k].x / p[k].z + t->dx + ox;
+            v->y = p[k].y / p[k].z + t->dy + y;
+            v->reciprocal_z = 1.0 / p[k].z;
+            v->uv[0] = uv[k][0];
+            v->uv[1] = uv[k][1];
+            v->color[0] = (float)(t->rgb[k] & 255) / 255.0f;
+            v->color[1] = (float)((t->rgb[k] >> 8) & 255) / 255.0f;
+            v->color[2] = (float)((t->rgb[k] >> 16) & 255) / 255.0f;
+            v->color[3] = 1.0f;
+        }
+        if (s_hl) { /* debug: underlay in blue */
+            m.flags &= ~PSX_PRESENTATION_TEXTURED;
+            m.semi = -1;
+            for (int k = 0; k < 3; k++) {
+                o->vertices[k].color[0] = 0; o->vertices[k].color[1] = 0; o->vertices[k].color[2] = 1;
+            }
+        }
+        s_out_fix[n] = 0;
+        s_out_mat[n] = m;
+        n++;
+        s_under.tris++;
+    }
+    return n;
+}
+
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
 static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y, int w, int h, int wide_w,
@@ -1474,8 +1611,13 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
     s_field.ch = (float)h / FIELD_Y;
-    for (uint32_t i = 0; i < nw->ntris; i++) {
+    int under_done = 0;
+    for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
         const Tri* t = &nw->tris[i];
+        if (!under_done && t->list >= nw->main_list) { /* after the clears, under the scene */
+            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n);
+            under_done = 1;
+        }
         if (t->ax != nw->ax || t->ay != nw->ay) continue;
         PsxPresentationMaterial m = t->m;
         const int band = wide_w > 0 && t->band && widened(t, w, h);
@@ -1763,6 +1905,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         s_out_mat[n] = m;
         n++;
     }
+    if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n);
     if (s_field_on && field_solve())
         for (uint32_t i = 0; i < n; i++) {
             if (!s_out_fix[i]) continue;
@@ -1906,6 +2049,12 @@ static int command(const char* args, char* reply, int cap) {
                           kinds[4], p7, pp, p0, tok, tex, semi, other, ax, ay);
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
+    }
+    if (args && (!strcmp(args, "u0") || !strcmp(args, "u1") || !strcmp(args, "under"))) {
+        if (args[0] == 'u' && args[1] != 'n') s_under_on = args[1] == '1';
+        return snprintf(reply, (size_t)cap, "{\"under\":%d,\"frames\":%llu,\"tris\":%llu,\"no_map\":%llu}",
+                        s_under_on, (unsigned long long)s_under.frames, (unsigned long long)s_under.tris,
+                        (unsigned long long)s_under.no_map);
     }
     if (args && (!strcmp(args, "hl0") || !strcmp(args, "hl1"))) {
         s_hl = args[2] == '1';
