@@ -131,4 +131,13 @@ forked packager.
 
 # Disclaimer
 
-This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds to make sure the game runs 100% with no issues and tests features.
+This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds to make sure the game runs 100% with no issues.
+
+# Other Ports
+
+Other Syphon Filter 3 PC ports worth checking out. I think they've done an amazing job:
+
+- [syphon-filter-3-recomp](https://github.com/alexbeavs-ps1-ports/syphon-filter-3-recomp) by alexbeavs-ps1-ports:
+  a static recompilation of Syphon Filter 3.
+- [Syphon-Filter-3-pc-port](https://github.com/astromen2009/Syphon-Filter-3-pc-port) by astromen2009: a PC port
+  for Windows.
