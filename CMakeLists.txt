@@ -79,6 +79,7 @@ psxrecomp_add_game_runtime(psx-runtime
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_character_geometry.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_camera_collision.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_near_clip.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_draw_distance.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_scene.c"
 )
 
