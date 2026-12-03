@@ -63,7 +63,8 @@ static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; }
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; } SrcV;
+typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine; } SrcV; /* nz: projection near plane; affine: a
+ * screen-space vertex (subdivision) the native frame textures affinely */
 
 /* The renderers keep transformed vertices in a cache (8-byte entries) and build packets from it later, through
  * arithmetic (packed depth|y|x words), so the tag cannot ride on the word itself: it is kept here by the cache
@@ -123,14 +124,23 @@ static int bound(uint32_t addr, uint32_t word, SrcV* out) {
     return 0;
 }
 
+/* Every vertex the renderers transform this frame, drawn or not (back-face culled, clipped, off screen): sealed
+ * into the frame's map after the drawn ones, so a vertex the next frame draws has an older position even when the
+ * older frame did not draw it (a turning character's silhouette, a wall coming round the camera). */
+#define STAGE_CAP 32768u
+static SrcV s_stage[STAGE_CAP];
+static uint32_t s_nstage;
 static SrcV gte_vertex(const struct CPUState* cpu, uint32_t k, uint64_t tok) {
     SrcV s;
     memset(&s, 0, sizeof s);
     PGXPProjection p;
     s_tag.sources++;
-    if (pgxp_get_gte_projection(k, cpu->gte_data[12 + k], &p) && p.z > 0.5f) {
+    /* Behind the camera too (signed z): the in-between clips at the near plane after interpolating. */
+    if (pgxp_get_gte_projection(k, cpu->gte_data[12 + k], &p) && fabsf(p.z) > 0.01f) {
         s.tok = tok ? tok : 1;
         s.p.x = p.x; s.p.y = p.y; s.p.z = p.z;
+        s.nz = p.near_z;
+        if (s_nstage < STAGE_CAP) s_stage[s_nstage++] = s;
     } else s_tag.no_projection++;
     return s;
 }
@@ -229,6 +239,150 @@ static void object_pkt(struct CPUState* cpu, uint32_t a) { /* 0x80018FE8 */
     bind(p + 0x08, &s_face[0]); bind(p + 0x14, &s_face[1]); bind(p + 0x20, &s_face[2]);
 }
 
+/* Subdivided near polygons. The world renderer splits a large textured polygon near the camera into sub-quads in a
+ * deferred pass (0x8001FECC 2x2, triangles 0x80021588; called at 0x8001FE78 / 0x8001FEA8 with a0 = the source
+ * packet, sub-packets linked at 0x80020B3C / 0x80020BE8 / 0x80020C94 / 0x80020D48 / 0x800219A4 / 0x80021A50, then
+ * each big sub-packet subdivided again at 0x80020DE4 / 0x80020E08 / 0x80021AB4). The new corners (edge midpoints,
+ * centres) are built from the corners' screen positions, so they carry no tag: in between they could only follow
+ * the motion field, which smeared and shifted whole walls next to the camera. At each call the source packet's
+ * corners are already tagged (world_quad / world_tri, or a parent's sub_link); at each sub-packet link every corner
+ * is placed on the source by its texture coordinates (the game halves those with the positions) and tagged from
+ * the source corners and its place, so the same corner of the next frame pairs with it. Its position stays the
+ * game's screen position, at the source's mixed depth, and the piece is textured affinely as the native frame
+ * does. A corner behind the camera (saturated) takes the homogeneous mix instead, as the near-clip mod attaches it.
+ *
+ * How each new corner was built (its parents and weights) is staged per frame and kept in the frame's record: the
+ * game re-subdivides every frame by size, so a polygon can gain or lose a level between two frames and a corner of
+ * the newer one may have no older counterpart. It is then rebuilt in the older frame from its parents, as the game
+ * would have built it there (render_pair, old_vertex). */
+typedef struct { uint64_t tok, par[4]; float w[4]; uint8_t homog; } Deriv;
+#define DERIV_CAP 8192u
+static Deriv s_deriv[DERIV_CAP];
+static uint32_t s_nderiv;
+typedef struct { int ok, quad; SrcV v[4]; float u[4], v_[4]; } SubCtx;
+static SubCtx s_sub;
+static struct { uint64_t calls, ctx, corners, tagged, unplaced; } s_subs;
+static const uint32_t k_xy[4] = {8, 0x14, 0x20, 0x2C}, k_uv[4] = {0xC, 0x18, 0x24, 0x30};
+static int sat_word(uint32_t w) {
+    const int32_t x = (int32_t)(w << 21) >> 21, y = (int32_t)(w << 5) >> 21;
+    return x == -1024 || x == 1023 || y == -1024 || y == 1023;
+}
+static void sub_call(struct CPUState* cpu, uint32_t a) { /* jal 0x8001FECC / 0x80021588, a0 = source packet */
+    (void)a;
+    s_sub.ok = 0;
+    if (!on()) return;
+    s_subs.calls++;
+    const uint32_t a0 = cpu->gpr[4];
+    SubCtx c;
+    memset(&c, 0, sizeof c);
+    c.quad = (psx_mod_read_word(a0 + 4) >> 24 & 8) != 0;
+    for (int k = 0; k < (c.quad ? 4 : 3); k++) {
+        if (!bound(a0 + k_xy[k], psx_mod_read_word(a0 + k_xy[k]), &c.v[k])) return;
+        const uint16_t t = psx_mod_read_half(a0 + k_uv[k]);
+        c.u[k] = (float)(t & 0xFF);
+        c.v_[k] = (float)(t >> 8);
+    }
+    c.ok = 1;
+    s_sub = c;
+    s_subs.ctx++;
+}
+/* Weights of a sub-quad corner on the source corners, from its texture coordinates: the 2^d lattice (d = 1..3)
+ * for a quad (corners 0 1 / 2 3), corners, edge midpoints and centre for a triangle. 0 if not unique. */
+static int sub_weights(float u, float v, float w[4]) {
+    const SubCtx* c = &s_sub;
+    if (c->quad) {
+        for (int d = 1; d <= 3; d++) {
+            const int n = 1 << d;
+            float best = 1e9f, second = 1e9f, bw[4] = {0, 0, 0, 0};
+            for (int i = 0; i <= n; i++)
+                for (int j = 0; j <= n; j++) {
+                    const float s = (float)i / n, t = (float)j / n;
+                    const float cw[4] = {(1 - s) * (1 - t), s * (1 - t), (1 - s) * t, s * t};
+                    const float eu = cw[0] * c->u[0] + cw[1] * c->u[1] + cw[2] * c->u[2] + cw[3] * c->u[3];
+                    const float ev = cw[0] * c->v_[0] + cw[1] * c->v_[1] + cw[2] * c->v_[2] + cw[3] * c->v_[3];
+                    const float e = fabsf(eu - u) + fabsf(ev - v);
+                    if (e < best) { second = best; best = e; memcpy(bw, cw, sizeof bw); }
+                    else if (e < second) second = e;
+                }
+            if (best <= 1.0f + 0.5f * d && second >= best + 1.0f) { memcpy(w, bw, sizeof bw); return 1; }
+        }
+        return 0;
+    }
+    static const float tw[7][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {.5f, .5f, 0, 0}, {0, .5f, .5f, 0},
+                                   {.5f, 0, .5f, 0}, {1 / 3.f, 1 / 3.f, 1 / 3.f, 0}};
+    float best = 1e9f, second = 1e9f;
+    int bi = -1;
+    for (int i = 0; i < 7; i++) {
+        const float eu = tw[i][0] * c->u[0] + tw[i][1] * c->u[1] + tw[i][2] * c->u[2];
+        const float ev = tw[i][0] * c->v_[0] + tw[i][1] * c->v_[1] + tw[i][2] * c->v_[2];
+        const float e = fabsf(eu - u) + fabsf(ev - v);
+        if (e < best) { second = best; best = e; bi = i; }
+        else if (e < second) second = e;
+    }
+    if (bi < 0 || best > 1.5f || second < best + 1.0f) return 0;
+    memcpy(w, tw[bi], sizeof tw[bi]);
+    return 1;
+}
+static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad s3 complete */
+    (void)a;
+    if (!on() || !s_sub.ok) return;
+    const uint32_t s3 = cpu->gpr[19];
+    /* The game builds a midpoint as A + ((B - A) >> 1) with a rounding nudge, so two sibling sub-quads put a point
+     * they share up to 2 px apart: a new corner's tag includes its sub-quad (the places of its four corners). */
+    float wa[4][4];
+    int placed[4];
+    uint64_t sib = 0x51;
+    for (int i = 0; i < 4; i++) {
+        const uint16_t tuv = psx_mod_read_half(s3 + k_uv[i]);
+        placed[i] = sub_weights((float)(tuv & 0xFF), (float)(tuv >> 8), wa[i]);
+        for (int j = 0; j < 4; j++) sib = mix(sib, placed[i] ? (uint64_t)lroundf(wa[i][j] * 256.0f) : 0x1FF);
+    }
+    for (int i = 0; i < 4; i++) {
+        s_subs.corners++;
+        const uint32_t addr = s3 + k_xy[i], word = psx_mod_read_word(addr);
+        const float* w = wa[i];
+        if (!placed[i]) { s_subs.unplaced++; continue; }
+        SrcV d;
+        memset(&d, 0, sizeof d);
+        int corner = -1, near = sat_word(word);
+        uint64_t tok = 0x5B;
+        float z = 0, hx = 0, hy = 0;
+        for (int j = 0; j < 4; j++) {
+            if (w[j] <= 0) continue;
+            const SrcV* v = &s_sub.v[j];
+            if (w[j] >= 0.999f) corner = j;
+            if (v->p.z < v->nz) near = 1;
+            if (v->nz > d.nz) d.nz = v->nz;
+            tok = mix(mix(tok, v->tok), (uint64_t)lroundf(w[j] * 256.0f)); /* in corner order: one path per tag (two
+                                * polygons round a shared point differently) */
+            z += w[j] * v->p.z;
+            hx += w[j] * v->p.x;
+            hy += w[j] * v->p.y;
+        }
+        if (corner < 0) tok = mix(tok, sib);
+        if (corner < 0 && s_nderiv < DERIV_CAP) {
+            Deriv* dv = &s_deriv[s_nderiv++];
+            dv->tok = tok;
+            dv->homog = (uint8_t)near;
+            for (int j = 0; j < 4; j++) {
+                dv->par[j] = w[j] > 0 ? s_sub.v[j].tok : 0;
+                dv->w[j] = w[j] > 0 ? w[j] : 0;
+            }
+        }
+        if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
+        else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; }
+        else {
+            d.tok = tok;
+            d.p.z = z;
+            d.p.x = (float)((int32_t)(word << 21) >> 21) * z;
+            d.p.y = (float)((int32_t)(word << 5) >> 21) * z;
+            d.affine = 1;
+        }
+        bind(addr, &d);
+        s_subs.tagged++;
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Frame records: every primitive of one frame, as triangles                                                     */
 
@@ -246,6 +400,8 @@ typedef struct {
     uint8_t list, kind;        /* the frame's list it came from (submission order); 1 polygon 2 rect 3 line 4 fill */
     uint16_t pkt;              /* packet index within its list */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
+    float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
+    uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
     uint8_t band;              /* widescreen: a candidate full-width bar/fill, widened like the native renderer */
     int16_t sx[3], sy[3];      /* native screen positions (pre-offset; absolute VRAM for fills, see dx/dy) */
     P3 p[3];                   /* homogeneous projection: x/z, y/z in screen pixels */
@@ -260,12 +416,13 @@ typedef struct {
     int16_t ax, ay;            /* the frame's buffer: draw area holding most triangles */
     uint8_t main_list;         /* the list holding most projected triangles (the 3D scene; SF3: list 3) */
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
-    uint32_t tok_verts, proj_verts, ambiguous;
+    uint32_t tok_verts, proj_verts, ambiguous, staged;
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
     Tri tris[MAX_TRIS];
     uint64_t key[MAP_SIZE];
     P3 val[MAP_SIZE];
     uint8_t amb[MAP_SIZE];
+    Deriv dv[DERIV_CAP * 2];   /* the frame's subdivision corners by token (open addressing; tok 0 = free) */
 } Rec;
 
 static Rec* s_rec;              /* SLOTS records, allocated at activation */
@@ -375,15 +532,18 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
         PGXPProjection p;
         if (bound(addr, word, &b)) {
             t->p[k] = b.p;
+            if (b.nz > t->near_z) t->near_z = b.nz;
+            if (b.affine) t->affine = 1;
             native_position(t, k, addr, word, &t->p[k]);
             t->tok[k] = b.tok;
             t->proj |= (uint8_t)(1u << k);
             s_fill->proj_verts++;
             s_fill->tok_verts++;
-        } else if (pgxp_load_projection(addr, word, &p) && p.z > 0.5f) {
+        } else if (pgxp_load_projection(addr, word, &p) && fabsf(p.z) > 0.01f) {
             t->p[k].x = p.x;
             t->p[k].y = p.y;
             t->p[k].z = p.z;
+            if (p.near_z > t->near_z) t->near_z = p.near_z;
             native_position(t, k, addr, word, &t->p[k]);
             t->proj |= (uint8_t)(1u << k);
             s_fill->proj_verts++;
@@ -648,6 +808,14 @@ static uint32_t map_find(const Rec* r, uint64_t key) {
         if (r->key[h] == key || !r->key[h]) return h;
     return MAP_SIZE;
 }
+static const Deriv* deriv_find(const Rec* r, uint64_t tok) {
+    uint32_t h = (uint32_t)(tok ^ (tok >> 32)) & (DERIV_CAP * 2 - 1);
+    for (uint32_t n = 0; n < DERIV_CAP * 2; n++, h = (h + 1) & (DERIV_CAP * 2 - 1)) {
+        if (r->dv[h].tok == tok) return &r->dv[h];
+        if (!r->dv[h].tok) return NULL;
+    }
+    return NULL;
+}
 static void seal(Rec* r) {
     /* The frame's buffer: the draw area holding the most triangles (the main list). */
     int16_t cand[4][2];
@@ -678,6 +846,12 @@ static void seal(Rec* r) {
         if (i && (m->semi >= 0 || !(m->flags & PSX_PRESENTATION_TEXTURED) ||
                   memcmp(m->clip, r->tris[i - 1].m.clip, sizeof m->clip))) r->n_breaks++;
     }
+    memset(r->dv, 0, sizeof r->dv);
+    for (uint32_t i = 0; i < s_nderiv; i++) {
+        uint32_t h = (uint32_t)(s_deriv[i].tok ^ (s_deriv[i].tok >> 32)) & (DERIV_CAP * 2 - 1);
+        while (r->dv[h].tok && r->dv[h].tok != s_deriv[i].tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
+        r->dv[h] = s_deriv[i];
+    }
     memset(r->key, 0, sizeof r->key);
     for (uint32_t i = 0; i < r->ntris; i++) {
         const Tri* t = &r->tris[i];
@@ -693,6 +867,17 @@ static void seal(Rec* r) {
                 r->amb[h] = 1;
             }
         }
+    }
+    /* Then the vertices transformed but not drawn (amb 2: staged; a drawn vertex keeps its GPU position). */
+    r->staged = 0;
+    for (uint32_t i = 0; i < s_nstage; i++) {
+        const SrcV* v = &s_stage[i];
+        const uint32_t h = map_find(r, v->tok);
+        if (h == MAP_SIZE) continue;
+        if (!r->key[h]) { r->key[h] = v->tok; r->val[h] = v->p; r->amb[h] = 2; r->staged++; continue; }
+        if (r->amb[h] != 2) continue;
+        const P3* o = &r->val[h];
+        if (fabsf(o->x - v->p.x) > 0.01f * fabsf(o->z) + 1 || fabsf(o->z - v->p.z) > 1) r->amb[h] = 1;
     }
 }
 
@@ -712,13 +897,14 @@ static struct { uint64_t frames, sealed, snap_refused; } s_cap;
 static void frame_end(struct CPUState* cpu, uint32_t a) {
     (void)cpu;
     (void)a;
-    if (!on() || !s_rec || !s_fill) return;
+    if (!on() || !s_rec || !s_fill) { s_nstage = s_nderiv = 0; return; }
     Rec* r = s_fill;
     s_fill = NULL;
     s_list_cur = 0;
     s_pkt_cur = 0;
     s_cap.frames++;
     seal(r);
+    s_nstage = s_nderiv = 0;
     r->texture = 0;
     atomic_store(&r->seq, s_seq);
     if (psx_presentation_gpu_snapshot_async(snapshot_ready, (void*)(uintptr_t)s_seq)) s_cap.sealed++;
@@ -739,6 +925,14 @@ static struct {
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
 } s_pv;
+/* Debug: how each vertex of a projected triangle was placed (L lerped, T tag missing from the older frame,
+ * A ambiguous tag, P projection without tag, S screen position, H paired, X dropped), and mod_cmd sf3_scene hl1. */
+static uint64_t s_how[8];
+static int s_hl;
+static int how_index(char c) {
+    switch (c) { case 'L': return 0; case 'T': return 1; case 'A': return 2; case 'P': return 3; case 'S': return 4;
+                 case 'H': return 5; case 'D': return 7; default: return 6; }
+}
 static uint64_t now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -998,6 +1192,99 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
     return best;
 }
 
+/* A projected vertex in between: its tag's older position lerped to the newer one ('L'), or the newer one when the
+ * older frame has no usable position (T: tag missing, A: ambiguous, P: no tag). */
+/* A subdivision corner the older frame lacks, rebuilt there from its parents (Deriv): the mix of their screen
+ * positions at their mixed depth, as the game builds it, or of their homogeneous positions by the camera. */
+static int old_derived(const Rec* old, const Rec* nw, uint64_t tok, int depth, P3* out) {
+    const uint32_t hh = map_find(old, tok);
+    if (hh != MAP_SIZE && old->key[hh] == tok) {
+        if (old->amb[hh] == 1) return 0;
+        *out = old->val[hh];
+        return 1;
+    }
+    const Deriv* d = depth < 8 ? deriv_find(nw, tok) : NULL;
+    if (!d) return 0;
+    P3 q[4];
+    int homog = d->homog;
+    for (int j = 0; j < 4; j++) {
+        if (d->w[j] <= 0) continue;
+        if (!old_derived(old, nw, d->par[j], depth + 1, &q[j])) return 0;
+        if (q[j].z < 1.0f) homog = 1;
+    }
+    float z = 0, hx = 0, hy = 0, sx = 0, sy = 0;
+    for (int j = 0; j < 4; j++) {
+        if (d->w[j] <= 0) continue;
+        z += d->w[j] * q[j].z;
+        hx += d->w[j] * q[j].x;
+        hy += d->w[j] * q[j].y;
+        if (!homog) {
+            sx += d->w[j] * q[j].x / q[j].z;
+            sy += d->w[j] * q[j].y / q[j].z;
+        }
+    }
+    out->z = z;
+    out->x = homog ? hx : sx * z;
+    out->y = homog ? hy : sy * z;
+    return 1;
+}
+static struct { uint64_t tried, rebuilt; } s_der;
+/* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'A'
+ * ambiguous, 'T' none. */
+static char old_vertex(const Rec* old, const Rec* nw, uint64_t tok, P3* q) {
+    const uint32_t hh = map_find(old, tok);
+    if (hh != MAP_SIZE && old->key[hh] == tok) {
+        if (old->amb[hh] == 1) return 'A';
+        *q = old->val[hh];
+        return 'L';
+    }
+    if (!deriv_find(nw, tok)) return 'T';
+    s_der.tried++;
+    if (!old_derived(old, nw, tok, 0, q)) return 'T';
+    s_der.rebuilt++;
+    return 'D';
+}
+static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, double alpha, P3* out) {
+    *out = t->p[k];
+    if (!t->tok[k]) return 'P';
+    P3 q;
+    const char c = old_vertex(old, nw, t->tok[k], &q);
+    if (c != 'L' && c != 'D') return c;
+    const P3 p = t->p[k];
+    out->x = (float)(q.x + (p.x - q.x) * alpha);
+    out->y = (float)(q.y + (p.y - q.y) * alpha);
+    out->z = (float)(q.z + (p.z - q.z) * alpha);
+    return c;
+}
+
+/* Near-plane clipping in between, as the native frames do it (gpu.c native_wide_projective_draw, near_z of the
+ * projection): the homogeneous projection (x*z, y*z, z) is linear in view space, so the polygon is cut at
+ * z = near_z by linear interpolation of position, texture coordinates and colour, and drawn as one or two
+ * triangles. Without it, a wall passing the camera was drawn in between from the game's clamped screen shape. */
+typedef struct { P3 p; float u, v, c[3]; char how; } ClipV;
+static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
+    int n = 0;
+    for (int k = 0; k < 3; k++) {
+        const ClipV* a = &in[k];
+        const ClipV* b = &in[(k + 1) % 3];
+        const int ain = a->p.z >= nz, bin = b->p.z >= nz;
+        if (ain) out[n++] = *a;
+        if (ain != bin) {
+            const float f = (nz - a->p.z) / (b->p.z - a->p.z);
+            ClipV* c = &out[n++];
+            c->p.x = a->p.x + (b->p.x - a->p.x) * f;
+            c->p.y = a->p.y + (b->p.y - a->p.y) * f;
+            c->p.z = nz;
+            c->u = a->u + (b->u - a->u) * f;
+            c->v = a->v + (b->v - a->v) * f;
+            for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
+            c->how = (a->how == 'L' || a->how == 'D') && (b->how == 'L' || b->how == 'D') ? 'L' : 'T';
+        }
+    }
+    return n;
+}
+static struct { uint64_t tris, out; } s_clip;
+
 int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-correct texturing */
 static int s_persp;
 
@@ -1037,7 +1324,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         if (c3 > y + h - 1) c3 = y + h - 1;
         if (c2 < c0 || c3 < c1) continue;
         m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
-        const int persp = t->proj == 7 && s_persp; /* like the native frames: affine with perspective texturing off */
+        const int persp = t->proj == 7 && s_persp && !t->affine; /* as the native frames: affine with perspective
+                                                                       * texturing off, and for subdivision pieces */
         PsxPresentationTriangle* o = &s_out_tri[n];
         memset(o, 0, sizeof *o);
         o->identity = i;
@@ -1055,6 +1343,60 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
             m.filter = (uint8_t)(persp ? s_filter : 0);
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
+        }
+        if (t->proj == 7 && t->near_z > 0) {
+            ClipV cv[3], co[4];
+            int behind = 0;
+            for (int k = 0; k < 3; k++) {
+                cv[k].how = lerp_vertex(old, nw, t, k, alpha, &cv[k].p);
+                cv[k].u = uv[k][0];
+                cv[k].v = uv[k][1];
+                cv[k].c[0] = (float)(t->rgb[k] & 255) / 255.0f;
+                cv[k].c[1] = (float)((t->rgb[k] >> 8) & 255) / 255.0f;
+                cv[k].c[2] = (float)((t->rgb[k] >> 16) & 255) / 255.0f;
+                behind |= cv[k].p.z < t->near_z;
+            }
+            if (behind) {
+                const int nv = clip_near(cv, t->near_z, co);
+                s_clip.tris++;
+                for (int k = 0; k < 3; k++) {
+                    if (t->tok[k]) tokened++;
+                    if (cv[k].how == 'L' || cv[k].how == 'D') lerped++;
+                    s_how[how_index(cv[k].how)]++;
+                }
+                for (int q = 0; q + 2 < nv && n < MAX_TRIS; q++) {
+                    const ClipV* tv[3] = {&co[0], &co[q + 1], &co[q + 2]};
+                    PsxPresentationTriangle* oc = &s_out_tri[n];
+                    memset(oc, 0, sizeof *oc);
+                    oc->identity = i;
+                    oc->resource = n;
+                    oc->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+                    uint8_t fix = 0;
+                    for (int k = 0; k < 3; k++) {
+                        PsxPresentationDrawVertex* v = &oc->vertices[k];
+                        v->x = tv[k]->p.x / tv[k]->p.z + t->dx + ox;
+                        v->y = tv[k]->p.y / tv[k]->p.z + t->dy + y;
+                        v->reciprocal_z = 1.0 / tv[k]->p.z;
+                        v->uv[0] = tv[k]->u;
+                        v->uv[1] = tv[k]->v;
+                        for (int j = 0; j < 3; j++) v->color[j] = tv[k]->c[j];
+                        v->color[3] = 1.0f;
+                        if (tv[k]->how != 'L' && tv[k]->how != 'D') fix |= (uint8_t)(1u << k);
+                    }
+                    if (s_hl) { /* debug: clipped in between */
+                        m.flags &= ~PSX_PRESENTATION_TEXTURED;
+                        m.semi = -1;
+                        for (int k = 0; k < 3; k++) {
+                            oc->vertices[k].color[0] = 0; oc->vertices[k].color[1] = 1; oc->vertices[k].color[2] = 0;
+                        }
+                    }
+                    s_out_fix[n] = fix;
+                    s_out_mat[n] = m;
+                    n++;
+                    s_clip.out++;
+                }
+                continue;
+            }
         }
         /* A vertex at or behind the near plane has no usable projection: draw the triangle where the game drew it
          * (its screen positions, affine) instead of leaving a hole beside the camera. */
@@ -1077,11 +1419,9 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                     s_old_xyz[k][0] = s_old_xyz[k][1] = 0; s_old_xyz[k][2] = 1;
                     if (t->tok[k]) {
                         tokened++;
-                        const uint32_t hh = map_find(old, t->tok[k]);
-                        how[k] = hh != MAP_SIZE && old->key[hh] == t->tok[k] ? 'A' : 'T';
-                        if (hh != MAP_SIZE && old->key[hh] == t->tok[k] && !old->amb[hh]) {
-                            how[k] = 'L';
-                            const P3 q = old->val[hh];
+                        P3 q;
+                        how[k] = old_vertex(old, nw, t->tok[k], &q);
+                        if (how[k] == 'L' || how[k] == 'D') {
                             s_old_xyz[k][0] = q.x; s_old_xyz[k][1] = q.y; s_old_xyz[k][2] = q.z;
                             if (p.z >= 64.0f && q.z >= 64.0f)
                                 field_add(p.x / p.z + t->dx + ox, p.y / p.z + t->dy + y,
@@ -1142,7 +1482,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         /* The GPU rejected it in the newer frame (too wide or tall: one vertex by the camera). If it fitted in the
          * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks. */
         if (t->skip) {
-            int keep = how[0] == 'L' && how[1] == 'L' && how[2] == 'L';
+            int keep = (how[0] == 'L' || how[0] == 'D') && (how[1] == 'L' || how[1] == 'D') &&
+                       (how[2] == 'L' || how[2] == 'D');
             if (keep) {
                 float lo_x = 1e9f, hi_x = -1e9f, lo_y = 1e9f, hi_y = -1e9f;
                 for (int k = 0; k < 3; k++) {
@@ -1167,8 +1508,28 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         uint8_t fix = 0;
         if (t->proj || (t->list == nw->main_list && !paired && !band && t->kind != 4))
             for (int k = 0; k < 3; k++)
-                if (how[k] != 'L' && how[k] != 'H') fix |= (uint8_t)(1u << k);
+                if (how[k] != 'L' && how[k] != 'H' && how[k] != 'D') fix |= (uint8_t)(1u << k);
         s_out_fix[n] = fix;
+        if (t->proj)
+            for (int k = 0; k < 3; k++) s_how[how_index(how[k])]++;
+        if (s_hl) { /* debug: paint the triangles that are not fully interpolated */
+            float c[3] = {-1, 0, 0};
+            int has[8] = {0};
+            for (int k = 0; k < 3; k++) has[how_index(how[k])] = 1;
+            if (has[1]) { c[0] = 1; c[1] = t->affine ? 0.5f : 0; c[2] = 0; } /* T: tag not in the older frame
+                                                                                * (orange: a subdivision piece) */
+            else if (has[2]) { c[0] = 1; c[1] = 1; c[2] = 0; }                /* A: ambiguous tag */
+            else if (t->proj && has[3]) { c[0] = 0; c[1] = 0.4f; c[2] = 1; } /* P: projection without a tag */
+            else if (t->proj && has[4]) { c[0] = 0; c[1] = 1; c[2] = 1; }    /* S: near-plane fallback */
+            else if (fix) { c[0] = 1; c[1] = 0; c[2] = 1; }                   /* screen piece moved by the field */
+            if (c[0] >= 0) {
+                m.flags &= ~PSX_PRESENTATION_TEXTURED;
+                m.semi = -1;
+                for (int k = 0; k < 3; k++) {
+                    o->vertices[k].color[0] = c[0]; o->vertices[k].color[1] = c[1]; o->vertices[k].color[2] = c[2];
+                }
+            }
+        }
         s_out_mat[n] = m;
         n++;
     }
@@ -1316,6 +1677,18 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
+    if (args && (!strcmp(args, "hl0") || !strcmp(args, "hl1"))) {
+        s_hl = args[2] == '1';
+        return snprintf(reply, (size_t)cap, "{\"hl\":%d}", s_hl);
+    }
+    if (args && !strcmp(args, "how")) {
+        const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu}",
+                               (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],
+                               (unsigned long long)s_how[3], (unsigned long long)s_how[4], (unsigned long long)s_how[5],
+                               (unsigned long long)s_how[6], (unsigned long long)s_how[7]);
+        memset(s_how, 0, sizeof s_how);
+        return r;
+    }
     if (args && (!strcmp(args, "n0") || !strcmp(args, "n1"))) {
         s_native_on = args[1] == '1';
         return snprintf(reply, (size_t)cap, "{\"native\":%d}", s_native_on);
@@ -1354,9 +1727,10 @@ static int command(const char* args, char* reply, int cap) {
         "\"fill\":\"%08X %08X %08X\"},"
         "\"capture\":{\"frames\":%llu,\"sealed\":%llu,\"snap_refused\":%llu},"
         "\"last\":{\"seq\":%llu,\"tris\":%u,\"dropped\":%u,\"unsupported\":%u,\"area\":[%d,%d],"
-        "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"texture\":%llu,"
+        "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"staged\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
-        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},"
+        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},"
+        "\"sub\":{\"calls\":%llu,\"ctx\":%llu,\"corners\":%llu,\"tagged\":%llu,\"unplaced\":%llu},"
         "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"screen2d\":%llu,\"wrong_area\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
         "\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu}}",
@@ -1369,10 +1743,13 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)s_cap.frames,
         (unsigned long long)s_cap.sealed, (unsigned long long)s_cap.snap_refused, (unsigned long long)seq,
         r ? r->ntris : 0, r ? r->dropped : 0, r ? r->unsupported : 0, r ? r->ax : 0, r ? r->ay : 0,
-        r ? r->proj_verts : 0, r ? r->tok_verts : 0, r ? r->ambiguous : 0,
+        r ? r->proj_verts : 0, r ? r->tok_verts : 0, r ? r->ambiguous : 0, r ? r->staged : 0,
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
-        (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_pv.calls,
+        (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
+        (unsigned long long)s_clip.out, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
+        (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
+        (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
         (unsigned long long)s_pv.no_pair, (unsigned long long)s_pv.screen2d,
         (unsigned long long)s_pv.wrong_area, (unsigned long long)s_pv.unsupported, (unsigned long long)s_pv.cut,
@@ -1418,6 +1795,17 @@ PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
     (void)psx_mod_register_instruction_plugin(ID, 0x8001E8ACu, 0x12000003u, world_rtpt);  /* beqz s0 */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001EC64u, 0x8D180000u, world_face);  /* lw t8,(t0) */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001EEF0u, 0xAD130000u, world_tri);   /* sw s3,(t0) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001FE78u, 0x0C007FB3u, sub_call);    /* jal 0x8001FECC */
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001FEA8u, 0x0C008562u, sub_call);    /* jal 0x80021588 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020B3Cu, 0xACB30000u, sub_link);    /* sw s3,(a1) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020BE8u, 0xACB30000u, sub_link);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020C94u, 0xACB30000u, sub_link);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020D48u, 0xACB30000u, sub_link);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020DE4u, 0x0C007FB3u, sub_call); /* recursion */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020E08u, 0x0C008562u, sub_call);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80021AB4u, 0x0C008562u, sub_call);
+    (void)psx_mod_register_instruction_plugin(ID, 0x800219A4u, 0xACB30000u, sub_link);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80021A50u, 0xACB30000u, sub_link);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001F0D4u, 0xAD130000u, world_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001F120u, 0xAD130000u, world_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001B10Cu, 0x27BDFFB0u, actor_entry);
