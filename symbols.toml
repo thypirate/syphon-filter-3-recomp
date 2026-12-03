@@ -1,11 +1,327 @@
 # SyphonFilter3 — progressive symbol map (partial decomp)
 # Discover → label here → manipulate via PSX_FN_* (tools/sync_symbols.py).
 # Gate emit=true only when the entry is safe to own for AOT / host hooks.
-# See psxrecomp/docs/SYMBOLS.md.
+# See psxrecomp/docs/SYMBOLS.md. status: confirmed = read from code and checked at run time or
+# against call sites; guessed = role inferred, not yet verified. Names are ours. See PROGRESS.md.
+
+[[func]]
+pc = 0x80010750
+name = "CopyWords"
+emit = false
+status = "confirmed"
+note = 'memcpy in 32-bit words (dst, src, n), unrolled x4'
+
+[[func]]
+pc = 0x80012DE8
+name = "DynamicObjectList"
+emit = false
+status = "guessed"
+note = 'dynamic object list (13 spawner callers)'
+
+[[func]]
+pc = 0x800142F4
+name = "FrameEnd"
+emit = false
+status = "confirmed"
+note = 'end of frame: present, then wait until [gp+0xCC] + [0x80121984] vblanks (3 -> 20 fps)'
+
+[[func]]
+pc = 0x80017DD0
+name = "StateChange"
+emit = false
+status = "guessed"
+note = 'end-of-frame path taken when the game state changed'
+
+[[func]]
+pc = 0x80018CB0
+name = "ObjectVisibleA"
+emit = false
+status = "confirmed"
+note = 'copy of the origin visibility test'
+
+[[func]]
+pc = 0x8001ADC4
+name = "SectionVisible"
+emit = false
+status = "confirmed"
+note = 'section/object origin visibility test (maxz, halfwidth); widened by the widescreen mod'
+
+[[func]]
+pc = 0x8001B10C
+name = "CharacterRender"
+emit = false
+status = "confirmed"
+note = 'character renderer (flat) from rigid body parts; packet SXY stores hooked by the character-geometry mod'
+
+[[func]]
+pc = 0x8001BC50
+name = "CharacterRenderGouraud"
+emit = false
+status = "confirmed"
+note = 'Gouraud twin of CharacterRender used in gameplay; shared scratchpad vertex buffer'
+
+[[func]]
+pc = 0x8001E07C
+name = "WorldRender"
+emit = false
+status = "confirmed"
+note = 'world renderer: cells, RTPT vertex triples, polygons from indices; self-patched at 0x8001E0D0'
+
+[[func]]
+pc = 0x8001FECC
+name = "SubdivideNear2x2"
+emit = false
+status = "confirmed"
+note = 'recursive 2x2 subdivision of near polygons'
+
+[[func]]
+pc = 0x80020F9C
+name = "SectionRender"
+emit = false
+status = "guessed"
+note = 'section rendering path (outcode / lighting family)'
+
+[[func]]
+pc = 0x80021588
+name = "SubdivideNearTextured"
+emit = false
+status = "confirmed"
+note = 'splits near textured polygons into sub-quads (drops the source)'
+
+[[func]]
+pc = 0x800228D8
+name = "MainLoopTick"
+emit = false
+status = "guessed"
+note = 'called every main-loop iteration before the state switch'
+
+[[func]]
+pc = 0x80025758
+name = "CameraOrient"
+emit = false
+status = "guessed"
+note = 'look-at follow: orientation'
+
+[[func]]
+pc = 0x80026258
+name = "SetHeapStart"
+emit = false
+status = "guessed"
+note = '*(gp+0x1DC) = p: end-of-overlay / heap-start marker'
+
+[[func]]
+pc = 0x80026560
+name = "ListUnlink"
+emit = false
+status = "guessed"
+note = 'generic list unlink (node pool shared with 0x80026470-0x80026630)'
+
+[[func]]
+pc = 0x800268F4
+name = "FogMount"
+emit = false
+status = "guessed"
+note = 'mounts a .FOG archive as a virtual filesystem for later opens'
+
+[[func]]
+pc = 0x80029ED8
+name = "EarlyInit"
+emit = false
+status = "guessed"
+note = 'boot callee: initialises a 0xC4-byte block at 0x8012D6AC (two 0x44-byte records); purpose open'
+
+[[func]]
+pc = 0x8002ACBC
+name = "LevelLoad"
+emit = false
+status = "confirmed"
+note = 'level load: \FOG%s\%s.FOG;1, then INIT.OVL and \<LEVEL>\SLF.RFF'
+
+[[func]]
+pc = 0x8002AEAC
+name = "SessionInit"
+emit = false
+status = "confirmed"
+note = 'session initialisation; loads INIT.OVL / MOVIE.OVL'
+
+[[func]]
+pc = 0x8002B138
+name = "GameplayUpdate"
+emit = false
+status = "guessed"
+note = 'gameplay state (0/5) per-frame update'
+
+[[func]]
+pc = 0x8002BC20
+name = "OverlayLoadAsync"
+emit = false
+status = "confirmed"
+note = 'async overlay load into staging 0x80146950; skips the resident overlay'
+
+[[func]]
+pc = 0x8002BCE8
+name = "OverlayEnsureStaging"
+emit = false
+status = "confirmed"
+note = 'loads an overlay into staging if not already resident'
+
+[[func]]
+pc = 0x8002BE6C
+name = "OverlayLoadSync"
+emit = false
+status = "confirmed"
+note = '\BIN\%s;1 open/size/read with 6 retries (name, dest, mode)'
+
+[[func]]
+pc = 0x8002C22C
+name = "OverlayLoadMenu"
+emit = false
+status = "guessed"
+note = 'MENU/MENU2 overlay load (name, 0xE, callback)'
+
+[[func]]
+pc = 0x8002C30C
+name = "State9Update"
+emit = false
+status = "guessed"
+note = 'state 9: counts frames, loads a runtime-named file'
+
+[[func]]
+pc = 0x8002C3F8
+name = "GameStateSwitch"
+emit = false
+status = "confirmed"
+note = 'game-state switch (state, enter): gameplay, title, menu, briefing, FMV'
+
+[[func]]
+pc = 0x8002C894
+name = "FmvUpdate"
+emit = false
+status = "guessed"
+note = 'FMV state (0xB/0xC) update until done'
+
+[[func]]
+pc = 0x800304D8
+name = "CameraSpring"
+emit = false
+status = "guessed"
+note = 'look-at follow: spring'
+
+[[func]]
+pc = 0x80030630
+name = "CameraDesiredPos"
+emit = false
+status = "guessed"
+note = 'look-at follow: desired position'
+
+[[func]]
+pc = 0x800307FC
+name = "CameraLookAtFollow"
+emit = false
+status = "confirmed"
+note = 'look-at follow object 0x8012B5A0 (desired position, spring, orientation)'
+
+[[func]]
+pc = 0x80030B64
+name = "CameraObjectsUpdate"
+emit = false
+status = "confirmed"
+note = 'camera object list (0x144-byte records; eye block 0x8012B520)'
+
+[[func]]
+pc = 0x8003126C
+name = "CameraSpline"
+emit = false
+status = "guessed"
+note = 'camera spline mode'
+
+[[func]]
+pc = 0x800313D8
+name = "CameraModeB"
+emit = false
+status = "guessed"
+note = 'camera mode handler'
+
+[[func]]
+pc = 0x80031684
+name = "CameraModeA"
+emit = false
+status = "guessed"
+note = 'camera mode handler'
+
+[[func]]
+pc = 0x80031A48
+name = "CameraBuild"
+emit = false
+status = "confirmed"
+note = 'builds the final camera (0x8012D120: 3x3 rotation + eye)'
+
+[[func]]
+pc = 0x80031B18
+name = "CameraToRenderNode"
+emit = false
+status = "confirmed"
+note = 'copies the camera into render node 0x801FD298 via 0x800254EC (jal at 0x80031B64)'
+
+[[func]]
+pc = 0x80068FA8
+name = "PlayerUpdate"
+emit = false
+status = "guessed"
+note = 'per-player update (player 2 in split-screen arenas)'
+
+[[func]]
+pc = 0x8009C6D8
+name = "ObjectVisibleB"
+emit = false
+status = "confirmed"
+note = 'copy of the origin visibility test'
+
+[[func]]
+pc = 0x8009F988
+name = "ArmAim"
+emit = false
+status = "guessed"
+note = 'arm aiming'
+
+[[func]]
+pc = 0x800A6880
+name = "FileReadAsync"
+emit = false
+status = "confirmed"
+note = 'async file read (path, dest, size, tag, callback)'
+
+[[func]]
+pc = 0x800B9C64
+name = "CollisionFacesQuery"
+emit = false
+status = "guessed"
+note = 'static collision face query (used by the camera-collision mod)'
+
+[[func]]
+pc = 0x800BA114
+name = "CollisionFacesNear"
+emit = false
+status = "guessed"
+note = 'nearby static collision faces of an actor (used by the camera-collision mod)'
+
+[[func]]
+pc = 0x800F7660
+name = "VSync"
+emit = false
+status = "confirmed"
+note = 'PsyQ libetc VSync (uses GPUSTAT pointer at 0x8011AA54)'
 
 [[func]]
 pc = 0x800FB368
 name = "BootEntry"
 emit = false
-status = "guessed"
-note = "SYSTEM.CNF / EXE entry PC (probe seed)"
+status = "confirmed"
+note = 'EXE entry: clears BSS 0x801221D8-0x80146950, sets gp = 0x80121938'
+
+[[func]]
+pc = 0x801B1AB0
+name = "LevelOverlayLoad"
+emit = false
+status = "confirmed"
+note = 'loads the per-level overlay into the slot at 0x80150950 (mode 1)'
