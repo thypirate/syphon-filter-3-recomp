@@ -29,7 +29,7 @@
  * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
- * dump PATH N | alpha A | p0/p1 pairing | lists | untagged L]. */
+ * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | lists | untagged L]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -323,6 +323,47 @@ static Tri* new_tri(void) {
     if (s_e6 & 2) t->m.flags |= PSX_PRESENTATION_MASK_CHECK;
     return t;
 }
+/* Where the GPU draws a projected vertex this frame: its PGXP position (character modes snap or shift it; the
+ * seam clamp may keep the integer) and the weld (gpu.c pgxp_weld_vertex: corrected vertices the PS1 draws at the
+ * same integer position share the first one's position, so separately transformed parts meet). The in-betweens
+ * must start and end on exactly that shape, or a character's shape changes between the game's frames and its
+ * in-betweens (faces split, parts wobble). A position more than 2 px from the projection (near-plane vertices,
+ * saturated words) keeps the projection: the in-between clips those itself. */
+#define WELD_CAP 4096u
+typedef struct { uint32_t key, frame; float x, y; } WeldSlot;
+static WeldSlot s_weld[WELD_CAP];
+static struct { uint64_t verts, moved, far, welded; } s_nat;
+int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
+static int s_native_on = 1; /* debug: mod_cmd sf3_scene n0/n1 */
+static void native_position(const Tri* t, int k, uint32_t addr, uint32_t word, P3* p) {
+    if (!s_native_on || p->z <= 0.5f) return;
+    const int ix = t->sx[k], iy = t->sy[k];
+    int32_t x16 = ix * 65536, y16 = iy * 65536;
+    const int src = gte_geometry_correction_enabled() ? pgxp_peek_precise_vertex(addr, word, ix, iy, &x16, &y16) : 0;
+    float x = (float)x16 / 65536.0f, y = (float)y16 / 65536.0f;
+    const float ex = p->x / p->z, ey = p->y / p->z;
+    s_nat.verts++;
+    if (fabsf(x - ex) > 2.0f || fabsf(y - ey) > 2.0f) { s_nat.far++; return; }
+    if (src && gpu_pgxp_weld_enabled(NULL)) {
+        const int vx = ix + t->dx + t->ax, vy = iy + t->dy + t->ay; /* the GPU's key: with the draw offset */
+        const uint32_t key = (uint32_t)(uint16_t)vx | ((uint32_t)(uint16_t)vy << 16), frame = (uint32_t)s_seq;
+        const uint32_t h = (key * 2654435761u) >> 20;
+        for (uint32_t n = 0; n < 16; n++) {
+            WeldSlot* w = &s_weld[(h + n) & (WELD_CAP - 1)];
+            if (w->frame != frame) { w->frame = frame; w->key = key; w->x = x; w->y = y; break; }
+            if (w->key != key) continue;
+            if ((w->x != x || w->y != y) && fabsf(w->x - x) < 1.0f && fabsf(w->y - y) < 1.0f) {
+                x = w->x; y = w->y;
+                s_nat.welded++;
+            }
+            break;
+        }
+    }
+    if (fabsf(x - ex) > 0.01f || fabsf(y - ey) > 0.01f) s_nat.moved++;
+    p->x = x * p->z;
+    p->y = y * p->z;
+}
+
 static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, uint32_t uv) {
     t->sx[k] = (int16_t)sext11(word);
     t->sy[k] = (int16_t)sext11(word >> 16);
@@ -334,6 +375,7 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
         PGXPProjection p;
         if (bound(addr, word, &b)) {
             t->p[k] = b.p;
+            native_position(t, k, addr, word, &t->p[k]);
             t->tok[k] = b.tok;
             t->proj |= (uint8_t)(1u << k);
             s_fill->proj_verts++;
@@ -342,6 +384,7 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
             t->p[k].x = p.x;
             t->p[k].y = p.y;
             t->p[k].z = p.z;
+            native_position(t, k, addr, word, &t->p[k]);
             t->proj |= (uint8_t)(1u << k);
             s_fill->proj_verts++;
         }
@@ -692,7 +735,7 @@ static uint8_t* s_out_fix; /* per output triangle: vertices to move with the mot
 static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 3, s_hold_count;
 static struct {
-    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, wrong_area, unsupported, render_failed, cut;
+    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, unsupported, render_failed, cut;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
 } s_pv;
@@ -1175,6 +1218,9 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
         s_pv.no_pair++;
         return 0;
     }
+    /* Screens without 3D (title, menus, briefings, messages): nothing to interpolate, and a redrawn in-between
+     * would alternate with the game's frame (lines and blended panels rasterise slightly differently). */
+    if (!nw->proj_verts || !old->proj_verts) { s_pv.screen2d++; return 0; }
     /* The frame on screen must be the older one, drawn in this display region; the newer one in the other. */
     if (old->ax != x || old->ay != y || (nw->ax == x && nw->ay == y)) { s_pv.wrong_area++; return 0; }
     if (nw->unsupported || old->unsupported) { s_pv.unsupported++; return 0; }
@@ -1270,6 +1316,10 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
+    if (args && (!strcmp(args, "n0") || !strcmp(args, "n1"))) {
+        s_native_on = args[1] == '1';
+        return snprintf(reply, (size_t)cap, "{\"native\":%d}", s_native_on);
+    }
     if (args && !strncmp(args, "alpha ", 6)) {
         s_alpha_override = atof(args + 6);
         return snprintf(reply, (size_t)cap, "{\"alpha\":%.3f}", s_alpha_override);
@@ -1306,7 +1356,8 @@ static int command(const char* args, char* reply, int cap) {
         "\"last\":{\"seq\":%llu,\"tris\":%u,\"dropped\":%u,\"unsupported\":%u,\"area\":[%d,%d],"
         "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
-        "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"wrong_area\":%llu,"
+        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},"
+        "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"screen2d\":%llu,\"wrong_area\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
         "\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu}}",
         on(), (unsigned long long)s_tag.sources, (unsigned long long)s_tag.no_projection,
@@ -1320,9 +1371,10 @@ static int command(const char* args, char* reply, int cap) {
         r ? r->ntris : 0, r ? r->dropped : 0, r ? r->unsupported : 0, r ? r->ax : 0, r ? r->ay : 0,
         r ? r->proj_verts : 0, r ? r->tok_verts : 0, r ? r->ambiguous : 0,
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
-        r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_pv.calls,
+        r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
+        (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
-        (unsigned long long)s_pv.no_pair,
+        (unsigned long long)s_pv.no_pair, (unsigned long long)s_pv.screen2d,
         (unsigned long long)s_pv.wrong_area, (unsigned long long)s_pv.unsupported, (unsigned long long)s_pv.cut,
         (unsigned long long)s_pv.render_failed, s_hold, (unsigned long long)s_pv.verts,
         (unsigned long long)s_pv.verts_lerped,
