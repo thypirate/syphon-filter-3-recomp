@@ -44,10 +44,9 @@ Settings (in the launcher)
     Near Wall Drawing, Fast Mission Loads   on by default
     Smooth Motion > Frame rate    Original 20 fps (default) or Smooth 60 fps
                                   (experimental): two in-between frames for
-                                  each game frame, so the world, characters
-                                  and objects move at 60 fps. The game still
-                                  runs at 20 fps (no added input lag); the
-                                  HUD and effects update at 20 fps.
+                                  each game frame, so the world, characters,
+                                  objects and HUD move at 60 fps. The game
+                                  still runs at 20 fps (no added input lag).
 
 What "Smooth" is: same models and textures as the PS1, steadier picture.
 Vertices keep their exact sub-pixel position where the game's data allows

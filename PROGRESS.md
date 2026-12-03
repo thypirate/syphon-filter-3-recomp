@@ -135,8 +135,8 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Analog controller, two players | ✅ |
 | Launcher settings instead of `.cmd` files | 🟡 done; needs the `recomp-ui` submodule |
 | Release builds for Windows, Linux and macOS | 🟡 in progress |
-| Higher draw distance | 🔴 investigated, not built |
-| 60 fps | 🔴 needs a scene provider for PSXRecomp's geometry interpolation |
+| Higher draw distance | 🟡 experimental option (fog start moved out, cell limit raised) |
+| 60 fps (Smooth Motion) | 🟡 experimental option: in-between frames for world, characters, objects, HUD; 4:3 and 16:9 |
 
 ## Next steps
 

@@ -19,14 +19,17 @@
  *   0x8001B10C / 0x8001BC50  character renderers, a3 = entity instance.
  *   0x8001B350 / 0x8001BE18  right after their RTPTs, fp = the model's vertex data: tagged (instance, address).
  *   0x80018D28  object renderer, a0 = model, caller s4 = instance; 0x80018EA8 after its RTPT: tagged.
- * Vertices without a tag (HUD, sprites, effects) are drawn where the newer frame has them. Vertices of the projected
- * scene with no counterpart in the older frame (the game's near-plane clipping makes new ones every frame; new
- * geometry) follow the screen motion of the interpolated vertices around them, so no gap opens beside them.
+ * Screen-space primitives (the HUD, character blob shadows, wall pieces the game clipped) have no tag: each pairs
+ * with the same-looking primitive of the older frame in the same list, nearest within 48 px, and moves between the
+ * two (a static HUD element pairs with itself). Vertices of the 3D scene with no counterpart (the game's near-plane
+ * clipping makes new ones every frame; new geometry; unpaired screen-space pieces of the scene list) follow the
+ * screen motion of the interpolated vertices around them, so no gap opens beside them.
+ * Lists (Tokyo): 2 clears, 3 the scene (world, characters, objects, shadows), 4 and 5 the HUD.
  *
  * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
- * dump PATH N | alpha A]. */
+ * dump PATH N | alpha A | p0/p1 pairing | lists | untagged L]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -41,7 +44,7 @@
 /* Decided at activation: the launcher's Frame rate option, or SF3_60FPS=1 / 0 for a test run. */
 static int s_on;
 static int on(void) { return s_on; }
-static int s_render_on = 1, s_walk_on = 1, s_field_on = 1; /* debug: mod_cmd sf3_scene r0/r1, w0/w1 */
+static int s_render_on = 1, s_walk_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd sf3_scene r0/r1, w0/w1 */
 static int s_filter; /* texture filter for projected geometry, as the native renderer's PSX_TEXTURE_FILTER */
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -240,6 +243,8 @@ typedef struct {
     int16_t ax, ay;            /* draw area origin (selects the frame's buffer) */
     uint8_t proj;              /* bit k: vertex k has a projection */
     uint8_t textured;
+    uint8_t list, kind;        /* the frame's list it came from (submission order); 1 polygon 2 rect 3 line 4 fill */
+    uint16_t pkt;              /* packet index within its list */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
     uint8_t band;              /* widescreen: a candidate full-width bar/fill, widened like the native renderer */
     int16_t sx[3], sy[3];      /* native screen positions (pre-offset; absolute VRAM for fills, see dx/dy) */
@@ -253,6 +258,7 @@ typedef struct {
     _Atomic uint64_t seq;      /* frame number; changes when the slot is reused */
     uint32_t ntris, dropped, unsupported;
     int16_t ax, ay;            /* the frame's buffer: draw area holding most triangles */
+    uint8_t main_list;         /* the list holding most projected triangles (the 3D scene; SF3: list 3) */
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
     uint32_t tok_verts, proj_verts, ambiguous;
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
@@ -272,6 +278,8 @@ static uint64_t s_release[SLOTS];    /* render thread: texture version to releas
 static uint32_t s_e1, s_e2, s_e3, s_e4, s_e5, s_e6;
 
 static uint32_t s_last_unsupported;
+static uint8_t s_list_cur, s_kind_cur; /* list index within the frame, primitive kind being parsed */
+static uint16_t s_pkt_cur;
 static uint32_t s_fills, s_fill_last[3]; /* debug: fills walked, the last one's words */
 static uint64_t s_copy[8];
 static uint32_t s_ncopy, s_copy_wh;
@@ -302,6 +310,9 @@ static Tri* new_tri(void) {
     }
     Tri* t = &s_fill->tris[s_fill->ntris++];
     memset(t, 0, sizeof *t);
+    t->list = s_list_cur;
+    t->kind = s_kind_cur;
+    t->pkt = s_pkt_cur;
     area_of(&t->ax, &t->ay);
     t->dx = (int16_t)(sext11(s_e5) - t->ax);
     t->dy = (int16_t)(sext11(s_e5 >> 11) - t->ay);
@@ -474,6 +485,7 @@ static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
             const int nv = (cmd & 8) ? 4 : 3, tex = (cmd >> 2) & 1, gour = (cmd >> 4) & 1;
             const uint32_t need = 1u + (uint32_t)(nv * (1 + tex) + (gour ? nv - 1 : 0));
             if (left < need) return 0;
+            s_kind_cur = 1;
             polygon(w + i, a + i);
             i += need;
         } else if (cmd >= 0x60 && cmd < 0x80) {
@@ -486,12 +498,14 @@ static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
             else if (size == 2) rw = rh = 8;
             else if (size == 3) rw = rh = 16;
             if (s_e1 & 0x3000) return 0; /* flipped rectangles */
+            s_kind_cur = 2;
             if (rw && rh)
                 rect_tris(sext11(xy), sext11(xy >> 16), rw, rh, (int)(uv & 255), (int)((uv >> 8) & 255), w[i],
                           tex, cmd, (uint16_t)(uv >> 16));
             i += need;
         } else if (cmd >= 0x40 && cmd < 0x60) {
             const int gour = (cmd >> 4) & 1, poly = (cmd >> 3) & 1;
+            s_kind_cur = 3;
             uint32_t c0 = w[i], p0 = w[i + 1];
             i += 2;
             for (int seg = 0; ; seg++) {
@@ -508,6 +522,7 @@ static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
         } else if (cmd == 0x02) {
             if (left < 3) return 0;
             s_fills++;
+            s_kind_cur = 4;
             s_fill_last[0] = w[i]; s_fill_last[1] = w[i + 1]; s_fill_last[2] = w[i + 2];
             const int x = (int)(w[i + 1] & 0x3F0), y = (int)((w[i + 1] >> 16) & 0x1FF);
             const int fw = (int)(((w[i + 2] & 0x3FF) + 15) & ~15u), fh = (int)((w[i + 2] >> 16) & 0x1FF);
@@ -573,9 +588,12 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
             }
             s_walk.packets++;
             if (len > 255 || !packet(w, wa, len)) { s_fill->unsupported++; s_walk.unsupported_cmds++; }
+            s_pkt_cur++;
         }
         p = tag & 0xFFFFFCu;
     }
+    if (s_list_cur < 255) s_list_cur++;
+    s_pkt_cur = 0;
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -601,6 +619,12 @@ static void seal(Rec* r) {
     for (uint32_t c = 1; c < nc; c++) if (cnt[c] > cnt[best]) best = c;
     r->ax = nc ? cand[best][0] : 0;
     r->ay = nc ? cand[best][1] : 0;
+    uint32_t per_list[32] = {0};
+    for (uint32_t i = 0; i < r->ntris; i++)
+        if (r->tris[i].proj == 7 && r->tris[i].list < 32) per_list[r->tris[i].list]++;
+    r->main_list = 0;
+    for (int l = 1; l < 32; l++)
+        if (per_list[l] > per_list[r->main_list]) r->main_list = (uint8_t)l;
     r->n_check = r->n_set = r->n_semi = r->n_flat = r->n_breaks = 0;
     for (uint32_t i = 0; i < r->ntris; i++) {
         const PsxPresentationMaterial* m = &r->tris[i].m;
@@ -648,6 +672,8 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     if (!on() || !s_rec || !s_fill) return;
     Rec* r = s_fill;
     s_fill = NULL;
+    s_list_cur = 0;
+    s_pkt_cur = 0;
     s_cap.frames++;
     seal(r);
     r->texture = 0;
@@ -666,7 +692,7 @@ static uint8_t* s_out_fix; /* per output triangle: vertices to move with the mot
 static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 3, s_hold_count;
 static struct {
-    uint64_t calls, repeated, rendered, wide, near, fixed, kept, no_pair, wrong_area, unsupported, render_failed, cut;
+    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, wrong_area, unsupported, render_failed, cut;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
 } s_pv;
@@ -885,6 +911,50 @@ static void field_at(float x, float y, float* dx, float* dy) {
           (s_field.dy[j + 1][i] * (1 - u) + s_field.dy[j + 1][i + 1] * u) * v;
 }
 
+/* Screen-space primitives (no projected vertex: the HUD, character blob shadows, wall pieces the game clipped at the
+ * camera) have no tag. Their own motion comes from the same primitive in the older frame: same list, kind,
+ * texture page, palette, texture coordinates and blending, at the nearest position within FIELD_MAX on every vertex.
+ * A static HUD element pairs with itself and stays put; one that changed (a digit, a new marker) has no pair and is
+ * drawn as the newer frame has it. */
+#define PAIR_CANDIDATES 2048
+static uint32_t s_cand[PAIR_CANDIDATES], s_ncand;
+static int pairable(const Tri* t) { return !t->proj && t->kind != 4 && t->kind != 0; }
+static void pair_index(const Rec* old) {
+    s_ncand = 0;
+    for (uint32_t i = 0; i < old->ntris && s_ncand < PAIR_CANDIDATES; i++) {
+        const Tri* t = &old->tris[i];
+        if (pairable(t) && !t->skip && t->ax == old->ax && t->ay == old->ay) s_cand[s_ncand++] = i;
+    }
+}
+static int same_look(const Tri* a, const Tri* b) {
+    if (a->list != b->list || a->kind != b->kind || a->textured != b->textured || a->m.semi != b->m.semi) return 0;
+    if (!a->textured) return 1;
+    if (a->m.texpage != b->m.texpage || a->m.clut_x != b->m.clut_x || a->m.clut_y != b->m.clut_y) return 0;
+    for (int k = 0; k < 3; k++)
+        if (a->u[k] != b->u[k] || a->v[k] != b->v[k]) return 0;
+    return 1;
+}
+static const Tri* pair_old(const Rec* old, const Tri* t) {
+    const Tri* best = NULL;
+    int best_d = (int)FIELD_MAX + 1;
+    for (uint32_t c = 0; c < s_ncand; c++) {
+        const Tri* q = &old->tris[s_cand[c]];
+        if (!same_look(t, q)) continue;
+        int d = 0;
+        for (int k = 0; k < 3 && d < best_d; k++) {
+            const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx)), ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
+            if (ex > d) d = ex;
+            if (ey > d) d = ey;
+        }
+        if (d < best_d) {
+            best_d = d;
+            best = q;
+            if (!d) break;
+        }
+    }
+    return best;
+}
+
 int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-correct texturing */
 static int s_persp;
 
@@ -901,6 +971,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     const int ox = wide_w > 0 ? wide_off : x;                 /* output column of display column 0 */
     const int cx0 = wide_w > 0 ? 0 : x, cx1 = wide_w > 0 ? wide_w - 1 : x + w - 1;
     memset(&s_field, 0, sizeof s_field);
+    if (s_pair_on) pair_index(old);
     s_field.x0 = (float)cx0;
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
@@ -1005,6 +1076,26 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                 v->color[3] = 1.0f;
             }
         }
+        int paired = 0;
+        if (s_pair_on && pairable(t) && !band) {
+            const Tri* q = pair_old(old, t);
+            if (q) {
+                for (int k = 0; k < 3; k++) {
+                    const float nx = (float)(t->sx[k] + t->dx), ny = (float)(t->sy[k] + t->dy);
+                    const float qx = (float)(q->sx[k] + q->dx), qy = (float)(q->sy[k] + q->dy);
+                    o->vertices[k].x = qx + (nx - qx) * (float)alpha + (float)ox;
+                    o->vertices[k].y = qy + (ny - qy) * (float)alpha + (float)y;
+                    how[k] = 'H';
+                }
+                paired = 1;
+                s_pv.paired++;
+                for (int k = 0; k < 3; k++)
+                    if (q->sx[k] + q->dx != t->sx[k] + t->dx || q->sy[k] + q->dy != t->sy[k] + t->dy) {
+                        s_pv.pair_moved++;
+                        break;
+                    }
+            }
+        }
         /* The GPU rejected it in the newer frame (too wide or tall: one vertex by the camera). If it fitted in the
          * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks. */
         if (t->skip) {
@@ -1029,11 +1120,11 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         }
         note_dark(t, o);
         note_probe(t, o, how, y, ox);
-        /* Part of the projected scene (a projected vertex) but not interpolated: follow the motion field. */
+        /* Part of the 3D scene but neither interpolated nor paired: follow the motion field. */
         uint8_t fix = 0;
-        if (t->proj)
+        if (t->proj || (t->list == nw->main_list && !paired && !band && t->kind != 4))
             for (int k = 0; k < 3; k++)
-                if (how[k] != 'L') fix |= (uint8_t)(1u << k);
+                if (how[k] != 'L' && how[k] != 'H') fix |= (uint8_t)(1u << k);
         s_out_fix[n] = fix;
         s_out_mat[n] = m;
         n++;
@@ -1124,11 +1215,60 @@ static int command(const char* args, char* reply, int cap) {
     if (args && args[0] == 'r' && (args[1] == '0' || args[1] == '1')) s_render_on = args[1] == '1';
     if (args && args[0] == 'w' && (args[1] == '0' || args[1] == '1')) s_walk_on = args[1] == '1';
     if (args && args[0] == 'f' && (args[1] == '0' || args[1] == '1') && !args[2]) s_field_on = args[1] == '1';
+    if (args && args[0] == 'p' && (args[1] == '0' || args[1] == '1') && !args[2]) s_pair_on = args[1] == '1';
     if (args && !strcmp(args, "reset")) {
         memset(&s_pv, 0, sizeof s_pv);
         memset(&s_cap, 0, sizeof s_cap);
         memset(&s_walk, 0, sizeof s_walk);
         memset(&s_tag, 0, sizeof s_tag);
+    }
+    if (args && !strncmp(args, "untagged", 8)) { /* list L's triangles that are not fully tagged */
+        const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
+        if (!q) return snprintf(reply, (size_t)cap, "{}");
+        const Rec* r = &s_rec[q % SLOTS];
+        const int l = atoi(args + 8);
+        int o = snprintf(reply, (size_t)cap, "{\"tris\":[");
+        int c = 0;
+        for (uint32_t i = 0; i < r->ntris && o < cap - 200 && c < 40; i++) {
+            const Tri* t = &r->tris[i];
+            if (t->list != l || (t->tok[0] && t->tok[1] && t->tok[2])) continue;
+            o += snprintf(reply + o, (size_t)(cap - o),
+                          "%s\"pkt%u k%u p%u tex%u semi%d tp%03X clut%u,%u rgb%06X [%d,%d %d,%d %d,%d] uv %u,%u %u,%u %u,%u\"",
+                          c ? "," : "", t->pkt, t->kind, t->proj, t->textured, t->m.semi, t->m.texpage, t->m.clut_x,
+                          t->m.clut_y, t->rgb[0], t->sx[0] + t->dx, t->sy[0] + t->dy, t->sx[1] + t->dx,
+                          t->sy[1] + t->dy, t->sx[2] + t->dx, t->sy[2] + t->dy, t->u[0], t->v[0], t->u[1], t->v[1],
+                          t->u[2], t->v[2]);
+            c++;
+        }
+        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
+    }
+    if (args && !strcmp(args, "lists")) { /* census of the newest frame by list: kinds and projection */
+        const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
+        if (!q) return snprintf(reply, (size_t)cap, "{}");
+        const Rec* r = &s_rec[q % SLOTS];
+        int o = snprintf(reply, (size_t)cap, "{\"area\":[%d,%d],\"lists\":[", r->ax, r->ay);
+        for (int l = 0; l < 12 && o < cap - 200; l++) {
+            unsigned n = 0, kinds[5] = {0}, p7 = 0, pp = 0, p0 = 0, tok = 0, other = 0, tex = 0, semi = 0;
+            int ax = -1, ay = -1;
+            for (uint32_t i = 0; i < r->ntris; i++) {
+                const Tri* t = &r->tris[i];
+                if (t->list != l) continue;
+                n++;
+                kinds[t->kind < 5 ? t->kind : 0]++;
+                if (t->proj == 7) p7++; else if (t->proj) pp++; else p0++;
+                if (t->tok[0] || t->tok[1] || t->tok[2]) tok++;
+                if (t->ax != r->ax || t->ay != r->ay) other++;
+                if (t->textured) tex++;
+                if (t->m.semi >= 0) semi++;
+                ax = t->ax; ay = t->ay;
+            }
+            if (!n) continue;
+            o += snprintf(reply + o, (size_t)(cap - o), "%s{\"l\":%d,\"n\":%u,\"poly\":%u,\"rect\":%u,\"line\":%u,"
+                          "\"fill\":%u,\"p7\":%u,\"ppart\":%u,\"p0\":%u,\"tok\":%u,\"tex\":%u,\"semi\":%u,"
+                          "\"other_area\":%u,\"area\":[%d,%d]}", o > 40 ? "," : "", l, n, kinds[1], kinds[2], kinds[3],
+                          kinds[4], p7, pp, p0, tok, tex, semi, other, ax, ay);
+        }
+        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
     if (args && !strncmp(args, "alpha ", 6)) {
         s_alpha_override = atof(args + 6);
@@ -1166,7 +1306,7 @@ static int command(const char* args, char* reply, int cap) {
         "\"last\":{\"seq\":%llu,\"tris\":%u,\"dropped\":%u,\"unsupported\":%u,\"area\":[%d,%d],"
         "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
-        "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"no_pair\":%llu,\"wrong_area\":%llu,"
+        "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"wrong_area\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
         "\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu}}",
         on(), (unsigned long long)s_tag.sources, (unsigned long long)s_tag.no_projection,
@@ -1181,7 +1321,7 @@ static int command(const char* args, char* reply, int cap) {
         r ? r->proj_verts : 0, r ? r->tok_verts : 0, r ? r->ambiguous : 0,
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_pv.calls,
-        (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept,
+        (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
         (unsigned long long)s_pv.no_pair,
         (unsigned long long)s_pv.wrong_area, (unsigned long long)s_pv.unsupported, (unsigned long long)s_pv.cut,
         (unsigned long long)s_pv.render_failed, s_hold, (unsigned long long)s_pv.verts,
