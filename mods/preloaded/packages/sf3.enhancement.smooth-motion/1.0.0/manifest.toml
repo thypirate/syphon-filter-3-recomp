@@ -1,0 +1,39 @@
+format_version = 5
+id = "sf3.enhancement.smooth-motion"
+version = "1.0.0"
+name = "Smooth Motion (experimental)"
+author = "syphon-filter-3-recomp"
+description = "Experimental: shows two in-between frames for every game frame (20 -> 60 fps), interpolating the world, characters and objects. The game itself still runs at 20 fps, with no added input lag. OpenGL only. SF3_60FPS=1 (or 0) overrides the choice for a test run."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "smooth-motion"
+name = "Smooth Motion (experimental)"
+description = "In-between frames: the picture moves at 60 fps while the game runs at its original 20 fps."
+group = "Video"
+default_enabled = true
+
+[[option]]
+feature = "smooth-motion"
+id = "frame_rate"
+label = "Frame rate"
+description = "Original shows the PS1's 20 fps. Smooth 60 fps draws two in-between frames for each game frame (experimental; OpenGL only). The HUD and effects still update at 20 fps."
+group = "Video"
+type = "choice"
+default = "original"
+
+[[option.choice]]
+value = "original"
+label = "Original 20 fps (default)"
+
+[[option.choice]]
+value = "smooth"
+label = "Smooth 60 fps (experimental)"
+
+[[plugin]]
+feature = "smooth-motion"
+id = "sf3.scene"

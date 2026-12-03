@@ -14,6 +14,9 @@ rem   SF3_GEOMETRY   0 = in Smooth, keep the original PS1 geometry (no sub-pixel
 rem                  the original but faces never split; textures, filtering and polish stay
 rem   SF3_DEPTH      on = also use the PGXP depth buffer (off by default: it draws the Costa Rica sky
 rem                  inside the plane, and the PS1 draw order is what the game was built for)
+rem   SF3_60FPS      1 = Smooth Motion: two in-between frames per game frame (20 -> 60 fps, experimental).
+rem                  Read by the game's sf3.enhancement.smooth-motion package; 0 or unset = original 20 fps
+rem   SF3_VSYNC      1 = driver vsync (default 0: the game paces itself at 60 Hz; possible tearing)
 rem Optional arguments: "C:\path\to\disc.cue" "C:\path\to\SCPH1001.BIN"
 setlocal
 if "%SF3_RES%"=="" set "SF3_RES=1080p"
@@ -39,6 +42,7 @@ set "PSX_AA_MODE=off"
 set "PSX_DYNRES=0"
 set "PSX_LOW_LATENCY_INPUT=1"
 set "PSX_VSYNC=0"
+if "%SF3_VSYNC%"=="1" set "PSX_VSYNC=1"
 set "PSX_RENDER_THREAD=0"
 set "PSX_PRESENT_THREAD=0"
 if "%SF3_SMOOTH%"=="1" (
