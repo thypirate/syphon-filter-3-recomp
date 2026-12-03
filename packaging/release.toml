@@ -23,7 +23,8 @@ ship = true
 
 [payload]
 start_here = "packaging/release/START_HERE.txt"
-files = ["README.md"]
+files = ["README.md", "shaders/polish.pfx", "shaders/polish.glsl", "shaders/polish_all.pfx",
+         "shaders/polish_all.glsl"]
 
 [linux]
 app_run = "packaging/linux/AppRun"

@@ -12,12 +12,21 @@ endif()
 project(SyphonFilter3Recomp LANGUAGES C CXX)
 
 # --- Opt-in product surfaces (OFF by default in the framework) -------------
-# Scaffold prompts / flags fill these. Without recomp-ui, PSX_RECOMP_UI is OFF.
+# The shared recomp-ui Dear ImGui launcher is where players pick settings: Display and PGXP pages (internal
+# resolution, Smooth rendering), Fullscreen/VSync, and the Mods panel with each sf3.* package's options
+# (widescreen aspect, camera collision, character geometry). It is built from the recomp-ui checkout at the repo
+# root (submodule), or from -DRECOMP_UI_ROOT=<checkout>. Without one the game boots straight in and settings
+# come only from game.toml, settings.toml and env vars.
 # The wizard (WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD) is the first-run disc
 # picker; releases are compiled from the committed generated/ C, so it never
 # needs to generate or rebuild anything on a player's machine.
-set(PSX_RECOMP_UI OFF CACHE BOOL
-    "No recomp-ui submodule in this scaffold" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp-ui/recomp_ui.cmake" OR
+   (RECOMP_UI_ROOT AND EXISTS "${RECOMP_UI_ROOT}/recomp_ui.cmake"))
+    set(PSX_RECOMP_UI ON CACHE BOOL "Build the recomp-ui launcher" FORCE)
+else()
+    message(WARNING "No recomp-ui checkout (recomp-ui/ or -DRECOMP_UI_ROOT): building WITHOUT the launcher")
+    set(PSX_RECOMP_UI OFF CACHE BOOL "No recomp-ui checkout" FORCE)
+endif()
 # Full netplay UI — enable after adding recomp-ui + testing:
 # if(EXISTS "${PSXRECOMP_ROOT}/lib/recomp-net/CMakeLists.txt")
 #     set(PSX_NETPLAY ON CACHE BOOL "…" FORCE)

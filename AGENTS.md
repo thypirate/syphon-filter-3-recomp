@@ -89,7 +89,8 @@ scripts.
 - `aot/overlays.json`: ahead-of-time overlay images, including declared runtime patches.
 - `scripts/`: this project's tools. `psxrecomp/tools/` has the framework's tools; use those rather than
   reimplementing them.
-- `packaging/windows/`: launchers (`launch.cmd` + `Play_*.cmd`, CRLF) and `HOW_TO_RUN.txt`.
+- `packaging/windows/`: `HOW_TO_RUN.txt` and test launchers (`launch.cmd`, `Playtest.cmd`, CRLF); players use the
+  in-game recomp-ui launcher. `shaders/`: the polish post shader named by game.toml `[video] post_shader`.
 - `inputs/`: pad schedules for input-locked runs.
 
 ## Conventions

@@ -1,8 +1,9 @@
 /* Syphon Filter 3: widescreen view.
  *
  * Widescreen is mod-owned in PSXRecomp: a title package selects the display aspect at activation. This one reads
- * SF3_WIDESCREEN ("16:9", set by the Windows launchers; wider values are capped at 16:9); unset or "4:3" keeps the
- * original view. The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
+ * the package's "aspect" option (launcher: Mods > Widescreen > Aspect ratio, "4_3" or "16_9"); SF3_WIDESCREEN
+ * ("16:9", "4:3") overrides it for a test run. Wider values are capped at 16:9; 4:3 keeps the original view.
+ * The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
  * (menus, briefings and FMV stay 4:3), and [widescreen.cull] bias_sites widens the renderer's off-screen vertex
  * test (0x8001E8C4) by the revealed margin. */
 #include <stdio.h>
@@ -35,7 +36,15 @@ static const uint32_t sf3_origin_test_pcs[] = { 0x8001AE1Cu, 0x80018D08u, 0x8009
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
-    if (!aspect || sscanf(aspect, "%u:%u", &num, &den) != 2 || !num || !den) return;
+    if (aspect && *aspect) {
+        if (sscanf(aspect, "%u:%u", &num, &den) != 2) return;
+    } else {
+        char choice[16];
+        if (!psx_mod_current_option_value("aspect", choice, sizeof choice) ||
+            sscanf(choice, "%u_%u", &num, &den) != 2)
+            return;
+    }
+    if (!num || !den) return;
     if (num * 3u == den * 4u) return;   /* 4:3 is the original view */
     /* Wider than 16:9 shows room geometry SF3's 4:3 room visibility never draws (black holes behind stairwell
      * walls at 21:9), so the view is capped at 16:9. */

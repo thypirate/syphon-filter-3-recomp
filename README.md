@@ -1,4 +1,4 @@
-# SyphonFilter3 Recompiled
+# Syphon Filter 3 Recompiled (Playstation 1)
 
 > [!WARNING]
 > **Work in progress and experimental.** This is an unofficial, early-stage port. Expect bugs,
@@ -8,27 +8,29 @@
 
 Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
-[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) (branch `feat/input-schedule`) for this game's fixes.
+[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
 Status: boots with the real BIOS, plays the intro movie and the Tokyo mission, renders at 720p-1440p with an
 optional "Smooth" mode (sub-pixel geometry, perspective-correct textures), and supports an analog controller.
 Known open issues: occasional input delay when shooting or interacting, untested missions.
+See [PROGRESS.md](PROGRESS.md) for coverage, identified game routines and feature status.
 
-**AI disclosure:** developed with AI assistance ([Claude Code](https://claude.com/claude-code)). The project is
-human-directed and playtested; the code, framework fixes and reverse-engineering analysis are largely AI-written and
-are verified against the Beetle PSX reference emulator, with tests for each framework fix.
+# Features
 
-| | |
-|---|---|
-| Players | 1-2 |
-| Region | USA |
+(write feature here)
+
+|           |             |
+| --------- | ----------- |
+| Players   | 1-2         |
+| Region    | USA         |
 | Publisher | 989 Studios |
-| Year | 2001 |
+| Year      | 2001        |
 
 Scaffolded with the New Project Layout. See
 `psxrecomp/docs/GAME_PROJECT_SETUP.md` for the full flow.
 
 <!-- retcomm-readme-launcher -->
+
 ## Retro Launcher
 
 You can run this title **standalone** (download the release zip, point it at
@@ -49,61 +51,21 @@ the Retro Compilation Manager hub for self-compiling recomps.
 
 Retro checks for updates, installs the prebuilt release zips, and automates
 BIOS/ROM/save plumbing so you are not stuck repeating each game’s first run by hand.
+
 <!-- /retcomm-readme-launcher -->
 
 ## Legal
 
+This port's own code (everything outside `psxrecomp/`) is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE), the same license as the
+[PSXRecomp](psxrecomp/LICENSE) framework it is built on; PSXRecomp's
+[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary
+donations) apply to it. Releases must be free to download and play. Syphon Filter 3
+and its artwork are © Sony Interactive Entertainment; no game data is included.
+
 You must own the original game. Disc images under `disc/` are gitignored and
 must never be committed. Retail BIOS dumps are not redistributed and no C
 derived from one may be committed; releases run on the bundled MIT OpenBIOS.
-
-`generated/` (the recompiled game C) is derived from the game's code, so it is
-**gitignored and never committed**: build it locally from your own disc with `generate` (below).
-
-Default app icon: `assets/psxrecomp.ico` (and `.png` / `.svg`) — Retro-themed controller mark from `psxrecomp/assets/`. Windows builds embed it via `APP_ICON`.
-
-Optional box art under `launcher_assets/img/` may come from
-[libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails)
-(`Named_Boxarts`); see `BOXART_SOURCE.txt` when present.
-
-## Local 720p play
-
-Run `./scripts/play_720p.sh` after building the release runtime. The launcher
-uses the USA CUE and SCPH1001 BIOS in Downloads. It keeps the 4:3 aspect ratio,
-forces 720p internal rendering, and enables late controller polling with
-60 Hz wall-clock pacing on the tested display. The launcher overrides saved
-video settings for that session.
-
-## Remap controller buttons
-
-After the first launch, close the game and swap two PS1 button bindings:
-
-```sh
-python3 scripts/remap_controller.py cross circle
-```
-
-This edits `build-release/input.ini`. Use `--config` to select the
-`input.ini` beside a different executable. Run the same command again to
-undo the swap. The game loads the bindings at startup. For custom assignments,
-edit the `[mapping]` section directly. `--guid` targets an existing
-device-specific section that defines both buttons. Keyboard bindings live
-in `keybinds.ini`.
-
-## Compare a Classics disc payload
-
-Given a readable raw MODE2/2352 image of the embedded PS1 disc, generate a
-manifest with the same extractor used for the original disc:
-
-```sh
-python3 scripts/extract_disc.py classics-disc.bin analysis/classics
-python3 scripts/compare_ps1_payload.py   analysis/extracted/manifest.tsv analysis/classics/manifest.tsv
-```
-
-The comparison reports added, missing, and changed paths using the file
-sizes, sector forms, and hashes. It ignores differences in disc layout
-addresses. The `CUSA36095` PS4 1.04 update confirms controller remapping in
-its change notes. The package metadata alone does not establish whether its
-PS1 payload differs from the retail disc.
 
 ## Quick start (dev)
 
@@ -136,11 +98,10 @@ PGO boot training on supported native toolchains, staging and verification.
 Boot training is a build step, not gameplay qualification or a performance
 claim. See `psxrecomp/docs/RELEASING_A_TITLE.md`.
 
-The separate *Release builds* CI workflow (tag `vX.Y.Z` or dispatch) builds
-committed `generated/` C without a disc on Linux, Windows and macOS. It uses
-`scripts/package_prebuilt_release.sh` and attaches compiled-game ZIPs. That
-explicit prebuilt path does not train selective PGO and is not the official
-optimized-release command. The common builder does not add macOS support.
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which publishes a **pre-release** with a
+Windows, Linux and macOS _build kit_ (the sources plus a script that builds the game from the player's own
+disc). CI never has the disc and `generated/` is never committed, so the playable builds are made locally
+with the command above and uploaded to the same release. Step by step: [docs/RELEASING.md](docs/RELEASING.md).
 
 Studio's current Export action still uses the old prebuilt argument contract;
 use the shared command above for optimized releases until Studio adopts the
@@ -148,27 +109,6 @@ recipe/channel interface. Its packager detection and `packaging/` warning also
 need that adoption; the generated recipe is maintained configuration, not a
 forked packager.
 
-## Symbols
+# Disclaimer
 
-Progressive map: `symbols.toml` → `python3 tools/sync_symbols.py` →
-`psx_symbols.h` (`PSX_FN_*`). See `psxrecomp/docs/SYMBOLS.md`.
-
-## Framework pins
-
-Submodule gitlinks (`psxrecomp`, optional `recomp-ui`, nested `recomp-net`)
-are authoritative. `framework_pins.txt` is an optional scaffold snapshot;
-release CI logs SHAs with `record_pins.sh` but builds whatever the gitlinks
-resolve to. Bump submodules deliberately — do not float on `main`/`master`
-in release CI.
-
-<!-- retcomm-readme-raid -->
----
-
-<p align="center">
-  <sub><b>R.A.I.D. — Retro AI Development</b> · a Discord for AI-assisted retro reverse-engineering, decomp &amp; recomp</sub>
-</p>
-
-<p align="center">
-  <a href="https://discord.gg/Ad9BwSzctP"><img src=".github/raid-discord.png" alt="Join the Retro AI Development (R.A.I.D.) Discord" width="200"></a>
-</p>
-<!-- /retcomm-readme-raid -->
+This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds to make sure the game runs 100% with no issues and tests features.

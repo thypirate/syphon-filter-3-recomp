@@ -1,11 +1,27 @@
 SyphonFilter3 @VERSION@
 
-Launch SyphonFilter3_Recompiled on Windows, or the AppImage on Linux, and choose your
-legally owned SyphonFilter3 disc when prompted. No game disc or retail BIOS
-image is included. OpenBIOS is bundled.
+Launch SyphonFilter3_Recompiled on Windows, or the AppImage on Linux. The launcher
+opens: choose your legally owned SyphonFilter3 (USA) disc when prompted, choose your
+SCPH1001.BIN under the BIOS row (OpenBIOS is bundled as a fallback), then press Play.
+No game disc or retail BIOS image is included.
 
-Use the launcher to configure controls and mods. Internal Resolution starts
-at 4x on a fresh profile; its 1x through 32x choices remain subject to your
-GPU's texture and memory limits. Existing saved choices remain yours.
+Every setting lives in the launcher and is saved for the next launch; there are no
+separate launch scripts to pick. The defaults are the recommended setup: "Smooth"
+rendering (sub-pixel geometry, perspective-correct textures, stable texture
+filtering, fine dithering, the polish shader on 3D only), 4:3, in a window, with
+camera wall collision on.
 
-Keep your native memory cards and settings when updating the application.
+  Settings > Display   Fullscreen, VSync, Internal resolution (4x until you choose;
+                       its 1x through 32x choices remain subject to your GPU's
+                       texture and memory limits), texture filtering, dithering,
+                       post-effect chain. "Faithful" gives the original look.
+  Settings > PGXP      PGXP vertex correction and perspective-correct textures
+                       (both on = Smooth, both off = original PS1 geometry); the
+                       PGXP depth buffer (off) is under PGXP tuning.
+  Mods                 Widescreen (Aspect ratio 4:3 or 16:9), Camera Wall Collision
+                       (off = the original camera), Character Geometry (Corrected,
+                       Original, Anchored, Smooth; Weld seams), Near Wall Drawing,
+                       Fast Mission Loads.
+
+Existing saved choices remain yours. Keep your native memory cards and settings
+when updating the application.

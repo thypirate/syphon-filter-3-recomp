@@ -1,5 +1,7 @@
 @echo off
-rem Shared launcher. The Play_*.cmd files set SF3_RES / SF3_FULLSCREEN / SF3_SMOOTH and call this.
+rem Test launcher: boots straight in (--no-launcher) with settings forced through environment variables,
+rem which win over the in-game launcher's saved choices. Players run SyphonFilter3_Recompiled.exe instead
+rem and pick settings in its launcher. Playtest.cmd (and the test .cmd files that call it) set these:
 rem   SF3_RES        internal resolution: 720p, 1080p, 1440p, 4k (default 1080p)
 rem   SF3_FULLSCREEN 1 = borderless fullscreen (--game-mode), 0 = window
 rem   SF3_SMOOTH     1 = PGXP sub-pixel geometry (no wobble), perspective-correct textures,

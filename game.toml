@@ -70,6 +70,19 @@ low_latency_input = true
 vsync = "off"
 render_thread = false
 present_thread = false
+# "Smooth" is the default look (what the Windows Smooth launchers set through env vars): the same models and
+# textures, sub-pixel geometry (PGXP), perspective-correct textures, stable 3D texture filtering, fine dithering
+# and the polish post shader (light sharpening/colour on 3D pixels only; shaders/ is staged next to game.toml).
+# These are only baselines: the launcher's Display and PGXP pages override each one per player (settings.toml).
+# Classic PS1 rendering = PGXP vertex correction + perspective textures off, Texture filtering nearest,
+# Dithering on, Post-effect chain empty. The PGXP depth buffer stays off (it draws the Costa Rica sky inside
+# the plane). Without vertex correction the 3D mask is empty, so use shaders/polish_all.pfx for the polish.
+geometry_correction = true
+perspective_texturing = true
+pgxp_depth_buffer = false
+texture_filtering = "stable"
+dithering = "fine"
+post_shader = "shaders/polish.pfx"
 
 [controller]
 # Analog, locked: Syphon Filter 3 reads the DualShock's left stick for movement (checked 2026-11-29: with the pad

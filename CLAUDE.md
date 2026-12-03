@@ -13,9 +13,11 @@ An investigation and static-recompilation project for **Syphon Filter 3 (USA), S
    reference (`psx-beetle`) running the same disc.
 
 The repo uses PSXRecomp's New Project Layout (scaffolded by `psxrecomp/tools/new_project_layout/setup_project.sh`
-on 2026-11-28): game code and config at the root, `psxrecomp/` as a root-level submodule. `recomp-ui` was
-declined (no launcher/wizard yet); add it later with `git submodule add -b master
-https://github.com/RetroPortingToolKit/recomp-ui.git recomp-ui` if a launcher is wanted.
+on 2026-11-28): game code and config at the root, `psxrecomp/` as a root-level submodule. Players pick settings
+in the recomp-ui Dear ImGui launcher (Settings > Display / PGXP, Mods with each `sf3.*` package's `[[option]]`s,
+read by the plugins through `psx_mod_current_option_value`). `CMakeLists.txt` builds it when `recomp-ui/` exists
+(`git submodule add -b master https://github.com/RetroPortingToolKit/recomp-ui.git recomp-ui`) or
+`-DRECOMP_UI_ROOT=<checkout>` is given; otherwise it warns and builds without a launcher (no wizard either).
 
 ## Commands
 
@@ -74,11 +76,12 @@ cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/tool
 ```
 
 The exe imports only system DLLs + UCRT. `scripts/package_windows.sh` assembles `build-windows-x64/` (exe, staged
-config/assets/bios/mods, licences, `packaging/windows/` launchers + HOW_TO_RUN, VERSION.txt) and zips it as
-`SyphonFilter3-Windows-x64.zip`. Launchers: `Play_{720p,1080p,1440p}[_Fullscreen][_Smooth].cmd` over one
-`launch.cmd` (fullscreen = `--game-mode`; smooth = PGXP geometry + perspective textures + depth buffer + stable
-texture filtering). The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in `build-windows`); with Smooth off it
-renders like the original.
+config/assets/bios/mods, licences, `shaders/`, `packaging/windows/` HOW_TO_RUN + test .cmd files, VERSION.txt) and
+zips it as `SyphonFilter3-Windows-x64.zip`. Players run the exe and use the launcher; the defaults (game.toml
+`[video]` baseline + manifest option defaults) are "Smooth" (PGXP geometry, perspective textures, stable texture
+filtering, fine dithering, `shaders/polish.pfx`), 4:3, windowed, camera collision on. `launch.cmd`/`Playtest.cmd`
+remain for testers: `--no-launcher` plus env overrides. The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in
+`build-windows`); with vertex correction off it renders like the original.
 
 PGXP: SF3 packs each projected vertex as x11 | y11 << 11 | (SZ >> 3) << 22 and rebuilds SXY per triangle
 (FUN_8001e07c), which the half-word PGXP engine could not follow (6.8% precise triangles). Fork commit `f980e9dc`

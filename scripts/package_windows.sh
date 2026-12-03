@@ -5,7 +5,8 @@
 #   defaults: build-windows  build-windows-x64  SyphonFilter3-Windows-x64.zip
 #
 # Copies the exe and its staged runtime files (game.toml, game_options.toml, assets/, bios/, mods/bundled/), the
-# licences, and packaging/windows/ (launchers, HOW_TO_RUN.txt), writes VERSION.txt with the source revisions,
+# licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
+# (HOW_TO_RUN.txt and the remaining test .cmd files), writes VERSION.txt with the source revisions,
 # rebuilds the zip and checks that the exe imports only system DLLs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,7 +22,7 @@ cp "$EXE" "$BUILD/game.toml" "$BUILD/game_options.toml" "$PKG/"
 cp -R "$BUILD/assets" "$BUILD/bios" "$PKG/"
 cp -R "$BUILD/mods/bundled" "$PKG/mods/"
 cp "$ROOT"/packaging/windows/*.cmd "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$PKG/"
-mkdir -p "$PKG/shaders" && cp "$ROOT"/packaging/windows/shaders/*.pfx "$ROOT"/packaging/windows/shaders/*.glsl "$PKG/shaders/"
+mkdir -p "$PKG/shaders" && cp "$ROOT"/shaders/*.pfx "$ROOT"/shaders/*.glsl "$PKG/shaders/"
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
 done

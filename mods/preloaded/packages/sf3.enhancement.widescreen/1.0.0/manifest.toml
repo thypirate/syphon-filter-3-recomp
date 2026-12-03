@@ -3,7 +3,7 @@ id = "sf3.enhancement.widescreen"
 version = "1.0.0"
 name = "Widescreen"
 author = "syphon-filter-3-recomp"
-description = "Wider 16:9 view in 3D gameplay (chosen by the launcher through SF3_WIDESCREEN). Menus, briefings and movies stay 4:3. Does nothing when SF3_WIDESCREEN is unset."
+description = "Wider 16:9 view in 3D gameplay. Menus, briefings and movies stay 4:3 and the HUD stays centred. The Aspect ratio option picks the view; 4:3 keeps the original. SF3_WIDESCREEN=16:9 or 4:3 overrides it for a test run."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -13,9 +13,28 @@ game_id = "SCUS-94640"
 [[feature]]
 id = "widescreen"
 name = "Widescreen"
-description = "Selects the display aspect from SF3_WIDESCREEN. Unset keeps the original 4:3 view."
+description = "Shows more of the world at the sides in 3D gameplay. Menus, briefings and movies stay 4:3."
 group = "Video"
 default_enabled = true
+
+# Values are W_H. Wider than 16:9 is not offered: SF3's room visibility leaves black holes beyond the 16:9 edges
+# (Tokyo stairwell at 21:9), so the plugin caps any wider request at 16:9.
+[[option]]
+feature = "widescreen"
+id = "aspect"
+label = "Aspect ratio"
+description = "16:9 widens the 3D view; 4:3 is the original game."
+group = "Video"
+type = "choice"
+default = "4_3"
+
+[[option.choice]]
+value = "4_3"
+label = "4:3 (original)"
+
+[[option.choice]]
+value = "16_9"
+label = "16:9"
 
 [[plugin]]
 feature = "widescreen"
