@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Assemble the Windows x64 package from a MinGW cross-build (see CLAUDE.md "Windows x64 cross-build").
+# Assemble the Windows x64 package from a Windows build (see CLAUDE.md "Windows build"): native llvm-mingw
+# (build-win-pgxp) or the macOS MinGW cross-build (build-windows).
 #
 #   scripts/package_windows.sh [build-dir] [package-dir] [zip]
 #   defaults: build-windows  build-windows-x64  SyphonFilter3-Windows-x64.zip
@@ -39,7 +40,16 @@ extra=$(x86_64-w64-mingw32-objdump -p "$EXE" | awk '/DLL Name:/ {print $3}' | gr
 if [[ -n "$extra" ]]; then echo "exe imports non-system DLLs: $extra" >&2; exit 1; fi
 
 rm -f "$ZIP"
-(cd "$(dirname "$PKG")" && zip -qr -X "$ZIP" "$(basename "$PKG")")
+# Git Bash on Windows has unzip but no zip; use 7-Zip there.
+SEVENZIP="$(command -v 7z || true)"
+[[ -z "$SEVENZIP" && -x "/c/Program Files/7-Zip/7z.exe" ]] && SEVENZIP="/c/Program Files/7-Zip/7z.exe"
+if command -v zip >/dev/null; then
+    (cd "$(dirname "$PKG")" && zip -qr -X "$ZIP" "$(basename "$PKG")")
+elif [[ -n "$SEVENZIP" ]]; then
+    (cd "$(dirname "$PKG")" && "$SEVENZIP" a -tzip -bso0 -bsp0 "$ZIP" "$(basename "$PKG")")
+else
+    echo "no zip or 7z to build $ZIP" >&2; exit 1
+fi
 unzip -tq "$ZIP"
 ls -la "$ZIP"
 cat "$PKG/VERSION.txt"
