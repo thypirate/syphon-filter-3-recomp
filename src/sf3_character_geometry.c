@@ -5,9 +5,10 @@
  * With sub-pixel geometry correction the parts land up to ~0.8 px apart and the background shows through as dark
  * slivers across eyes, nose and mouth. The PGXP weld closes most of them but not T-junctions.
  *
- * This package forgets PGXP's precise copy of every vertex the character renderer stores (swc2 SXY0..2 into the
- * packet), right after each store, so characters are drawn exactly as the PS1 draws them; walls, floors and props
- * keep the correction. Two character renderers (FUN_8001b10c, and its Gouraud twin at 0x8001BExx used in
+ * This package snaps every vertex the character renderer stores (swc2 SXY0..2 into the packet), right after each
+ * store, back onto the integer pixel the PS1 draws while keeping its GTE depth: characters keep their exact PS1
+ * shape (no slivers) but their textures are perspective-correct (no warping guns or faces); walls and floors keep
+ * the full correction. Two character renderers (FUN_8001b10c, and its Gouraud twin at 0x8001BExx used in
  * gameplay) store SXY in five packet layouts:
  *   0x8001B818/B824/B830 -> s4+0x08/0x14/0x20      0x8001B8D4/B8DC/B8E4 -> s4+0x08/0x10/0x18
  *   0x8001B92C/B930/B934 -> s4+0x08/0x0C/0x10      0x8001BFDC/BFE4/BFEC -> s4+0x08/0x10/0x18
@@ -35,7 +36,7 @@ static uint32_t s_anchor_draws;
 
 static void forget(struct CPUState* cpu, uint32_t off) {
     const uint32_t addr = cpu->gpr[S4] + off;
-    if (s_char_native == 1) psx_mod_pgxp_forget_word(addr);
+    if (s_char_native == 1) psx_mod_pgxp_snap_keep_depth(addr); /* PS1 shape, perspective-correct textures */
     else if (s_char_native == 2) psx_mod_pgxp_mark_expand(addr);
     else if (s_char_native == 3) {
         const uint32_t w = psx_mod_read_word(addr);
