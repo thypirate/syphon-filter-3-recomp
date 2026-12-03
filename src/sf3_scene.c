@@ -63,7 +63,7 @@ static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; }
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine; } SrcV; /* nz: projection near plane; affine: a
+typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine, world; } SrcV; /* nz: projection near plane; affine: a
  * screen-space vertex (subdivision) the native frame textures affinely */
 
 /* The renderers keep transformed vertices in a cache (8-byte entries) and build packets from it later, through
@@ -167,7 +167,8 @@ static void world_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x8001E8AC */
     if (!on()) return;
     const uint64_t base = mix(0x57, s_room);
     for (uint32_t k = 0; k < 3; k++) {
-        const SrcV v = gte_vertex(cpu, k, vkey(cpu, base, k));
+        SrcV v = gte_vertex(cpu, k, vkey(cpu, base, k));
+        v.world = 1; /* static level geometry: moves on screen only with the camera (rep_fit) */
         cache_put(cpu->gpr[T2] + 8 * k, &v);
     }
 }
@@ -344,13 +345,14 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
         if (!placed[i]) { s_subs.unplaced++; continue; }
         SrcV d;
         memset(&d, 0, sizeof d);
-        int corner = -1, near = sat_word(word);
+        int corner = -1, near = sat_word(word), world = 1;
         uint64_t tok = 0x5B;
         float z = 0, hx = 0, hy = 0;
         for (int j = 0; j < 4; j++) {
             if (w[j] <= 0) continue;
             const SrcV* v = &s_sub.v[j];
             if (w[j] >= 0.999f) corner = j;
+            if (!v->world) world = 0;
             if (v->p.z < v->nz) near = 1;
             if (v->nz > d.nz) d.nz = v->nz;
             tok = mix(mix(tok, v->tok), (uint64_t)lroundf(w[j] * 256.0f)); /* in corner order: one path per tag (two
@@ -369,6 +371,7 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
                 dv->w[j] = w[j] > 0 ? w[j] : 0;
             }
         }
+        d.world = (uint8_t)world;
         if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
         else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; }
         else {
@@ -402,6 +405,7 @@ typedef struct {
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
     float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
     uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
+    uint8_t world;             /* bit k: vertex k is static level geometry */
     uint8_t band;              /* widescreen: a candidate full-width bar/fill, widened like the native renderer */
     int16_t sx[3], sy[3];      /* native screen positions (pre-offset; absolute VRAM for fills, see dx/dy) */
     P3 p[3];                   /* homogeneous projection: x/z, y/z in screen pixels */
@@ -534,6 +538,7 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
             t->p[k] = b.p;
             if (b.nz > t->near_z) t->near_z = b.nz;
             if (b.affine) t->affine = 1;
+            if (b.world) t->world |= (uint8_t)(1u << k);
             native_position(t, k, addr, word, &t->p[k]);
             t->tok[k] = b.tok;
             t->proj |= (uint8_t)(1u << k);
@@ -927,11 +932,11 @@ static struct {
 } s_pv;
 /* Debug: how each vertex of a projected triangle was placed (L lerped, T tag missing from the older frame,
  * A ambiguous tag, P projection without tag, S screen position, H paired, X dropped), and mod_cmd sf3_scene hl1. */
-static uint64_t s_how[8];
+static uint64_t s_how[9];
 static int s_hl;
 static int how_index(char c) {
     switch (c) { case 'L': return 0; case 'T': return 1; case 'A': return 2; case 'P': return 3; case 'S': return 4;
-                 case 'H': return 5; case 'D': return 7; default: return 6; }
+                 case 'H': return 5; case 'D': return 7; case 'R': return 8; default: return 6; }
 }
 static uint64_t now_ns(void) {
     struct timespec ts;
@@ -1049,7 +1054,7 @@ static void note_probe(const Tri* t, const PsxPresentationTriangle* o, const cha
     for (int k = 0; k < 3; k++) {
         xs[k] = o->vertices[k].x;
         ys[k] = o->vertices[k].y;
-        const int pr = how[k] == 'L' || how[k] == 'T' || how[k] == 'A' || how[k] == 'P';
+        const int pr = how[k] == 'L' || how[k] == 'D' || how[k] == 'R' || how[k] == 'T' || how[k] == 'A' || how[k] == 'P';
         nx[k] = pr ? s_new_xyz[k][0] / s_new_xyz[k][2] + t->dx + ox : xs[k];
         ny[k] = pr ? s_new_xyz[k][1] / s_new_xyz[k][2] + t->dy + oy : ys[k];
     }
@@ -1229,27 +1234,146 @@ static int old_derived(const Rec* old, const Rec* nw, uint64_t tok, int depth, P
     return 1;
 }
 static struct { uint64_t tried, rebuilt; } s_der;
-/* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'A'
- * ambiguous, 'T' none. */
-static char old_vertex(const Rec* old, const Rec* nw, uint64_t tok, P3* q) {
+
+/* Level geometry the older frame never transformed (turning brings it in at the screen edge): its older position
+ * follows from the camera's motion. The projection records are linear in view space (gte.cpp: x*z.. = OFX*z +
+ * h*MAC1, OFY*z + h*MAC2, z), and level geometry is static, so between two frames every level vertex's older
+ * record is one affine map of its newer one. The map is fitted, per frame pair, to the level vertices both frames
+ * hold (weighted by 1/z, so the error is in screen pixels; one pass dropping the outliers: doors, lifts), and
+ * applied to the level vertices that only the newer frame has. */
+#define REP_SAMPLES 8192
+#define REP_SCALE 1024.0
+static struct { uint64_t old_seq, nw_seq; int ok; double m[3][4]; uint32_t n; float median; } s_rep;
+static struct { uint64_t fits, ok; } s_reps;
+static P3 s_rep_a[REP_SAMPLES], s_rep_b[REP_SAMPLES]; /* newer, older */
+static float s_rep_e[REP_SAMPLES];
+static void rep_apply(const double m[3][4], const P3* p, P3* out) {
+    const double q[4] = {p->x / REP_SCALE, p->y / REP_SCALE, p->z / REP_SCALE, 1.0};
+    double r[3];
+    for (int o = 0; o < 3; o++) r[o] = (m[o][0] * q[0] + m[o][1] * q[1] + m[o][2] * q[2] + m[o][3] * q[3]) * REP_SCALE;
+    out->x = (float)r[0];
+    out->y = (float)r[1];
+    out->z = (float)r[2];
+}
+static int rep_solve(const uint8_t* use, uint32_t n, double m[3][4]) {
+    double a[4][4] = {{0}}, b[3][4] = {{0}};
+    uint32_t cnt = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!use[i]) continue;
+        const double w = 1.0 / ((double)s_rep_a[i].z * s_rep_a[i].z / (REP_SCALE * REP_SCALE));
+        const double q[4] = {s_rep_a[i].x / REP_SCALE, s_rep_a[i].y / REP_SCALE, s_rep_a[i].z / REP_SCALE, 1.0};
+        const double t[3] = {s_rep_b[i].x / REP_SCALE, s_rep_b[i].y / REP_SCALE, s_rep_b[i].z / REP_SCALE};
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) a[r][c] += w * q[r] * q[c];
+            for (int o = 0; o < 3; o++) b[o][r] += w * q[r] * t[o];
+        }
+        cnt++;
+    }
+    if (cnt < 32) return 0;
+    /* Gauss-Jordan on [a | b^T] */
+    double g[4][7];
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 4; c++) g[r][c] = a[r][c];
+        for (int o = 0; o < 3; o++) g[r][4 + o] = b[o][r];
+    }
+    for (int c = 0; c < 4; c++) {
+        int piv = c;
+        for (int r = c + 1; r < 4; r++) if (fabs(g[r][c]) > fabs(g[piv][c])) piv = r;
+        if (fabs(g[piv][c]) < 1e-12) return 0;
+        if (piv != c) for (int k = 0; k < 7; k++) { const double tmp = g[c][k]; g[c][k] = g[piv][k]; g[piv][k] = tmp; }
+        const double d = g[c][c];
+        for (int k = 0; k < 7; k++) g[c][k] /= d;
+        for (int r = 0; r < 4; r++) {
+            if (r == c || g[r][c] == 0) continue;
+            const double f = g[r][c];
+            for (int k = 0; k < 7; k++) g[r][k] -= f * g[c][k];
+        }
+    }
+    for (int o = 0; o < 3; o++)
+        for (int c = 0; c < 4; c++) m[o][c] = g[c][4 + o];
+    return 1;
+}
+static int cmp_float(const void* a, const void* b) {
+    const float x = *(const float*)a, y = *(const float*)b;
+    return x < y ? -1 : x > y;
+}
+static float rep_errors(const double m[3][4], uint32_t n) { /* screen px; returns the median */
+    static float sorted[REP_SAMPLES];
+    for (uint32_t i = 0; i < n; i++) {
+        P3 r;
+        rep_apply(m, &s_rep_a[i], &r);
+        const float bz = s_rep_b[i].z;
+        s_rep_e[i] = r.z > 1.0f ? fmaxf(fabsf(r.x / r.z - s_rep_b[i].x / bz), fabsf(r.y / r.z - s_rep_b[i].y / bz))
+                                : 1e9f;
+        sorted[i] = s_rep_e[i];
+    }
+    qsort(sorted, n, sizeof *sorted, cmp_float);
+    return n ? sorted[n / 2] : 1e9f;
+}
+static void rep_fit(const Rec* old, const Rec* nw) {
+    const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
+    if (s_rep.old_seq == os && s_rep.nw_seq == ns) return;
+    s_rep.old_seq = os;
+    s_rep.nw_seq = ns;
+    s_rep.ok = 0;
+    s_reps.fits++;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
+        const Tri* t = &nw->tris[i];
+        if (!t->world || t->ax != nw->ax || t->ay != nw->ay) continue;
+        for (int k = 0; k < 3 && n < REP_SAMPLES; k++) {
+            if (!(t->world & (1u << k)) || !t->tok[k] || t->p[k].z < 16.0f) continue;
+            const uint32_t hh = map_find(old, t->tok[k]);
+            if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
+            s_rep_a[n] = t->p[k];
+            s_rep_b[n] = old->val[hh];
+            n++;
+        }
+    }
+    static uint8_t use[REP_SAMPLES];
+    memset(use, 1, n);
+    double m[3][4];
+    if (!rep_solve(use, n, m)) return;
+    const float med = rep_errors(m, n);
+    const float lim = fmaxf(1.0f, 3.0f * med);
+    for (uint32_t i = 0; i < n; i++) use[i] = s_rep_e[i] <= lim;
+    if (!rep_solve(use, n, m)) return;
+    s_rep.median = rep_errors(m, n);
+    s_rep.n = n;
+    if (s_rep.median > 1.0f) return; /* not one camera motion: leave it to the field */
+    memcpy(s_rep.m, m, sizeof m);
+    s_rep.ok = 1;
+    s_reps.ok++;
+}
+/* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
+ * level geometry moved back with the camera, 'A' ambiguous, 'T' none. */
+static char old_vertex(const Rec* old, const Rec* nw, uint64_t tok, const P3* pn, int world, P3* q) {
     const uint32_t hh = map_find(old, tok);
     if (hh != MAP_SIZE && old->key[hh] == tok) {
         if (old->amb[hh] == 1) return 'A';
         *q = old->val[hh];
         return 'L';
     }
-    if (!deriv_find(nw, tok)) return 'T';
-    s_der.tried++;
-    if (!old_derived(old, nw, tok, 0, q)) return 'T';
-    s_der.rebuilt++;
-    return 'D';
+    if (deriv_find(nw, tok)) {
+        s_der.tried++;
+        if (old_derived(old, nw, tok, 0, q)) {
+            s_der.rebuilt++;
+            return 'D';
+        }
+    }
+    if (world && s_rep.ok) {
+        rep_apply(s_rep.m, pn, q);
+        return 'R';
+    }
+    return 'T';
 }
+static int has_old(char c) { return c == 'L' || c == 'D' || c == 'R'; }
 static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, double alpha, P3* out) {
     *out = t->p[k];
     if (!t->tok[k]) return 'P';
     P3 q;
-    const char c = old_vertex(old, nw, t->tok[k], &q);
-    if (c != 'L' && c != 'D') return c;
+    const char c = old_vertex(old, nw, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
+    if (!has_old(c)) return c;
     const P3 p = t->p[k];
     out->x = (float)(q.x + (p.x - q.x) * alpha);
     out->y = (float)(q.y + (p.y - q.y) * alpha);
@@ -1278,7 +1402,7 @@ static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
             c->u = a->u + (b->u - a->u) * f;
             c->v = a->v + (b->v - a->v) * f;
             for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
-            c->how = (a->how == 'L' || a->how == 'D') && (b->how == 'L' || b->how == 'D') ? 'L' : 'T';
+            c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
         }
     }
     return n;
@@ -1302,6 +1426,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     const int cx0 = wide_w > 0 ? 0 : x, cx1 = wide_w > 0 ? wide_w - 1 : x + w - 1;
     memset(&s_field, 0, sizeof s_field);
     if (s_pair_on) pair_index(old);
+    rep_fit(old, nw);
     s_field.x0 = (float)cx0;
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
@@ -1361,7 +1486,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                 s_clip.tris++;
                 for (int k = 0; k < 3; k++) {
                     if (t->tok[k]) tokened++;
-                    if (cv[k].how == 'L' || cv[k].how == 'D') lerped++;
+                    if (has_old(cv[k].how)) lerped++;
                     s_how[how_index(cv[k].how)]++;
                 }
                 for (int q = 0; q + 2 < nv && n < MAX_TRIS; q++) {
@@ -1381,7 +1506,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                         v->uv[1] = tv[k]->v;
                         for (int j = 0; j < 3; j++) v->color[j] = tv[k]->c[j];
                         v->color[3] = 1.0f;
-                        if (tv[k]->how != 'L' && tv[k]->how != 'D') fix |= (uint8_t)(1u << k);
+                        if (!has_old(tv[k]->how)) fix |= (uint8_t)(1u << k);
                     }
                     if (s_hl) { /* debug: clipped in between */
                         m.flags &= ~PSX_PRESENTATION_TEXTURED;
@@ -1420,8 +1545,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                     if (t->tok[k]) {
                         tokened++;
                         P3 q;
-                        how[k] = old_vertex(old, nw, t->tok[k], &q);
-                        if (how[k] == 'L' || how[k] == 'D') {
+                        how[k] = old_vertex(old, nw, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
+                        if (has_old(how[k])) {
                             s_old_xyz[k][0] = q.x; s_old_xyz[k][1] = q.y; s_old_xyz[k][2] = q.z;
                             if (p.z >= 64.0f && q.z >= 64.0f)
                                 field_add(p.x / p.z + t->dx + ox, p.y / p.z + t->dy + y,
@@ -1482,8 +1607,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         /* The GPU rejected it in the newer frame (too wide or tall: one vertex by the camera). If it fitted in the
          * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks. */
         if (t->skip) {
-            int keep = (how[0] == 'L' || how[0] == 'D') && (how[1] == 'L' || how[1] == 'D') &&
-                       (how[2] == 'L' || how[2] == 'D');
+            int keep = has_old(how[0]) && has_old(how[1]) && has_old(how[2]);
             if (keep) {
                 float lo_x = 1e9f, hi_x = -1e9f, lo_y = 1e9f, hi_y = -1e9f;
                 for (int k = 0; k < 3; k++) {
@@ -1508,7 +1632,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         uint8_t fix = 0;
         if (t->proj || (t->list == nw->main_list && !paired && !band && t->kind != 4))
             for (int k = 0; k < 3; k++)
-                if (how[k] != 'L' && how[k] != 'H' && how[k] != 'D') fix |= (uint8_t)(1u << k);
+                if (!has_old(how[k]) && how[k] != 'H') fix |= (uint8_t)(1u << k);
         s_out_fix[n] = fix;
         if (t->proj)
             for (int k = 0; k < 3; k++) s_how[how_index(how[k])]++;
@@ -1682,10 +1806,11 @@ static int command(const char* args, char* reply, int cap) {
         return snprintf(reply, (size_t)cap, "{\"hl\":%d}", s_hl);
     }
     if (args && !strcmp(args, "how")) {
-        const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu}",
+        const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu,\"R\":%llu}",
                                (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],
                                (unsigned long long)s_how[3], (unsigned long long)s_how[4], (unsigned long long)s_how[5],
-                               (unsigned long long)s_how[6], (unsigned long long)s_how[7]);
+                               (unsigned long long)s_how[6], (unsigned long long)s_how[7],
+                               (unsigned long long)s_how[8]);
         memset(s_how, 0, sizeof s_how);
         return r;
     }
@@ -1729,7 +1854,7 @@ static int command(const char* args, char* reply, int cap) {
         "\"last\":{\"seq\":%llu,\"tris\":%u,\"dropped\":%u,\"unsupported\":%u,\"area\":[%d,%d],"
         "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"staged\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
-        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},"
+        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},\"reproject\":{\"fits\":%llu,\"ok\":%llu,\"n\":%u,\"median\":%.3f},"
         "\"sub\":{\"calls\":%llu,\"ctx\":%llu,\"corners\":%llu,\"tagged\":%llu,\"unplaced\":%llu},"
         "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"screen2d\":%llu,\"wrong_area\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
@@ -1747,7 +1872,7 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
         (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
-        (unsigned long long)s_clip.out, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
+        (unsigned long long)s_clip.out, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep.n, (double)s_rep.median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
         (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
         (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,
