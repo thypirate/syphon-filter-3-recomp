@@ -2,15 +2,17 @@
 
 Usage (from the repo root):
   python3 scripts/smoke_boot.py [--seconds 90] [--bios bios/SCPH1001.BIN] [--port 4370] [--out analysis/smoke]
+                                [--exe build-win-pgxp/SyphonFilter3_Recompiled.exe]
 
-Starts build-release/SyphonFilter3_Recompiled with --headless, the given BIOS and the disc from game.toml's
+Starts the runtime (default build-win-pgxp/SyphonFilter3_Recompiled.exe on Windows, the native build in
+CLAUDE.md; build-release/SyphonFilter3_Recompiled elsewhere) with --headless, the given BIOS and the disc from game.toml's
 default location, then every few seconds records the frame counter and the game state words found by static
 analysis (scratchpad.md): state 0x80121B88, level index 0x8012E2C4 (u16), variant flag 0x80121B78 (u8).
 Saves a screenshot per sample and the run report, then sends "quit". Exit status 0 only if the runtime
 stayed up for the whole window and the frame counter advanced. This observes the native runtime only;
 the differential test against psx-beetle is a separate step.
 
-The runtime runs with build-release/ as its working directory, so psx_last_run_report.json lands there.
+The runtime runs with the exe's folder as its working directory, so psx_last_run_report.json lands there.
 """
 
 import argparse
@@ -24,7 +26,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXE = ROOT / "build-release" / "SyphonFilter3_Recompiled"
+EXE = (ROOT / "build-win-pgxp" / "SyphonFilter3_Recompiled.exe" if sys.platform == "win32"
+       else ROOT / "build-release" / "SyphonFilter3_Recompiled")
 DISC = ROOT / "disc" / "Syphon Filter 3 (USA).cue"
 WATCH = {"state": (0x80121B88, 4), "level": (0x8012E2C4, 2), "variant": (0x80121B78, 1)}
 
@@ -88,6 +91,7 @@ def main():
     ap.add_argument("--interval", type=float, default=10)
     ap.add_argument("--bios", type=Path, default=ROOT / "bios" / "SCPH1001.BIN")
     ap.add_argument("--port", type=int, default=4370)
+    ap.add_argument("--exe", type=Path, default=EXE, help="runtime to test (default: %(default)s)")
     ap.add_argument("--out", type=Path, default=ROOT / "analysis" / "smoke")
     ap.add_argument("--env", action="append", default=[], metavar="K=V",
                     help="extra runtime environment, e.g. PSX_BIOS_HLE=0 for the full LLE BIOS boot")
@@ -96,13 +100,14 @@ def main():
     a = ap.parse_args()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    exe = a.exe.resolve()
 
-    cmd = [str(EXE), "--headless", "--no-launcher", "--bios", str(a.bios.resolve()),
+    cmd = [str(exe), "--headless", "--no-launcher", "--bios", str(a.bios.resolve()),
            "--disc", str(DISC), "--debug-port", str(a.port)]
     log = (out / "runtime.log").open("w")
     # Release builds have no automatic TCP listener; PSX_DEBUG_SERVER=1 opts in (runtime.cmake).
     env = {**os.environ, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
-    proc = subprocess.Popen(cmd, cwd=EXE.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
+    proc = subprocess.Popen(cmd, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
     samples, ok = [], False
     try:
         client = connect(a.port, proc, time.time() + 30)
@@ -136,7 +141,7 @@ def main():
             proc.terminate()
             proc.wait(timeout=10)
         log.close()
-        report = EXE.parent / "psx_last_run_report.json"
+        report = exe.parent / "psx_last_run_report.json"
         rep = {}
         if report.exists():
             shutil.copy(report, out / "psx_last_run_report.json")
