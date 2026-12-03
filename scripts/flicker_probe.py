@@ -120,7 +120,7 @@ def capture(a, out):
             print("savestate_status:", json.dumps(after)[:400])
         state = read_u32(a.port, STATE)
         info["state_after_load"] = state
-        for args in a.mod_cmd:  # e.g. "u0": the src/sf3_scene.c debug switches, for A/B in one build
+        for args in a.mod_cmd + (["mark1"] if a.mark else []):  # e.g. "u0": the src/sf3_scene.c debug switches, for A/B in one build
             info.setdefault("mod_cmd", []).append(call(a.port, "mod_cmd", name="sf3_scene", args=args))
         axes = {k: v for k, v in (("lx", a.lx), ("ly", a.ly)) if v is not None}
         call(a.port, "set_input", buttons=f"0x{a.buttons}", **axes)
@@ -152,6 +152,12 @@ def analyze(out, a):
         raise RuntimeError(f"only {len(files)} burst frames in {out}")
     frames = [np.asarray(Image.open(f).convert("RGB"), dtype=np.int16) for f in files]
     h, w, _ = frames[0].shape
+    # --mark: in-betweens carry a corner marker (sf3_scene mark1), red alpha 1/3, green 2/3; game frames none.
+    corner = (slice(0, max(32, h // 28)), slice(0, max(32, w // 38)))
+    def kind(f):
+        r, g, b = (float(v) for v in f[2:max(4, h // 160), 2:max(4, w // 200)].reshape(-1, 3).mean(axis=0))
+        return "a" if r > 200 and g < 60 and b < 60 else "b" if g > 200 and r < 60 and b < 60 else "R"
+    kinds = [kind(f) for f in frames] if a.mark else ["?"] * len(frames)
     rows, crops = [], out / "crops"
     crops.mkdir(exist_ok=True)
     for old in crops.glob("*.png"):
@@ -165,8 +171,10 @@ def analyze(out, a):
         if a.dark:  # only pixels darker than both neighbours (black strips, slivers), not texture shimmer
             lum_c, lum_n = c.mean(axis=2), np.minimum(p.mean(axis=2), n.mean(axis=2))
             m &= lum_c < lum_n - a.diff
+        if a.mark:
+            m[corner] = False
         cnt = int(m.sum())
-        row = {"i": i, "file": files[i].name, "flash": cnt}
+        row = {"i": i, "file": files[i].name, "flash": cnt, "kind": kinds[i]}
         if cnt:
             ys, xs = np.nonzero(m)
             row["bbox"] = [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
@@ -185,7 +193,10 @@ def analyze(out, a):
     summary = {"frames": len(frames), "size": [w, h], "flash_px_total": total,
                "frames_with_flash": len(flashing),
                "left_edge_px": sum(r.get("left_edge", 0) for r in rows),
-               "worst": [{k: r[k] for k in ("i", "flash", "bbox", "dark", "left_edge")} for r in worst]}
+               "worst": [{k: r[k] for k in ("i", "kind", "flash", "bbox", "dark", "left_edge")} for r in worst]}
+    if a.mark:
+        summary["kinds"] = "".join(kinds)
+        summary["flash_by_kind"] = {k: sum(r["flash"] for r in rows if r["kind"] == k) for k in "Rab"}
     return summary, rows
 
 
@@ -206,6 +217,8 @@ def main():
     ap.add_argument("--env", action="append", default=[], metavar="K=V")
     ap.add_argument("--mod-cmd", action="append", default=[], metavar="ARGS",
                     help="mod_cmd sf3_scene ARGS after the load (e.g. u0 = underlay off)")
+    ap.add_argument("--mark", action="store_true",
+                    help="label frames: in-betweens draw a corner marker (sf3_scene mark1); R game, a/b in-between")
     ap.add_argument("--label", default="probe")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--analyze-only", type=Path, metavar="DIR")

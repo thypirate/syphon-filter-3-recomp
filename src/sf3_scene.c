@@ -1478,6 +1478,8 @@ static uint64_t s_t0;
  * triangles cover them wherever they exist. Opaque, fully projected level triangles only: semi-transparent ones
  * would blend twice where they overlap. Debug: mod_cmd sf3_scene u0/u1. */
 static int s_under_on = 1;
+static int s_mark; /* debug (mod_cmd sf3_scene mark1): 6x6 corner marker in in-betweens, red alpha < 0.5, else green,
+                    * so captures can tell them from game frames (scripts/flicker_probe.py --mark) */
 static struct { uint64_t frames, tris, no_map; } s_under;
 #define TRISET_BITS 16
 #define TRISET_SIZE (1u << TRISET_BITS)
@@ -1906,6 +1908,34 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         n++;
     }
     if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n);
+    if (s_mark && n + 2 <= MAX_TRIS) {
+        PsxPresentationMaterial m;
+        memset(&m, 0, sizeof m);
+        m.semi = -1;
+        m.clip[0] = (int16_t)cx0; m.clip[1] = (int16_t)y; m.clip[2] = (int16_t)cx1; m.clip[3] = (int16_t)(y + h - 1);
+        const float qx[4] = {(float)cx0, (float)cx0 + 6, (float)cx0 + 6, (float)cx0};
+        const float qy[4] = {(float)y, (float)y, (float)y + 6, (float)y + 6};
+        static const int idx[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (int q = 0; q < 2; q++) {
+            PsxPresentationTriangle* o = &s_out_tri[n];
+            memset(o, 0, sizeof *o);
+            o->identity = (2ull << 32) | (uint32_t)q;
+            o->resource = n;
+            o->flags = PSX_PRESENTATION_AFFINE_UV;
+            for (int k = 0; k < 3; k++) {
+                PsxPresentationDrawVertex* v = &o->vertices[k];
+                v->x = qx[idx[q][k]];
+                v->y = qy[idx[q][k]];
+                v->reciprocal_z = 1.0;
+                v->color[0] = alpha < 0.5 ? 1.0f : 0.0f;
+                v->color[1] = alpha < 0.5 ? 0.0f : 1.0f;
+                v->color[3] = 1.0f;
+            }
+            s_out_fix[n] = 0;
+            s_out_mat[n] = m;
+            n++;
+        }
+    }
     if (s_field_on && field_solve())
         for (uint32_t i = 0; i < n; i++) {
             if (!s_out_fix[i]) continue;
@@ -2049,6 +2079,10 @@ static int command(const char* args, char* reply, int cap) {
                           kinds[4], p7, pp, p0, tok, tex, semi, other, ax, ay);
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
+    }
+    if (args && (!strcmp(args, "mark0") || !strcmp(args, "mark1"))) {
+        s_mark = args[4] == '1';
+        return snprintf(reply, (size_t)cap, "{\"mark\":%d}", s_mark);
     }
     if (args && (!strcmp(args, "u0") || !strcmp(args, "u1") || !strcmp(args, "under"))) {
         if (args[0] == 'u' && args[1] != 'n') s_under_on = args[1] == '1';
