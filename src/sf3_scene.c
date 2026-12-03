@@ -37,6 +37,7 @@
 #include <string.h>
 #include <time.h>
 #include "mod_plugins.h"
+#include "gpu_primitive_reject.h"
 #include "cpu_state.h"
 #include "pgxp.h"
 #include "presentation_gpu.h"
@@ -406,6 +407,12 @@ typedef struct {
     float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
     uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
     uint8_t world;             /* bit k: vertex k is static level geometry */
+    uint8_t gpu_clip;          /* the GPU clips this packet at the near plane (gpu.c native_wide_projective_draw) */
+    uint8_t sat;               /* a vertex word saturated or the packet is oversize: the GPU draws it from the
+                                * projection, clipped at the near plane and without the size limit */
+    uint8_t far;               /* bit k: the GPU draws vertex k away from its projection (near the camera without
+                                * geometry correction: the hardware's clamped division) */
+    float gx[3], gy[3];        /* where the GPU draws each vertex (pre-offset screen; precise or the word) */
     uint8_t band;              /* widescreen: a candidate full-width bar/fill, widened like the native renderer */
     int16_t sx[3], sy[3];      /* native screen positions (pre-offset; absolute VRAM for fills, see dx/dy) */
     P3 p[3];                   /* homogeneous projection: x/z, y/z in screen pixels */
@@ -426,6 +433,7 @@ typedef struct {
     uint64_t key[MAP_SIZE];
     P3 val[MAP_SIZE];
     uint8_t amb[MAP_SIZE];
+    float gx[MAP_SIZE], gy[MAP_SIZE]; /* drawn position of the token (NAN: transformed, not drawn) */
     Deriv dv[DERIV_CAP * 2];   /* the frame's subdivision corners by token (open addressing; tok 0 = free) */
 } Rec;
 
@@ -496,15 +504,11 @@ static WeldSlot s_weld[WELD_CAP];
 static struct { uint64_t verts, moved, far, welded; } s_nat;
 int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
 static int s_native_on = 1; /* debug: mod_cmd sf3_scene n0/n1 */
-static void native_position(const Tri* t, int k, uint32_t addr, uint32_t word, P3* p) {
-    if (!s_native_on || p->z <= 0.5f) return;
+static void native_position(Tri* t, int k, uint32_t addr, uint32_t word, P3* p) {
     const int ix = t->sx[k], iy = t->sy[k];
     int32_t x16 = ix * 65536, y16 = iy * 65536;
     const int src = gte_geometry_correction_enabled() ? pgxp_peek_precise_vertex(addr, word, ix, iy, &x16, &y16) : 0;
     float x = (float)x16 / 65536.0f, y = (float)y16 / 65536.0f;
-    const float ex = p->x / p->z, ey = p->y / p->z;
-    s_nat.verts++;
-    if (fabsf(x - ex) > 2.0f || fabsf(y - ey) > 2.0f) { s_nat.far++; return; }
     if (src && gpu_pgxp_weld_enabled(NULL)) {
         const int vx = ix + t->dx + t->ax, vy = iy + t->dy + t->ay; /* the GPU's key: with the draw offset */
         const uint32_t key = (uint32_t)(uint16_t)vx | ((uint32_t)(uint16_t)vy << 16), frame = (uint32_t)s_seq;
@@ -520,6 +524,17 @@ static void native_position(const Tri* t, int k, uint32_t addr, uint32_t word, P
             break;
         }
     }
+    t->gx[k] = x;
+    t->gy[k] = y;
+    if (p->z <= 0.5f) { t->far |= (uint8_t)(1u << k); return; }
+    const float ex = p->x / p->z, ey = p->y / p->z;
+    if (fabsf(x - ex) > 2.0f || fabsf(y - ey) > 2.0f) {
+        t->far |= (uint8_t)(1u << k);
+        s_nat.far++;
+        return;
+    }
+    if (!s_native_on) return;
+    s_nat.verts++;
     if (fabsf(x - ex) > 0.01f || fabsf(y - ey) > 0.01f) s_nat.moved++;
     p->x = x * p->z;
     p->y = y * p->z;
@@ -528,6 +543,8 @@ static void native_position(const Tri* t, int k, uint32_t addr, uint32_t word, P
 static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, uint32_t uv) {
     t->sx[k] = (int16_t)sext11(word);
     t->sy[k] = (int16_t)sext11(word >> 16);
+    t->gx[k] = (float)t->sx[k];
+    t->gy[k] = (float)t->sy[k];
     t->rgb[k] = rgb & 0xFFFFFFu;
     t->u[k] = (uint8_t)uv;
     t->v[k] = (uint8_t)(uv >> 8);
@@ -591,6 +608,20 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     static const int tris[2][3] = {{0, 1, 2}, {1, 2, 3}};
     /* Native-wide widens an axis-aligned flat quad spanning the display (fades, letterbox bars; gpu.c
      * gp0_exec_mono_quad): mark it, the extent test needs the display size (render_pair). */
+    /* With the near-clip mod the GPU draws a packet from its projection (clipped at the near plane, no size limit)
+     * when a vertex word saturated or the packet exceeds the size limit; otherwise it draws the words (or their
+     * precise positions), however near a vertex is. */
+    int sat = 0;
+    int32_t pxs[4], pys[4];
+    for (int v = 0; v < nv; v++) {
+        sat |= sat_word(xy[v]);
+        pxs[v] = sext11(xy[v]);
+        pys[v] = sext11(xy[v] >> 16);
+    }
+    if (psx_mod_near_clip_enabled() && tex &&
+        (psx_gpu_triangle_oversize(pxs, pys, 0, 1, 2) || (nv == 4 && psx_gpu_triangle_oversize(pxs, pys, 1, 2, 3))))
+        sat = 1;
+    const uint8_t gpu_clip = (uint8_t)(!psx_mod_near_clip_enabled() || sat);
     int band = 0;
     if (nv == 4 && !tex && !gour) {
         const int x0 = sext11(xy[0]), x1 = sext11(xy[1]), x2 = sext11(xy[2]), x3 = sext11(xy[3]);
@@ -602,6 +633,8 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         Tri* t = new_tri();
         if (!t) return;
         t->band = (uint8_t)band;
+        t->gpu_clip = gpu_clip;
+        t->sat = (uint8_t)sat;
         if (tex) {
             t->textured = 1;
             t->m.flags |= PSX_PRESENTATION_TEXTURED;
@@ -865,7 +898,11 @@ static void seal(Rec* r) {
             if (!t->tok[k]) continue;
             const uint32_t h = map_find(r, t->tok[k]);
             if (h == MAP_SIZE) continue;
-            if (!r->key[h]) { r->key[h] = t->tok[k]; r->val[h] = t->p[k]; r->amb[h] = 0; continue; }
+            if (!r->key[h]) {
+                r->key[h] = t->tok[k]; r->val[h] = t->p[k]; r->amb[h] = 0;
+                r->gx[h] = t->gx[k]; r->gy[h] = t->gy[k];
+                continue;
+            }
             const P3* o = &r->val[h];
             if (fabsf(o->x - t->p[k].x) > 0.01f * fabsf(o->z) + 1 || fabsf(o->z - t->p[k].z) > 1) {
                 if (!r->amb[h]) r->ambiguous++;
@@ -879,7 +916,11 @@ static void seal(Rec* r) {
         const SrcV* v = &s_stage[i];
         const uint32_t h = map_find(r, v->tok);
         if (h == MAP_SIZE) continue;
-        if (!r->key[h]) { r->key[h] = v->tok; r->val[h] = v->p; r->amb[h] = 2; r->staged++; continue; }
+        if (!r->key[h]) {
+            r->key[h] = v->tok; r->val[h] = v->p; r->amb[h] = 2; r->staged++;
+            r->gx[h] = r->gy[h] = NAN;
+            continue;
+        }
         if (r->amb[h] != 2) continue;
         const P3* o = &r->val[h];
         if (fabsf(o->x - v->p.x) > 0.01f * fabsf(o->z) + 1 || fabsf(o->z - v->p.z) > 1) r->amb[h] = 1;
@@ -1035,7 +1076,7 @@ static int s_probe_x = -1, s_probe_y = -1;
 static char s_dump_path[512];
 static double s_alpha_override = -1; /* debug: mod_cmd sf3_scene "alpha A" (negative = off) */
 static int s_dump_left, s_dump_n;
-static struct { int n, total, moved; char e[12][256]; } s_hit;
+static struct { int n, total, moved; char e[12][320]; } s_hit;
 static float s_old_xyz[3][3], s_new_xyz[3][3]; /* debug: the probe's per-vertex homogeneous old/new positions */
 static int covers(const float* xs, const float* ys, float px, float py) {
     float sgn[3];
@@ -1063,9 +1104,10 @@ static void note_probe(const Tri* t, const PsxPresentationTriangle* o, const cha
     if (!now) s_hit.moved++;
     s_hit.total++;
     if (s_hit.n >= 12) return;
-    snprintf(s_hit.e[s_hit.n++], 256, "%s%c%c%c b%d t%d [%.0f,%.0f %.0f,%.0f %.0f,%.0f] old z %.0f %.0f %.0f "
+    snprintf(s_hit.e[s_hit.n++], 320, "%s%c%c%c b%d t%d nz%.0f g%d f%d s%d w[%d,%d %d,%d %d,%d] [%.0f,%.0f %.0f,%.0f %.0f,%.0f] old z %.0f %.0f %.0f "
              "x/z %.0f %.0f %.0f new z %.0f %.0f %.0f x/z %.0f %.0f %.0f", now ? "" : "MOVED ", how[0], how[1], how[2],
-             t->band, t->textured, o->vertices[0].x, o->vertices[0].y - oy, o->vertices[1].x,
+             t->band, t->textured, (double)t->near_z, t->gpu_clip, t->far, t->skip, t->sx[0], t->sy[0], t->sx[1], t->sy[1],
+             t->sx[2], t->sy[2], o->vertices[0].x, o->vertices[0].y - oy, o->vertices[1].x,
              o->vertices[1].y - oy, o->vertices[2].x, o->vertices[2].y - oy,
              s_old_xyz[0][2], s_old_xyz[1][2], s_old_xyz[2][2],
              s_old_xyz[0][0] / s_old_xyz[0][2], s_old_xyz[1][0] / s_old_xyz[1][2], s_old_xyz[2][0] / s_old_xyz[2][2],
@@ -1408,6 +1450,7 @@ static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
     return n;
 }
 static struct { uint64_t tris, out; } s_clip;
+static uint64_t s_scr_near; /* in-between triangles drawn at the GPU's positions beside the camera */
 
 int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-correct texturing */
 static int s_persp;
@@ -1469,6 +1512,69 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
         }
+        if (t->proj && t->far && !t->gpu_clip) {
+            /* The GPU draws a vertex of this packet away from its projection and does not clip the packet (no
+             * saturated word): next to the camera without geometry correction, the hardware's clamped division puts
+             * it somewhere else on screen. In between, the drawn positions are interpolated in screen space, the
+             * depth only for texturing. From the projection instead, the wall beside the camera took another shape,
+             * or exceeded the GPU's size limit and was dropped: walls flickered against a close camera. */
+            uint8_t fix = 0;
+            char hw[3];
+            float ogx[3], ogy[3];
+            for (int k = 0; k < 3; k++) {
+                PsxPresentationDrawVertex* v = &o->vertices[k];
+                float x = t->gx[k], yy = t->gy[k], z = t->p[k].z;
+                hw[k] = 'T';
+                if (t->tok[k]) {
+                    const uint32_t hh = map_find(old, t->tok[k]);
+                    if (hh != MAP_SIZE && old->key[hh] == t->tok[k] && old->amb[hh] != 1 && !isnan(old->gx[hh])) {
+                        ogx[k] = old->gx[hh];
+                        ogy[k] = old->gy[hh];
+                        x = (float)(old->gx[hh] + (x - old->gx[hh]) * alpha);
+                        yy = (float)(old->gy[hh] + (yy - old->gy[hh]) * alpha);
+                        z = (float)(old->val[hh].z + (z - old->val[hh].z) * alpha);
+                        hw[k] = 'L';
+                        lerped++;
+                    }
+                    tokened++;
+                }
+                if (hw[k] != 'L') fix |= (uint8_t)(1u << k);
+                s_how[how_index(hw[k])]++;
+                v->x = x + t->dx + ox;
+                v->y = yy + t->dy + y;
+                v->reciprocal_z = 1.0 / (z > 1.0f ? z : 1.0f);
+                v->uv[0] = uv[k][0];
+                v->uv[1] = uv[k][1];
+                v->color[0] = (float)(t->rgb[k] & 255) / 255.0f;
+                v->color[1] = (float)((t->rgb[k] >> 8) & 255) / 255.0f;
+                v->color[2] = (float)((t->rgb[k] >> 16) & 255) / 255.0f;
+                v->color[3] = 1.0f;
+            }
+            if (t->skip) { /* the GPU rejects it in the newer frame: keep it while the older frame drew it */
+                int keep = !fix;
+                if (keep) {
+                    float lx = 1e9f, hx = -1e9f, ly = 1e9f, hy = -1e9f;
+                    for (int k = 0; k < 3; k++) {
+                        lx = fminf(lx, ogx[k]); hx = fmaxf(hx, ogx[k]);
+                        ly = fminf(ly, ogy[k]); hy = fmaxf(hy, ogy[k]);
+                    }
+                    keep = hx - lx <= 1023.0f && hy - ly <= 511.0f;
+                }
+                if (!keep) continue;
+            }
+            s_scr_near++;
+            if (s_hl && fix) {
+                m.flags &= ~PSX_PRESENTATION_TEXTURED;
+                m.semi = -1;
+                for (int k = 0; k < 3; k++) {
+                    o->vertices[k].color[0] = 1; o->vertices[k].color[1] = 0; o->vertices[k].color[2] = 0;
+                }
+            }
+            s_out_fix[n] = fix;
+            s_out_mat[n] = m;
+            n++;
+            continue;
+        }
         if (t->proj == 7 && t->near_z > 0) {
             ClipV cv[3], co[4];
             int behind = 0;
@@ -1481,7 +1587,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                 cv[k].c[2] = (float)((t->rgb[k] >> 16) & 255) / 255.0f;
                 behind |= cv[k].p.z < t->near_z;
             }
-            if (behind) {
+            if ((behind && t->gpu_clip) || t->sat) {
                 const int nv = clip_near(cv, t->near_z, co);
                 s_clip.tris++;
                 for (int k = 0; k < 3; k++) {
@@ -1805,6 +1911,14 @@ static int command(const char* args, char* reply, int cap) {
         s_hl = args[2] == '1';
         return snprintf(reply, (size_t)cap, "{\"hl\":%d}", s_hl);
     }
+    if (args && !strcmp(args, "pv"))
+        return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"cut\":%llu,"
+                        "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu}",
+                        (unsigned long long)s_pv.calls, (unsigned long long)s_pv.repeated,
+                        (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.cut,
+                        (unsigned long long)s_pv.render_failed, (unsigned long long)s_pv.screen2d,
+                        (unsigned long long)(s_pv.build_ns / 1000), (unsigned long long)(s_pv.gpu_ns / 1000),
+                        (unsigned long long)(s_pv.max_ns / 1000));
     if (args && !strcmp(args, "how")) {
         const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu,\"R\":%llu}",
                                (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],
@@ -1854,7 +1968,7 @@ static int command(const char* args, char* reply, int cap) {
         "\"last\":{\"seq\":%llu,\"tris\":%u,\"dropped\":%u,\"unsupported\":%u,\"area\":[%d,%d],"
         "\"proj_verts\":%u,\"tok_verts\":%u,\"ambiguous\":%u,\"staged\":%u,\"texture\":%llu,"
         "\"check\":%u,\"set\":%u,\"semi\":%u,\"flat\":%u,\"breaks\":%u},"
-        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},\"reproject\":{\"fits\":%llu,\"ok\":%llu,\"n\":%u,\"median\":%.3f},"
+        "\"native\":{\"verts\":%llu,\"moved\":%llu,\"far\":%llu,\"welded\":%llu},\"clip\":{\"tris\":%llu,\"out\":%llu,\"screen_near\":%llu},\"derived\":{\"tried\":%llu,\"rebuilt\":%llu},\"reproject\":{\"fits\":%llu,\"ok\":%llu,\"n\":%u,\"median\":%.3f},"
         "\"sub\":{\"calls\":%llu,\"ctx\":%llu,\"corners\":%llu,\"tagged\":%llu,\"unplaced\":%llu},"
         "\"provider\":{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"wide\":%llu,\"near\":%llu,\"fixed\":%llu,\"kept\":%llu,\"paired\":%llu,\"pair_moved\":%llu,\"no_pair\":%llu,\"screen2d\":%llu,\"wrong_area\":%llu,"
         "\"unsupported\":%llu,\"cut\":%llu,\"render_failed\":%llu,\"hold\":%d,\"verts\":%llu,\"lerped\":%llu,"
@@ -1872,7 +1986,7 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
         (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
-        (unsigned long long)s_clip.out, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep.n, (double)s_rep.median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
+        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep.n, (double)s_rep.median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
         (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
         (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,

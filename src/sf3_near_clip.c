@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define ID "sf3.near-clip"
 static int enabled;
@@ -60,9 +61,11 @@ static Proj project(const struct CPUState* cpu, uint32_t vaddr) {
                      (int16_t)psx_mod_read_half(vaddr + 4));
 }
 
+static uint32_t poly_v1, poly_s2, poly_ptr[4], poly_n, queued_attached;
 static void polygon(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     pend_n = 0;
+    poly_n = 0;
     if (!enabled)
         return;
     const uint32_t v1 = cpu->gpr[3], s2 = cpu->gpr[18];
@@ -72,6 +75,10 @@ static void polygon(struct CPUState* cpu, uint32_t pc) {
         ptr[3] = v1 + (psx_mod_read_word(v1 + 0x3b8) & 0xff) * 4;
         n = 4;
     }
+    poly_v1 = v1;
+    poly_s2 = s2;
+    memcpy(poly_ptr, ptr, sizeof ptr);
+    poly_n = n;
     pend_near = 0;
     for (unsigned i = 0; i < n; i++)
         pend_near |= saturated(psx_mod_read_word(ptr[i]));
@@ -124,6 +131,26 @@ static void link(struct CPUState* cpu, uint32_t pc) {
     pend_n = 0;
 }
 
+/* 8001F318 jal 8001FB90: the size test of a big near polygon. One that passes it is not linked here but
+ * subdivided later (0x800141DC -> FUN_8001FD38, source packet s3-52 for a quad, s3-40 for a triangle, as
+ * 8001F354 computes it), so link() never gave it records, saturated or not; without them its sub-quads get none
+ * either, and those the GPU's size limit rejects leave a hole beside the camera. Attach them to the packet now. */
+static void size_test(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled || !poly_n)
+        return;
+    static const uint32_t off[4] = {8, 0x14, 0x20, 0x2C};
+    const uint32_t pkt = cpu->gpr[19] - (poly_n == 4 ? 52u : 40u);
+    const double h = (uint16_t)cpu->gte_ctrl[26];
+    for (unsigned i = 0; i < poly_n; i++) {
+        const Proj p = pend_n ? pend[i] : project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));
+        queued_attached += (uint32_t)psx_mod_pgxp_attach_projection(pkt + off[i], psx_mod_read_word(pkt + off[i]),
+                                                                    (float)p.x, (float)p.y, (float)p.z,
+                                                                    (float)(h / 2));
+    }
+    pend_n = 0;
+}
+
 /* Second renderer (8001xxxx object/section path): RTPT at 80018EA4, SXY0-2
  * stored to s3+8, +0x14, +0x20 by 80018FDC..80018FE4; V0-V2 are still in the
  * GTE data registers 0-5 at 80018FE8. */
@@ -147,13 +174,17 @@ static void object_tri(struct CPUState* cpu, uint32_t pc) {
                                                                  (float)p.z, (float)(h / 2));
     }
 }
-/* Subdivision (FUN_8001FF00, recursive): splits a near textured polygon
+/* Subdivision (FUN_8001FECC, recursive): splits a near textured polygon
  * (source packet a0) into sub-quads (also FUN_80021588); corners are the source corners, edge
  * midpoints and the centre, built from the clamped SX/SY so they carry no
- * projection. At each sub-quad link (80020B3C / 80020BE8, sw s3,(a1)) place
- * every new corner on the source's 3x3 lattice by its texture coordinates
- * (the game halves those the same way) and attach the bilinear mix of the
- * source records: homogeneous coordinates are linear in 3D. */
+ * projection. At each sub-quad link (80020B3C / 80020BE8 / 80020C94 /
+ * 80020D48 / 800219A4 / 80021A50, sw s3,(a1)) place every new corner on the
+ * source's 3x3 lattice by its texture coordinates (the game halves those the
+ * same way) and attach the bilinear mix of the source records: homogeneous
+ * coordinates are linear in 3D. Every sub-quad gets records, saturated or
+ * not: a big one is subdivided again with itself as the source, and one the
+ * GPU's size limit would reject is drawn from its projection (gpu.c), which
+ * needs a record on every corner, or a hole opens beside the camera. */
 typedef struct {
     float x, y, z, near_z;
 } NcProj;
@@ -165,11 +196,6 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
         return;
     const uint32_t a0 = cpu->gpr[4], s3 = cpu->gpr[19];
     static const uint32_t xy[4] = {8, 0x14, 0x20, 0x2C}, uv[4] = {0xC, 0x18, 0x24, 0x30};
-    int sat = 0;
-    for (unsigned i = 0; i < 4; i++)
-        sat |= saturated(psx_mod_read_word(s3 + xy[i]));
-    if (!sat)
-        return;
     const int quad = (psx_mod_read_word(a0 + 4) >> 24 & 8) != 0;
     /* A polygon subdivided straight from the world renderer (call at 8001F318)
      * never passed a packet link: give it the records computed for it at
@@ -225,8 +251,8 @@ static int command(const char* args, char* reply, int cap) {
         psx_mod_set_near_clip(enabled);
     }
     return snprintf(reply, (size_t)cap,
-                    "{\"sub\":%u,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    sub_attached, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
+                    "{\"queued\":%u,\"sub\":%u,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    queued_attached, sub_attached, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
@@ -241,8 +267,11 @@ PSX_MOD_CONSTRUCTOR(sf3_register_near_clip) {
     for (unsigned i = 0; i < 3; i++)
         (void)psx_mod_register_instruction_plugin(ID, links[i], 0xAD130000u, link);
     (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_tri);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001F318u, 0x0C007EE4u, size_test);
     (void)psx_mod_register_instruction_plugin(ID, 0x80020B3Cu, 0xACB30000u, sub_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x80020BE8u, 0xACB30000u, sub_quad);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020C94u, 0xACB30000u, sub_quad);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80020D48u, 0xACB30000u, sub_quad);
     /* Sibling subdivision FUN_80021588 (same packet layout, recursive). */
     (void)psx_mod_register_instruction_plugin(ID, 0x800219A4u, 0xACB30000u, sub_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x80021A50u, 0xACB30000u, sub_quad);
