@@ -7,7 +7,7 @@
 #
 # Copies the exe and its staged runtime files (game.toml, game_options.toml, assets/, bios/, mods/bundled/), the
 # licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
-# (HOW_TO_RUN.txt and the remaining test .cmd files), writes VERSION.txt with the source revisions,
+# (HOW_TO_RUN.txt, the .cmd launchers and config.ini with the save-state hotkeys), writes VERSION.txt with the source revisions,
 # rebuilds the zip and checks that the exe imports only system DLLs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +22,7 @@ mkdir -p "$PKG/mods"
 cp "$EXE" "$BUILD/game.toml" "$BUILD/game_options.toml" "$PKG/"
 cp -R "$BUILD/assets" "$BUILD/bios" "$PKG/"
 cp -R "$BUILD/mods/bundled" "$PKG/mods/"
-cp "$ROOT"/packaging/windows/*.cmd "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$PKG/"
+cp "$ROOT"/packaging/windows/*.cmd "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$ROOT/packaging/windows/config.ini" "$PKG/"
 mkdir -p "$PKG/shaders" && cp "$ROOT"/shaders/*.pfx "$ROOT"/shaders/*.glsl "$PKG/shaders/"
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
@@ -36,7 +36,7 @@ done
 
 # Only Windows system DLLs and the UCRT may be imported; anything else would need bundling.
 extra=$(x86_64-w64-mingw32-objdump -p "$EXE" | awk '/DLL Name:/ {print $3}' | grep -viE \
-    '^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|winmm|ws2_32|imm32|setupapi|version|opengl32|bcrypt|comdlg32|dbghelp|dwmapi|uxtheme|hid|cfgmgr32|xinput1_4)\.dll$' || true)
+    '^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|winmm|ws2_32|imm32|setupapi|version|opengl32|bcrypt|comdlg32|dbghelp|dwmapi|uxtheme|hid|cfgmgr32|xinput1_4|d2d1|dwrite)\.dll$' || true)
 if [[ -n "$extra" ]]; then echo "exe imports non-system DLLs: $extra" >&2; exit 1; fi
 
 rm -f "$ZIP"

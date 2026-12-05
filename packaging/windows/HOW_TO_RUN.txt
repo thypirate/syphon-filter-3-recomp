@@ -6,8 +6,8 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
    (the bundled OpenBIOS is only a fallback).
 3. Press Play. Your choices are saved; next time just press Play.
 
-The defaults are the recommended setup: "Smooth" rendering, 4:3, in a
-window, camera wall collision on. Change anything in the launcher before you
+The defaults are the recommended setup: "Smooth" rendering at 1440p, 16:9,
+Smooth Motion at 60 fps, in a window, camera wall collision on. Change anything in the launcher before you
 press Play; settings apply on the next launch.
 
 Settings (in the launcher)
@@ -15,8 +15,9 @@ Settings (in the launcher)
   Settings > Display
     Fullscreen          borderless fullscreen usually has less input lag
     VSync               off by default (the game paces itself at 60 Hz)
-    Internal resolution 1080p / 1440p / 4k ... (4x = 960 lines until you
-                        choose). Pick the highest that still runs smoothly.
+    Internal resolution 1080p / 1440p / 4k ... ("Game default" = 1440p until
+                        you choose). Pick the highest that still runs
+                        smoothly; 1080p if 1440p stutters.
     Texture filtering, Dithering, Post-effect chain (.pfx)
     Picture preset      "Faithful" = the original PS1 look in one click
 
@@ -26,7 +27,7 @@ Settings (in the launcher)
     PGXP tuning > PGXP depth buffer   off by default (see below)
 
   Mods
-    Widescreen > Aspect ratio     4:3 (original) or 16:9. 16:9 widens 3D
+    Widescreen > Aspect ratio     16:9 (default) or 4:3 (original). 16:9 widens 3D
                                   gameplay; menus, briefings and movies stay
                                   4:3 and the HUD stays centred.
     Camera Wall Collision         on: the follow camera stays in front of
@@ -41,9 +42,18 @@ Settings (in the launcher)
                                   (experimental): corrected and slightly grown.
     Character Geometry > Weld seams
                                   closes thin slivers where parts meet
+    Character Geometry > Character depth test (experimental, off)
+                                  sorts a character's polygons, and the gun
+                                  it holds, by depth, for a gun that shows
+                                  through the leg in front of it
+    Draw Distance > Distance      Original (default); Far, Farther and
+                                  Maximum (experimental) push the fog out
+    Draw Distance > Distant characters: full model
+                                  on: far characters keep their full model
+                                  instead of the PS1's simpler one
     Near Wall Drawing, Fast Mission Loads   on by default
-    Smooth Motion > Frame rate    Original 20 fps (default) or Smooth 60 fps
-                                  (experimental): two in-between frames for
+    Smooth Motion > Frame rate    Smooth 60 fps (default) or Original 20 fps.
+                                  Smooth 60 fps draws two in-between frames for
                                   each game frame, so the world, characters,
                                   objects and HUD move at 60 fps. The game
                                   still runs at 20 fps (no added input lag).
@@ -87,7 +97,8 @@ ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
 plain GLSL, editable); unlike ReShade it only touches 3D pixels. ReShade
 does work on the OpenGL exe if you want your own effects on top.
 
-Updating: memory card saves always carry over to a new zip. Save states only
-load in the exact build that made them, so a newer zip refuses older save
-states. Save to the memory card at a checkpoint before you update. Copy
+Updating: memory card saves always carry over to a new zip. Save states carry
+over too, unless an update changes what a save state contains; then the newer
+zip refuses older save states, so save to the memory card at a checkpoint
+before you update to be safe. Copy
 settings.toml and the mods folder's state.toml to keep your settings.

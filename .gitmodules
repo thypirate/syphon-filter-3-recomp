@@ -2,3 +2,7 @@
 	path = psxrecomp
 	url = https://github.com/thypirate/psxrecomp.git
 	branch = feat/input-schedule
+[submodule "recomp-ui"]
+	path = recomp-ui
+	url = https://github.com/RetroPortingToolKit/recomp-ui.git
+	branch = master
