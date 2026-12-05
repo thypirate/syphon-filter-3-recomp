@@ -111,6 +111,7 @@ def capture(a, out):
             raise RuntimeError("title (state 4) not reached in 60 s")
         before = call(a.port, "savestate_status")
         r = call(a.port, "savestate", op="load", slot=a.slot)
+        f_load = call(a.port, "input_schedule_status").get("frame", 0)
         if not r.get("ok"):
             raise RuntimeError(f"savestate load refused: {r}")
         time.sleep(1.5)
@@ -122,9 +123,14 @@ def capture(a, out):
         info["state_after_load"] = state
         for args in a.mod_cmd + (["mark1"] if a.mark else []):  # e.g. "u0": the src/sf3_scene.c debug switches, for A/B in one build
             info.setdefault("mod_cmd", []).append(call(a.port, "mod_cmd", name="sf3_scene", args=args))
-        axes = {k: v for k, v in (("lx", a.lx), ("ly", a.ly)) if v is not None}
+        axes = {k: v for k, v in (("lx", a.lx), ("ly", a.ly), ("rx", a.rx), ("ry", a.ry), ("pad_type", a.pad_type)) if v is not None}
         call(a.port, "set_input", buttons=f"0x{a.buttons}", **axes)
-        time.sleep(a.settle)
+        if a.at_frames:  # same game moment in every run, whatever the load time
+            if not wait_for(lambda: call(a.port, "input_schedule_status").get("frame", 0) >= f_load + a.at_frames,
+                            120, step=0.005):
+                raise RuntimeError("--at-frames never reached")
+        else:
+            time.sleep(a.settle)
         seq0 = call(a.port, "present_shot_seq").get("seq")
         call(a.port, "present_shot", path=str(out / "burst"))
         if not wait_for(lambda: call(a.port, "present_shot_seq").get("seq") != seq0, 60):
@@ -209,10 +215,15 @@ def main():
     ap.add_argument("--buttons", default="FFEF", help="held pad mask, hex, active low (FFEF = up)")
     ap.add_argument("--lx", type=int)
     ap.add_argument("--ly", type=int)
+    ap.add_argument("--rx", type=int, help="right stick x 0..255 (0x80 centre)")
+    ap.add_argument("--ry", type=int)
+    ap.add_argument("--pad-type", type=int, help="set_input pad_type (-1 automatic)")
     ap.add_argument("--mode", choices=sorted(MODES), default="smooth")
     ap.add_argument("--res", default="720p", help="PSX_INTERNAL_RESOLUTION")
     ap.add_argument("--frames", type=int, default=240, help="burst length in presented frames (max 240)")
     ap.add_argument("--settle", type=float, default=1.0, help="seconds of held input before the burst")
+    ap.add_argument("--at-frames", type=int, default=0,
+                    help="start the burst this many vblanks after the savestate load (replaces --settle)")
     ap.add_argument("--port", type=int, default=4370)
     ap.add_argument("--env", action="append", default=[], metavar="K=V")
     ap.add_argument("--mod-cmd", action="append", default=[], metavar="ARGS",
