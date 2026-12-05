@@ -16,7 +16,9 @@ void main() {
     vec3 mn = min(c, min(min(n, s), min(e, w)));
     vec3 mx = max(c, max(max(n, s), max(e, w)));
     vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-    vec3 wgt = amp * (-1.0 / mix(8.0, 5.0, u_sharp));
+    // AMD's CAS never goes below a 1/8 lobe (-1/mix(8, 5, sharp)); here the lobe grows from 0, so u_sharp 0 is
+    // really off. Even the minimum lobe made small, far textures shimmer (a distant face's eyes and mouth).
+    vec3 wgt = amp * (-0.2 * clamp(u_sharp, 0.0, 1.0));
     vec3 r = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
     // Clarity: push luminance away from its blurred surroundings, strongest in mid-tones so blacks and
     // highlights are not crushed or clipped.
