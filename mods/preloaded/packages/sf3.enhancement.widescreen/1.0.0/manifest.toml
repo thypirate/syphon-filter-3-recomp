@@ -26,7 +26,7 @@ label = "Aspect ratio"
 description = "16:9 widens the 3D view; 4:3 is the original game."
 group = "Video"
 type = "choice"
-default = "4_3"
+default = "16_9"
 
 [[option.choice]]
 value = "4_3"
@@ -34,7 +34,7 @@ label = "4:3 (original)"
 
 [[option.choice]]
 value = "16_9"
-label = "16:9"
+label = "16:9 (default)"
 
 [[plugin]]
 feature = "widescreen"

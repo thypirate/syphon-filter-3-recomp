@@ -24,15 +24,15 @@ label = "Frame rate"
 description = "Original shows the PS1's 20 fps. Smooth 60 fps draws two in-between frames for each game frame (experimental; OpenGL only)."
 group = "Video"
 type = "choice"
-default = "original"
+default = "smooth"
 
 [[option.choice]]
 value = "original"
-label = "Original 20 fps (default)"
+label = "Original 20 fps"
 
 [[option.choice]]
 value = "smooth"
-label = "Smooth 60 fps (experimental)"
+label = "Smooth 60 fps (default)"
 
 [[plugin]]
 feature = "smooth-motion"

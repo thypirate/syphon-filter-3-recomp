@@ -58,14 +58,16 @@ overlay_region_floor = "0x10000"
 renderer = "opengl"
 aspect_ratio = "4:3"
 # Measured 2026-11-29 with scripts/perf_probe.py (gameplay, visible window, 60 Hz panel):
-#   internal_resolution 720p = 3x the 240-line native height; holds 60.0 fps. The player's own Internal
-#   resolution setting still wins (4x when none is saved), so a machine wanting 720p also saves it.
+#   internal_resolution 720p = 3x the 240-line native height; holds 60.0 fps.
+# 1440p since 2026-12-05 (the playtester's choice, with 16:9 and Smooth 60 fps, the mod defaults): a fresh
+#   profile starts on the launcher's "Game default", which is this value; the player's own Internal resolution
+#   setting still wins once saved (fork: psx_host_enh_set_title_resolution).
 #   vsync off: the runtime's wall-clock pacer keeps the 60 Hz cadence. With vsync on, the pacer and the
 #   driver both pace each frame: 54.7 fps and 7.2 ms blocked in the swap. Off: 60.0 fps, 0.55 ms.
 #   Cost: possible tearing. Modelled pad-read -> swap lag 25.5 ms -> 17.2 ms.
 # 1280 (was 960): the live test asked for a bigger picture; fullscreen launchers fill the display instead.
 window_width = 1280
-internal_resolution = "720p"
+internal_resolution = "1440p"
 supersample = 1.0
 antialiasing_mode = "off"
 dynamic_resolution = false
