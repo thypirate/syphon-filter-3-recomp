@@ -40,7 +40,10 @@ static int s_char_native = 0;
  * polygons among themselves (a pistol held at the hip no longer shows through the leg in front of it, which the
  * PS1's per-polygon ordering table gets wrong). The scenery keeps the PS1's painter order and never writes depth,
  * so none of the global depth buffer's artefacts (sky through the plane, bands across alleys) come back. */
-static int s_char_depth = 0; /* experimental, off by default: no fix confirmed yet, 1-px specks at jacket folds */
+/* Experimental, off by default. Game frames sort correctly since the runtime's mode 3 writes a batch's depth before
+ * its colour (Montana scientist, 2026-12-05). Smooth Motion's in-between frames (sf3_scene, presentation GPU) have
+ * no depth test yet and keep painter order, so at 60 fps every pixel the test changes flickers at 20 Hz. */
+static int s_char_depth = 0;
 static float s_expand = 0.35f;
 static int32_t s_frac_x, s_frac_y; /* 16.16 fraction in [0,1) for the model being drawn */
 static uint32_t s_anchor_draws;
@@ -79,6 +82,32 @@ static void anchor(struct CPUState* cpu, uint32_t a) {
     s_frac_x = (int32_t)((sx - floor(sx)) * 65536.0) & 0xFFFF;
     s_frac_y = (int32_t)((sy - floor(sy)) * 65536.0) & 0xFFFF;
     s_anchor_draws++;
+}
+
+/* Objects carried by a character (a held gun) are not part of its model: the object renderer FUN_80018d28 draws
+ * them (instance in the caller's $s4, its +0x18 = the character it is attached to, 0 for a free object; the object
+ * loop at 0x800119C8 gives such objects their own distance limit). With the depth test on, their triangles (one
+ * RTPT each, SXY stored to s3+8/+0x14/+0x20, all stored at 0x80018FE8) are marked too, so the gun sorts against the
+ * body holding it. Free objects (crates, doors, pickups) keep the PS1 order. Observed 2026-12-05 (fntrace, Kabul and
+ * Mine savestates): Lian's pistol and each henchman's gun are drawn here after all characters, into their owner's
+ * ordering-table entry (same a2 as the owner's FUN_800199d0 call), so the PS1 sorts a gun against the whole body as
+ * one unit; a pistol is 10 triangles whose 30 vertices all carry GTE depth and get marked. Without this, the
+ * character-only test could never move a gun behind a leg. */
+static int s_obj_attached, s_obj_depth = 1; /* debug: mod_cmd sf3_char o0 / o1 */
+static uint32_t s_attached_draws, s_attached_marked; /* objects drawn / vertices marked */
+static void object_entry(struct CPUState* cpu, uint32_t a) { /* 0x80018D28 */
+    (void)a;
+    s_obj_attached = s_char_depth && s_obj_depth && psx_mod_read_word(cpu->gpr[20] + 0x18u) != 0;
+    s_attached_draws += (uint32_t)s_obj_attached;
+}
+static void object_tri(struct CPUState* cpu, uint32_t a) { /* 0x80018FE8, after the triangle's three SXY stores */
+    (void)a;
+    if (!s_obj_attached) return;
+    const uint32_t p = cpu->gpr[19];
+    for (uint32_t off = 0x08; off <= 0x20; off += 0x0C) {
+        psx_mod_pgxp_mark_depth(p + off);
+        s_attached_marked += (uint32_t)pgxp_word_marked_depth(p + off, psx_mod_read_word(p + off));
+    }
 }
 
 static void after_a0(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x08); }
@@ -149,7 +178,9 @@ static int sf3_character_geometry_option_changed(const char* option_id, const ch
 
 #define ID "sf3.character-geometry"
 static int command(const char* args, char* reply, int cap) {
-    if (args && args[0] == 'd') { /* "d0" / "d1": character depth test */
+    if (args && args[0] == 'o') { /* "o0" / "o1": include objects attached to characters in the depth test */
+        s_obj_depth = args[1] == '1';
+    } else if (args && args[0] == 'd') { /* "d0" / "d1": character depth test */
         s_char_depth = args[1] == '1';
         psx_mod_set_selective_depth(s_char_depth);
     } else if (args && args[0] >= '0' && args[0] <= '3') {
@@ -159,9 +190,11 @@ static int command(const char* args, char* reply, int cap) {
         psx_mod_set_precise_expand(s_char_native == 2 ? s_expand : 0.0f);
     }
     return snprintf(reply, (size_t)cap,
-                    "{\"mode\":%d,\"name\":\"%s\",\"expand\":%.2f,\"weld\":%d,\"depth\":%d,\"culling\":%d,\"anchors\":%u}",
+                    "{\"mode\":%d,\"name\":\"%s\",\"expand\":%.2f,\"weld\":%d,\"depth\":%d,\"culling\":%d,\"anchors\":%u,"
+                    "\"attached_draws\":%u,\"attached_marked\":%u}",
                     s_char_native, k_mode_names[s_char_native <= 3 ? s_char_native : 0], s_expand,
-                    gpu_pgxp_weld_enabled(NULL), psx_mod_selective_depth_enabled(), pgxp_culling(), s_anchor_draws);
+                    gpu_pgxp_weld_enabled(NULL), psx_mod_selective_depth_enabled(), pgxp_culling(), s_anchor_draws,
+                    s_attached_draws, s_attached_marked);
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_character_geometry) {
     (void)psx_mod_register_command("sf3_char", command);
@@ -181,4 +214,6 @@ PSX_MOD_CONSTRUCTOR(sf3_register_character_geometry) {
     (void)psx_mod_register_instruction_plugin(ID, 0x8001BFE8u, 0xAE890014u, after_b1);   /* sw $t1,0x14($s4) */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001BFF0u, 0xA68A001Cu, after_b2);   /* sh $t2,0x1c($s4) */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001C09Cu, 0xAE980014u, after_c);    /* sw $t8,0x14($s4) */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80018D28u, 0x27BDFF94u, object_entry); /* object renderer entry */
+    (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_tri);   /* andi $at,$t7,0x20 */
 }
