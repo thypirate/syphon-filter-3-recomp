@@ -1,0 +1,57 @@
+# Check a published release: every Windows zip attached by scripts/release_zip.sh matches its .sha256 and holds no
+# disc image, memory card, save state, generated source or BIOS other than the bundled OpenBIOS. A failed run means
+# the release must be fixed (delete the bad asset, rebuild with scripts/release_zip.sh --publish).
+
+name: Check release
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to check (vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check ${{ github.event.release.tag_name || inputs.tag }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir assets && cd assets
+          gh release download "${TAG}" --pattern '*-windows-x64.zip*'
+          ls -la
+
+      - name: Checksums and contents
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(*-windows-x64.zip)
+          if [[ ${#zips[@]} -eq 0 ]]; then echo "::error::no *-windows-x64.zip asset"; exit 1; fi
+          for z in "${zips[@]}"; do
+            if [[ ! -f "${z}.sha256" ]]; then echo "::error::${z} has no .sha256"; exit 1; fi
+            sha256sum -c "${z}.sha256"
+            unzip -tq "${z}"
+            unzip -Z1 "${z}" > list.txt
+            grep -q '/SyphonFilter3_Recompiled\.exe$' list.txt || { echo "::error::${z}: no game exe"; exit 1; }
+            grep -q '/HOW_TO_RUN\.txt$' list.txt || { echo "::error::${z}: no HOW_TO_RUN.txt"; exit 1; }
+            if grep -iE '\.(cue|iso|img|chd|ccd|sub|mcd|mcr|pst|psxrpl)$|(^|/)(disc|saves|generated)/|(^|/)SCPH[^/]*$' list.txt; then
+              echo "::error::${z} holds disc, save or BIOS files"; exit 1
+            fi
+            if grep -iE '\.bin$' list.txt | grep -vE '(^|/)bios/openbios\.bin$'; then
+              echo "::error::${z} holds a .bin other than the bundled OpenBIOS"; exit 1
+            fi
+            echo "${z}: OK ($(wc -l < list.txt) files)"
+          done

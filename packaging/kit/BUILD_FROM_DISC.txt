@@ -5,8 +5,8 @@ that builds the game on your computer from YOUR OWN Syphon Filter 3 disc
 (USA, SCUS-94640). No game data, no recompiled game code and no BIOS image
 are included. Use a dump of a disc you own.
 
-Experimental work in progress: expect bugs. Only the Tokyo mission has been
-played end to end.
+Experimental: expect rough edges. The whole game has been played through,
+every mission, with no crashes.
 
 You need
   - a dump of the USA disc as BIN + CUE (single track). The build checks

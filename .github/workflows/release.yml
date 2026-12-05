@@ -1,4 +1,8 @@
-# Release: per-platform BUILD KITS for SyphonFilter3 Recompiled.
+# Build kits (manual): per-platform BUILD KITS for SyphonFilter3 Recompiled.
+#
+# Releases are the Windows zip, built and published locally by scripts/release_zip.sh (CI never has the disc).
+# This workflow no longer runs on tags; start it from the Actions tab (Run workflow) to attach build kits to a
+# release, or to test the kits without publishing.
 #
 # What ships, and why not the game itself. The recompiled game C is derived from the disc, so this repo never
 # commits generated/ and CI never has a disc or BIOS. Without that C no runner can link the game. The framework's
@@ -23,12 +27,9 @@
 # Needs: Settings > Actions > General > Workflow permissions may stay read-only; the release job asks for
 # contents: write itself. No secrets: the kits contain no executables, so there is nothing to sign.
 
-name: Release
+name: Build kits
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
