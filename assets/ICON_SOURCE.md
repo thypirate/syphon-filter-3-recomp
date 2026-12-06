@@ -31,6 +31,13 @@ noncommercial fan port with no affiliation with Sony or Bend Studio. The logo an
 cover are used only to identify the game the port runs, and they will be removed if
 the rights holder asks.
 
+## README and launcher cover
+
+`syphon-filter3_front.jpg` is the same 1024x1024 store cover, unedited. The README shows it as is. The launcher's
+box art, `launcher_assets/img/boxart.tga` (game CMakeLists.txt `LAUNCHER_BOXART`), is that cover scaled to 512x512
+and saved as an RLE TGA, nothing else changed:
+`python -I -c "from PIL import Image; Image.open('assets/syphon-filter3_front.jpg').convert('RGB').resize((512, 512), Image.LANCZOS).save('launcher_assets/img/boxart.tga', rle=True)"`.
+
 ## Regenerating
 
 `tools/icon/emblem.py COVER LOGO OUTDIR` builds the 1024 px masters from the store cover and logo above
