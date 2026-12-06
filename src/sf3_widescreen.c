@@ -51,7 +51,8 @@ static void sf3_widescreen_activate(void) {
     if (num * 9u > den * 16u) { num = 16u; den = 9u; }
     if (!psx_mod_set_fixed_display_aspect(num, den)) return;
     /* In-engine cutscenes draw their letterbox as two opaque black quads spanning -192..192 (the full 4:3
-     * width at the centred draw offset); widen them over the revealed margins. */
+     * width at the centred draw offset); widen them over the revealed margins. The photo view's viewfinder side
+     * masks (subtractive quads from past the screen edge to its window) are continued to the wide edges too. */
     psx_mod_set_widescreen_band_extension(1);
 }
 

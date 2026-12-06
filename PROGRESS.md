@@ -15,7 +15,7 @@ rewritten by hand. "Decomp" progress below therefore tracks two things:
 | Area | Status |
 |---|---|
 | Boots to title, menus, briefings, movies | ✅ |
-| Gameplay | 🟡 Tokyo played start to finish; Costa Rica, South Africa, Afghanistan, Ireland, Australia and Montana played in parts during playtests |
+| Gameplay | ✅ Every mission played start to finish on Windows, game beaten with no crashes |
 | Code compiled ahead of time | ✅ 10 682 native entries across the boot executable and 9 overlay images |
 | Code still interpreted in gameplay | ✅ Negligible: the game's object stubs only (~118 calls / 2 min) |
 | Level overlays covered | 🟡 GENERIC, JUNGLE3, ARENA1 done; AFRICA1 and AFRICA2 entry points still compiled at run time |
@@ -136,6 +136,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Launcher settings instead of `.cmd` files | 🟡 done; needs the `recomp-ui` submodule |
 | Release builds for Windows, Linux and macOS | 🟡 in progress |
 | Higher draw distance | 🟡 experimental option (fog start moved out, cell limit raised) |
+| Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |
 | 60 fps (Smooth Motion) | 🟡 experimental option: in-between frames for world, characters, objects, HUD; 4:3 and 16:9 |
 
 ## Next steps

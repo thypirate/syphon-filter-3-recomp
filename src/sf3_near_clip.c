@@ -184,32 +184,73 @@ static void object_tri(struct CPUState* cpu, uint32_t pc) {
  * coordinates are linear in 3D. Every sub-quad gets records, saturated or
  * not: a big one is subdivided again with itself as the source, and one the
  * GPU's size limit would reject is drawn from its projection (gpu.c), which
- * needs a record on every corner, or a hole opens beside the camera. */
+ * needs a record on every corner, or a hole opens beside the camera.
+ *
+ * The game draws a new corner at the screen midpoint of its parents with the
+ * midpoint of their texture coordinates, but that texel lies at the projection
+ * of the 3D midpoint: each piece maps the texture affinely to another place, so
+ * a straight line in a texture kinks at every piece border, and the kinks move
+ * as the pieces do (Tokyo hotel corridor: the long painting on the wall wobbled
+ * as Gabe walked past, at 20 fps and in between, perspective texturing or not).
+ * With geometry correction on, every new corner in front of the camera is also
+ * placed there (psx_mod_pgxp_place_vertex): the drawn source corners mixed with
+ * the weights times their depths, so an edge midpoint stays on the drawn edge,
+ * at the record's depth. The pieces then tile the source as one plane and the
+ * GPU textures them perspective-correct. sf3_scene.c draws them the same way. */
 typedef struct {
     float x, y, z, near_z;
 } NcProj;
 extern int pgxp_load_projection(uint32_t addr, uint32_t packed, NcProj* out);
-static uint32_t sub_attached, sub_skipped, sub_nosrc;
+extern int pgxp_peek_precise_vertex(uint32_t addr, uint32_t packet_word, int32_t int_x, int32_t int_y, int32_t* x16,
+                                    int32_t* y16);
+static uint32_t sub_attached, sub_skipped, sub_nosrc, sub_placed, sub_far;
+static int place_on = 1; /* debug: mod_cmd sf3_near p0 / p1 */
+static int place_max = 8; /* packet px; debug: mod_cmd sf3_near m<px> */
+/* The last sub-quad link handled, and which of its corners were placed: sf3_scene.c's hook at the same store asks,
+ * whichever of the two runs first. */
+static struct { uint32_t s3, a0, w[4]; uint8_t placed[4]; int valid; } s_last;
+static int32_t gpu_x11(uint32_t w) { return (int32_t)(w << 21) >> 21; }
+static int32_t gpu_y11(uint32_t w) { return (int32_t)(w << 5) >> 21; }
+static int gpu_saturated(uint32_t w) { /* a packet word (y at bit 16) */
+    const int32_t x = gpu_x11(w), y = gpu_y11(w);
+    return x == -1024 || x == 1023 || y == -1024 || y == 1023;
+}
 static void sub_quad(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
+    static const uint32_t xy[4] = {8, 0x14, 0x20, 0x2C}, uv[4] = {0xC, 0x18, 0x24, 0x30};
+    const uint32_t a0 = cpu->gpr[4], s3 = cpu->gpr[19];
+    uint32_t words[4];
+    for (unsigned i = 0; i < 4; i++)
+        words[i] = psx_mod_read_word(s3 + xy[i]);
+    if (s_last.valid && s_last.s3 == s3 && s_last.a0 == a0 && !memcmp(s_last.w, words, sizeof words))
+        return; /* already handled at this store */
+    s_last.valid = 1, s_last.s3 = s3, s_last.a0 = a0;
+    memcpy(s_last.w, words, sizeof words);
+    memset(s_last.placed, 0, sizeof s_last.placed);
     if (!enabled)
         return;
-    const uint32_t a0 = cpu->gpr[4], s3 = cpu->gpr[19];
-    static const uint32_t xy[4] = {8, 0x14, 0x20, 0x2C}, uv[4] = {0xC, 0x18, 0x24, 0x30};
     const int quad = (psx_mod_read_word(a0 + 4) >> 24 & 8) != 0;
     /* A polygon subdivided straight from the world renderer (call at 8001F318)
      * never passed a packet link: give it the records computed for it at
      * 8001ED80, if its visible corners match them. */
     NcProj src[4];
-    double su[4], sv[4];
+    double su[4], sv[4], dx[4], dy[4];
+    int drawn[4]; /* where the GPU draws the source corner, in front of the camera */
+    const int place = place_on && gte_geometry_correction_enabled();
     for (unsigned i = 0; i < 4; i++) {
         const unsigned k = (i == 3 && !quad) ? 0 : i; /* a triangle has no 4th corner (weight 0) */
-        if (!pgxp_load_projection(a0 + xy[k], psx_mod_read_word(a0 + xy[k]), &src[i])) {
+        const uint32_t w = psx_mod_read_word(a0 + xy[k]);
+        if (!pgxp_load_projection(a0 + xy[k], w, &src[i])) {
             sub_nosrc++;
             return;
         }
         const uint16_t t = psx_mod_read_half(a0 + uv[k]);
         su[i] = t & 0xff, sv[i] = t >> 8;
+        int32_t x16 = gpu_x11(w) * 65536, y16 = gpu_y11(w) * 65536;
+        drawn[i] = place && !gpu_saturated(w) && src[i].z >= src[i].near_z;
+        if (drawn[i])
+            (void)pgxp_peek_precise_vertex(a0 + xy[k], w, gpu_x11(w), gpu_y11(w), &x16, &y16);
+        dx[i] = x16, dy[i] = y16;
     }
     for (unsigned i = 0; i < 4; i++) {
         const uint16_t t = psx_mod_read_half(s3 + uv[i]);
@@ -238,26 +279,64 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
             continue;
         }
         const double* w = cw[bi];
-        double x = 0, y = 0, z = 0;
-        for (unsigned j = 0; j < 4; j++)
+        double x = 0, y = 0, z = 0, px = 0, py = 0, wz = 0;
+        int front = 1;
+        for (unsigned j = 0; j < 4; j++) {
             x += w[j] * src[j].x, y += w[j] * src[j].y, z += w[j] * src[j].z;
-        sub_attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + xy[i], psx_mod_read_word(s3 + xy[i]), (float)x,
-                                                                 (float)y, (float)z, src[0].near_z);
+            if (w[j] > 0) {
+                front &= drawn[j];
+                px += w[j] * src[j].z * dx[j], py += w[j] * src[j].z * dy[j], wz += w[j] * src[j].z;
+            }
+        }
+        const uint32_t word = words[i];
+        /* A source corner too: its copy here is a new word, and a placed source's position belongs to the source
+         * word alone (pgxp.cpp pv_copy), so the copy is placed where the source is drawn.
+         * Only near the game's own corner: next to the camera, where a parent is nearly in the camera plane, the two
+         * part by hundreds of pixels, and the game keeps or drops each piece by its own corners, so moved pieces
+         * there no longer meet the ones around them (holes in the wall beside the camera). The wobble is a few
+         * pixels: the 3D midpoint moves off the screen midpoint by |B - A| / 2 * |zA - zB| / (zA + zB). */
+        if (place && front && wz > 0) {
+            const int32_t x16 = (int32_t)lround(px / wz), y16 = (int32_t)lround(py / wz);
+            const int32_t lim = place_max * 65536;
+            if (labs((long)x16 - (long)gpu_x11(word) * 65536) <= lim && labs((long)y16 - (long)gpu_y11(word) * 65536) <= lim) {
+                psx_mod_pgxp_place_vertex(s3 + xy[i], word, x16, y16, (float)z);
+                s_last.placed[i] = 1;
+                sub_placed++;
+            } else
+                sub_far++;
+        }
+        sub_attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + xy[i], word, (float)x, (float)y, (float)z,
+                                                                 src[0].near_z);
     }
+}
+/* sf3_scene.c, at the same sub-quad link: was corner i of sub-quad s3 placed at its projection? It is drawn there
+ * then, so the in-betweens take the corner's homogeneous mix too. */
+int sf3_subdiv_corner_placed(struct CPUState* cpu, int i) {
+    sub_quad(cpu, 0);
+    return i >= 0 && i < 4 && s_last.placed[i];
 }
 static int command(const char* args, char* reply, int cap) {
     if (args && (args[0] == '0' || args[0] == '1')) {
         enabled = args[0] == '1';
         psx_mod_set_near_clip(enabled);
     }
+    if (args && args[0] == 'p' && (args[1] == '0' || args[1] == '1'))
+        place_on = args[1] == '1';
+    if (args && args[0] == 'm' && args[1] >= '0' && args[1] <= '9')
+        place_max = atoi(args + 1);
     return snprintf(reply, (size_t)cap,
-                    "{\"queued\":%u,\"sub\":%u,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    queued_attached, sub_attached, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
+                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
     enabled = !e || e[0] != '0';
     psx_mod_set_near_clip(enabled);
+    const char* p = getenv("SF3_SUBDIV_PLACE"); /* A/B: 0 = the game's screen-space corners */
+    place_on = !p || p[0] != '0';
+    const char* m = getenv("SF3_SUBDIV_PLACE_MAX");
+    if (m && m[0] >= '0' && m[0] <= '9')
+        place_max = atoi(m);
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_near_clip) {
     (void)psx_mod_register_activation_plugin(ID, activate);

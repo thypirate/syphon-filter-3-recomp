@@ -17,14 +17,32 @@ launcher.
   (widescreen, camera collision, character geometry) are now set in the launcher's Display, PGXP and Mods pages.
   They replace the Windows `Play_*.cmd` files, which are gone. The polish shader now ships in `shaders/` on
   every platform.
-- **Release kits.** Each tagged release publishes a Windows, Linux and macOS kit that builds the game from your
-  own disc (`BUILD_FROM_DISC.txt`). See `docs/RELEASING.md`.
+- **Whole game tested.** Every mission has been played start to finish on Windows and the game beaten with no
+  crashes.
+- **Windows releases.** Releases on GitHub are the ready-made Windows zip, with a SHA-256 checksum that GitHub
+  Actions verifies after publishing. Source kits for Windows, Linux and macOS can still be built on demand. See
+  `docs/RELEASING.md`.
+- **Distant characters keep their full model.** The PS1 drew characters far from the camera with a simpler model
+  (henchmen with about half the detail) and switched to the full one as they came closer, so they changed shape
+  and shading on the way. They now use the full model at any distance. Mods > Draw Distance > Distant characters:
+  full model turns it off; `SF3_FULL_MODELS=0` does the same for a test run. If a frame comes within 16 KB of
+  filling the game's drawing buffer, distant characters use the simpler model for the next second, so the game
+  cannot run out of room. The busiest scenes tested use about two thirds of the buffer.
 - **Character depth test (experimental, off by default).** Mods > Character Geometry > Character depth test
-  sorts each character's polygons by depth instead of the PS1's coarse order, aimed at a gun showing through
-  the leg in front of it. The scenery keeps the PS1's drawing order. Not yet confirmed to fix that case, and it can
-  leave single-pixel specks where clothing folds. `SF3_CHAR_DEPTH=1` turns it on for a test run.
+  sorts each character's polygons, and the gun the character holds, by depth instead of the PS1's coarse order,
+  aimed at a gun showing through the leg in front of it. Held guns are drawn separately from the body, so they are
+  included explicitly; loose objects and the scenery keep the PS1's drawing order. At 20 fps it now puts the
+  Montana scientist's pistol beside her leg (before, it never compared a character's own parts with each other).
+  Smooth Motion's in-between frames at 60 fps use it too, and it also works with night vision. It stays off by
+  default because a few pixels at Gabe's chin and collar still change in close-ups.
+  `SF3_CHAR_DEPTH=1` turns it on for a test run.
 
 ### Changed
+
+- **New defaults: 1440p, 16:9 and Smooth Motion at 60 fps.** These are the settings playtesting liked best (what
+  `Play_60fps_Test.cmd` with 1440p, Smooth and 16:9 picked). A fresh install now starts with them; Internal
+  resolution shows "Game default" until you choose another. Settings you already saved are kept. On a slower PC,
+  pick 1080p in Settings > Display.
 
 - **Characters now get the same smooth geometry as the world.** In Smooth mode, characters used to keep the PS1's
   original shape because full correction opened small black holes in faces. Those holes came from the game's
@@ -38,6 +56,67 @@ launcher.
   from the game's logo at small sizes and the game's cover art at large sizes. This covers the Windows
   executable, the game window and taskbar, and the Linux AppImage. The source is recorded in
   `assets/ICON_SOURCE.md`.
+
+- **The polish shader is lighter.** Sharpening and local contrast are now 0.15 and 0.10 (were 0.45 and 0.22), and a
+  sharpening strength of 0 now really turns sharpening off. The stronger settings made small, far textures
+  shimmer.
+
+### Removed
+
+- **The test launchers.** `launch.cmd`, `Playtest.cmd` and `Play_60fps_Test.cmd` are no longer in the Windows zip
+  or the build kit. Start the game with `SyphonFilter3_Recompiled.exe`: its launcher asks for the disc and BIOS
+  once and holds every setting.
+
+### Fixed
+
+- **Distant faces no longer flicker** (for example Mujari's face in the South Africa gold mine cutscene). The eyes,
+  brows and mouth of a far-away face changed shape from frame to frame. Two causes:
+  - The seam weld, which joins a face's parts in close-ups, also pulled together different points of small,
+    distant faces. It now only applies to triangles at least 4 pixels long.
+  - The polish shader's sharpening made the face's few pixels sparkle. In the same scene the face is now steadier
+    than in Classic mode.
+  - Some head points lost their sub-pixel position for whole frames and snapped to the PS1 pixel grid, cracking the
+    brow and moustache. Smooth mode now keeps every one of them (a PGXP fix in how SF3's packed vertices are read).
+  - The weld could still join two points that land on the same pixel but sit at different depths, such as an
+    eyelid and the eye behind it. It now only joins points at the same depth. What is left is the face's own
+    animation.
+- **The left stick reaches full speed.** A full push only reached about 72% of a real DualShock's range, so Gabe
+  often walked when the stick was pushed most of the way. The stick now covers the DualShock's full range: a small
+  push walks and about 80% of the way runs.
+- **Photo view sides stay black in 16:9.** In the camera view the black frame covered only the 4:3 picture, so the
+  scene showed through at both sides.
+- **Night vision no longer stretches characters at 60 fps**, and the character depth test now works with it.
+- **Paintings and big textured walls stay straight.** The game splits large textured surfaces near the camera into
+  pieces and put each new corner at the screen midpoint of its neighbours, which is not where perspective puts it,
+  so a painting's border bent at every piece edge and the bends moved as the camera did (Tokyo hotel corridor).
+  New corners are now placed where perspective puts them, when that is within 8 pixels of the game's own corner.
+- **Faces keep their own skin at 60 fps.** The game copies each character's face into one shared slot just before
+  drawing that character. Smooth Motion's in-between frames read the slot as the last character left it, so a
+  guard could get another character's pale face on two frames out of three. They now use each face's own copy.
+- **Legs stay whole while walking at 60 fps.** In-between frames drew only the triangles the newer game frame had
+  kept facing the camera, so the calf and the back of the knee opened up as a leg swung, and a shoe sole could
+  show over the calf. They now draw the triangles of both frames that face the camera at that moment.
+- **Steadier aiming reticle at 60 fps.** In-between frames paired the reticle's lines with lines of other sizes
+  and directions, drawing thin slivers and doubled brackets. Each line now pairs only with a line of the same
+  shape. While the reticle shrinks onto a target an in-between can still show a mix of two bracket sizes.
+- **No slivers along door frames at 60 fps.** Strafing past a door frame (Tokyo hotel) could show a thin light
+  sliver, and two doorway corners could open small holes, in the in-between frames.
+- **Ground seams that flickered while running** (convoy mission). Ground pieces near the camera were sometimes drawn
+  without perspective-correct texturing in the game's own frames but with it in Smooth Motion's in-between frames, so
+  seams appeared on every third frame. The same PGXP fix removes most of those pieces, and the in-between frames now
+  texture each piece exactly like the game frame.
+- **Characters no longer stretch while turning at 60 fps.** With Smooth Motion on, the shoulder, head or an arm
+  could shoot out into a spike for one frame while the player spun the camera. A few points where two body parts
+  meet were treated as uncertain and pushed along with the camera's motion instead of following the body. They
+  now follow the body, and each in-between frame starts from exactly what the game frame drew.
+- **No more one-frame black strips at the screen edge at 60 fps.** Turning next to a wall could leave a black
+  wedge at the edge of an in-between frame where a near wall had just left the view.
+- **Photo view black bars no longer flicker at 60 fps.** While the camera view's bars faded in or out, their ends
+  were drawn 4:3-wide in Smooth Motion's in-between frames and full-width in the game's own frames.
+- **The launcher is back in the Windows zip.** Builds made on Windows had been built without it, so the game
+  started straight away and the Settings and Mods pages could not be reached.
+- **Save states survive updates.** A save state used to stop loading after any change to the renderer, so most
+  builds orphaned the previous ones. Now only a change to what a save state contains retires older ones.
 
 ## 2026-12-03
 

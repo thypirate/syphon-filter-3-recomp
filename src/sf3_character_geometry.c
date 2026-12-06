@@ -41,14 +41,17 @@ static int s_char_native = 0;
  * PS1's per-polygon ordering table gets wrong). The scenery keeps the PS1's painter order and never writes depth,
  * so none of the global depth buffer's artefacts (sky through the plane, bands across alleys) come back. */
 /* Experimental, off by default. Game frames sort correctly since the runtime's mode 3 writes a batch's depth before
- * its colour (Montana scientist, 2026-12-05). Smooth Motion's in-between frames (sf3_scene, presentation GPU) have
- * no depth test yet and keep painter order, so at 60 fps every pixel the test changes flickers at 20 Hz. */
+ * its colour (Montana scientist, 2026-12-05). Smooth Motion's in-between frames (sf3_scene) carry the same marks and
+ * depth into the presentation GPU, which applies the same test (PSX_PRESENTATION_DEPTH), so at 60 fps the in-betweens
+ * occlude like the game frames around them (before, they kept painter order and the changed pixels flickered at
+ * 20 Hz). Night vision's flat-coloured layers keep painter order (after_c). Still not default: a few chin/collar
+ * pixels where low-poly parts interpenetrate sort differently from the PS1 (2026-12-05). */
 static int s_char_depth = 0;
 static float s_expand = 0.35f;
 static int32_t s_frac_x, s_frac_y; /* 16.16 fraction in [0,1) for the model being drawn */
 static uint32_t s_anchor_draws;
 
-static void forget(struct CPUState* cpu, uint32_t off) {
+static void place(struct CPUState* cpu, uint32_t off, int depth) {
     const uint32_t addr = cpu->gpr[S4] + off;
     if (s_char_native == 1)
         psx_mod_pgxp_snap_keep_depth(addr); /* PS1 shape, perspective-correct textures */
@@ -61,9 +64,10 @@ static void forget(struct CPUState* cpu, uint32_t off) {
         else
             psx_mod_pgxp_set_position(addr, w, x * 65536 + s_frac_x, y * 65536 + s_frac_y);
     }
-    if (s_char_depth)
+    if (depth)
         psx_mod_pgxp_mark_depth(addr); /* after the mode: set_position and snap rebuild the shadow */
 }
+static void forget(struct CPUState* cpu, uint32_t off) { place(cpu, off, s_char_depth); }
 /* At the start of a character draw (first RTPT of the model), project the model origin (the
  * GTE translation) exactly; its fractional screen position is the model's shared shift. */
 static void anchor(struct CPUState* cpu, uint32_t a) {
@@ -116,7 +120,17 @@ static void after_a2(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x
 static void after_b0(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x08); }
 static void after_b1(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x10); }
 static void after_b2(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x18); }
-static void after_c(struct CPUState* cpu, uint32_t a) { (void)a; forget(cpu, 0x08); forget(cpu, 0x0C); forget(cpu, 0x10); }
+/* Layout c is the flat path (s5 & 0x10): night vision's flat-coloured silhouettes, which the game sends again in the
+ * next frames as a trail (sf3_scene.c bind()), the newest layer last. Depth tested, the layers (the same body in
+ * the poses of three frames, at nearly the same depth) sorted per pixel against each other and which colour showed
+ * changed every game frame (convoy, cards3 slot 2). The PS1's painter order keeps the newest on top, so these
+ * vertices are not marked; nothing inside one flat layer needs sorting. */
+static uint32_t s_flat_tris; /* flat-path triangles built (debug reply "flat") */
+static void after_c(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    place(cpu, 0x08, 0); place(cpu, 0x0C, 0); place(cpu, 0x10, 0);
+    s_flat_tris++;
+}
 
 static const char* const k_mode_names[] = {"corrected", "original", "smooth", "anchored"};
 
@@ -191,10 +205,10 @@ static int command(const char* args, char* reply, int cap) {
     }
     return snprintf(reply, (size_t)cap,
                     "{\"mode\":%d,\"name\":\"%s\",\"expand\":%.2f,\"weld\":%d,\"depth\":%d,\"culling\":%d,\"anchors\":%u,"
-                    "\"attached_draws\":%u,\"attached_marked\":%u}",
+                    "\"attached_draws\":%u,\"attached_marked\":%u,\"flat\":%u}",
                     s_char_native, k_mode_names[s_char_native <= 3 ? s_char_native : 0], s_expand,
                     gpu_pgxp_weld_enabled(NULL), psx_mod_selective_depth_enabled(), pgxp_culling(), s_anchor_draws,
-                    s_attached_draws, s_attached_marked);
+                    s_attached_draws, s_attached_marked, s_flat_tris);
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_character_geometry) {
     (void)psx_mod_register_command("sf3_char", command);
