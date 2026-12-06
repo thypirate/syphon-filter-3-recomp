@@ -88,6 +88,13 @@ launcher.
 
 ### Fixed
 
+- **Helicopter rotor blades look right at 60 fps.** A rotor turns about 60 degrees between two game frames, and
+  Smooth Motion's in-between frames moved each blade corner in a straight line instead of along its circle: the
+  blades cut across the rotor disc and a blade passing near the camera became a grey slab across the screen. The
+  in-between frames now turn a spinning part about its axis, so the blades keep their shape; a rotor right over
+  the camera is shown as the next game frame has it (it then steps at the game's own 20 per second). A stopped
+  rotor's near blade also lost a thin dark crack: pieces of geometry split near the camera were placed partly at
+  whole pixels and partly precisely, and now every corner that can be placed precisely is.
 - **The camera no longer goes inside Logan when he drops off a ledge.** With camera collision on, the camera
   treated the rifle Logan carries as part of the scenery. Dropping off a catwalk, the
   rifle was drawn a little away from him and the camera took it for a wall right behind him: for about a second

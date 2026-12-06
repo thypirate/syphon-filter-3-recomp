@@ -34,7 +34,8 @@
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
  * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | u0/u1 underlay | lists | untagged L | copies |
  * c0/c1 copy-aware textures |
- * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites]. */
+ * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites |
+ * spin0/spin1/spinf0/spinf1/spinu0/spinu1/spind0/spind1/spinw0/spinw1/spin spinning parts (spin_fit), spindump GRP PATH, spinwatch GRP PATH]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -65,12 +66,26 @@ static uint64_t mix(uint64_t h, uint64_t v) {
     return h;
 }
 static uint32_t s_room, s_room_a3, s_actor_inst, s_obj_inst, s_obj_model;
+/* The projection's focal lengths in pixels for x and y. SF3 scales its matrices' first two rows against the third
+ * (H is 38 in Colombia, the screen's focal length about 250): f = H |row| / |row 3| undoes that, so (x/f, y/f, z)
+ * is the true view space, where a turning part keeps its shape (spin_fit). */
+static void gte_focal(const struct CPUState* cpu, float f[2]) {
+    const uint32_t* c = cpu->gte_ctrl;
+    const double r[9] = {(int16_t)c[0], (int16_t)(c[0] >> 16), (int16_t)c[1], (int16_t)(c[1] >> 16), (int16_t)c[2],
+                         (int16_t)(c[2] >> 16), (int16_t)c[3], (int16_t)(c[3] >> 16), (int16_t)c[4]};
+    const double n2 = sqrt(r[6] * r[6] + r[7] * r[7] + r[8] * r[8]), h = (double)(c[26] & 0xFFFFu);
+    f[0] = f[1] = 0;
+    if (n2 < 1) return;
+    f[0] = (float)(h * sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) / n2);
+    f[1] = (float)(h * sqrt(r[3] * r[3] + r[4] * r[4] + r[5] * r[5]) / n2);
+}
 static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; } s_tag;
 
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine, world, sprite; } SrcV; /* nz: projection near plane; affine:
+typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint8_t affine, world, sprite; } SrcV; /* nz: projection near
+ * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine:
  * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
  * sprite_sort) */
 
@@ -213,6 +228,8 @@ static void world_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x8001E8AC */
     const uint64_t base = mix(mix(0x57, s_room), s_room_a3);
     for (uint32_t k = 0; k < 3; k++) {
         SrcV v = gte_vertex(cpu, k, vkey(cpu, base, k));
+        v.grp = (uint32_t)(base >> 32) | 1u;
+        gte_focal(cpu, v.f);
         v.world = 1; /* static level geometry: moves on screen only with the camera (rep_fit) */
         cache_put(cpu->gpr[T2] + 8 * k, &v);
     }
@@ -246,7 +263,9 @@ static void actor_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x8001B350 / 0x800
     if (!on()) return;
     const uint64_t base = mix(0x41, s_actor_inst);
     for (uint32_t k = 0; k < 3; k++) {
-        const SrcV v = gte_vertex(cpu, k, mix(base, cpu->gpr[FP] + 8 * k));
+        SrcV v = gte_vertex(cpu, k, mix(base, cpu->gpr[FP] + 8 * k));
+        v.grp = (uint32_t)(base >> 32) | 1u;
+        gte_focal(cpu, v.f);
         cache_put(cpu->gpr[T9] + 8 * k, &v);
         trail_stage(&v);
     }
@@ -277,7 +296,11 @@ static void object_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x80018EA8 */
     (void)a;
     if (!on()) return;
     const uint64_t base = mix(mix(0x4F, s_obj_inst), s_obj_model);
-    for (uint32_t k = 0; k < 3; k++) s_face[k] = gte_vertex(cpu, k, vkey(cpu, base, k));
+    for (uint32_t k = 0; k < 3; k++) {
+        s_face[k] = gte_vertex(cpu, k, vkey(cpu, base, k));
+        s_face[k].grp = (uint32_t)(base >> 32) | 1u;
+        gte_focal(cpu, s_face[k].f);
+    }
 }
 static void object_pkt(struct CPUState* cpu, uint32_t a) { /* 0x80018FE8 */
     (void)a;
@@ -423,6 +446,9 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
             }
         }
         d.world = (uint8_t)world;
+        d.grp = s_sub.v[0].grp;
+        d.f[0] = s_sub.v[0].f[0];
+        d.f[1] = s_sub.v[0].f[1];
         if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
         else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; }
         else {
@@ -483,6 +509,8 @@ typedef struct {
     uint32_t addr;             /* debug: the address of the packet's command word (polygons) */
     uint8_t sprite;            /* bit k: corner k is an effect sprite's (sprite_sort): its colour is interpolated too */
     uint8_t sprite_life;       /* SPR_FIRST / SPR_LAST: the first / last game frame of the sprite's particle's life */
+    uint32_t grp;              /* the drawing call's instance of its tagged corners (SrcV.grp; 0: none) */
+    float f[2];                /* and its projection's focal lengths (gte_focal) */
 } Tri;
 typedef struct {
     _Atomic uint64_t seq;      /* frame number; changes when the slot is reused */
@@ -649,6 +677,11 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
             if (b.nz > t->near_z) t->near_z = b.nz;
             if (b.affine) t->affine = 1;
             if (b.world) t->world |= (uint8_t)(1u << k);
+            if (b.grp) {
+                t->grp = b.grp;
+                t->f[0] = b.f[0];
+                t->f[1] = b.f[1];
+            }
             if (b.sprite) {
                 t->sprite |= (uint8_t)(1u << k);
                 t->sprite_life |= (uint8_t)(b.sprite & (SPR_FIRST | SPR_LAST));
@@ -1970,16 +2003,392 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
     return 'T';
 }
 static int has_old(char c) { return c == 'L' || c == 'D' || c == 'R'; }
+/* Spinning parts. A vertex's in-between position is a straight line from its older to its newer position (the
+ * homogeneous projection is linear in view space). That is the motion of anything that moves straight, and of the
+ * level under a turning camera to within a percent. A helicopter's rotor turns about 60 degrees per game frame
+ * (Colombia landing zone, analysis/heli): on the straight line between two positions that far round its circle, a
+ * blade cuts across the disc and comes out shorter and swung, and a blade sweeping over the camera (the second
+ * helicopter's rotor disc covers the camera) came down across the screen as a huge grey slab. Each drawing call's
+ * vertices (Tri.grp: a room instance of the world renderer, an object or character instance) are fitted with one
+ * rigid motion from the older frame to the newer one in view space (X = x/fx, Y = y/fy, Z: the projection undone
+ * with gte_focal; Horn's quaternion fit, which a flat rotor also determines; the corners the game subdivides near the
+ * camera are no model points and are left out, spin_derived). When the fit puts every vertex within SPIN_MAX_REL of
+ * its size (and a pixel) of where the newer frame has it (one rigid part) and turns it by more than SPIN_MIN_ANGLE,
+ * the in-between turns the part about that rotation's axis by alpha of the angle and moves it along the axis by
+ * alpha of the shift (the screw motion between the two frames): its vertices stay on their circles. They are
+ * placed from the newer frame's position (the fit's older position, within SPIN_MAX_REL of the older frame's), so
+ * the last in-between leads exactly into the next game frame. The level under an ordinary camera turn stays below
+ * the angle and is interpolated as before. Debug: spin0 / spin1, spin, spindump GRP PATH, spinwatch GRP PATH. */
+#define SPIN_CAP 512u
+#define SPIN_MIN_ANGLE 0.35 /* rad, 20 degrees: the straight line's midpoint is 1.5% short of the circle */
+#define SPIN_MIN_VERTS 6u
+#define SPIN_MAX_REL 0.01 /* the fit's largest error: 1% of the part's spread (rms distance from its centre), plus a pixel
+                            * at the vertex's depth (without geometry correction the corners are whole-pixel words) */
+typedef struct {
+    uint32_t grp, n, nv;
+    double so[3], sn[3], son[3][3]; /* view space: sums of older, newer, older * newer^T */
+    double soo, th, err, emax, spread, fx, fy; /* soo: sum of |older|^2 */
+    int ok;
+    int near; /* turned in between, it comes beside the camera: drawn as the newer frame has it (spin_near) */
+    double r[3][3], t[3], u[3], x0[3], tpar;
+} Spin;
+static Spin s_spin[SPIN_CAP];
+static uint32_t s_nspin;
+static uint64_t s_spin_old, s_spin_nw;
+static int s_spin_on = 1; /* debug: mod_cmd sf3_scene spin0 / spin1 */
+static int s_spin_far = 1; /* debug: spinf0 / spinf1 (render_pair's far path) */
+static int s_spin_under = 1; /* debug: spinu0 / spinu1 (underlay) */
+static int s_spin_drop = 1; /* debug: spind0 / spind1 (render_pair: untextured pieces the GPU would drop) */
+static int s_spin_word = 1; /* debug: spinw0 / spinw1 (render_pair: the game's own near-plane corners, spin_word) */
+static int s_spin_hold = 1; /* debug: spinh0 / spinh1 (spin_near: a part turning beside the camera is drawn as the
+                             * newer frame has it) */
+static struct { uint64_t fits, spun, verts, clipped, dropped, words, under, near, path[4]; } s_spins; /* path: debug, spinning triangles drawn by
+ * render_pair's screen-space path (far), affinely subdivided, from projections, other */
+static Spin* spin_find(uint32_t grp, int add) {
+    if (!grp) return NULL;
+    uint32_t h = (grp * 2654435761u) & (SPIN_CAP - 1);
+    for (uint32_t n = 0; n < SPIN_CAP; n++, h = (h + 1) & (SPIN_CAP - 1)) {
+        Spin* g = &s_spin[h];
+        if (g->grp == grp) return g;
+        if (!g->grp) {
+            if (!add || s_nspin >= SPIN_CAP / 2) return NULL;
+            memset(g, 0, sizeof *g);
+            g->grp = grp;
+            s_nspin++;
+            return g;
+        }
+    }
+    return NULL;
+}
+static const Spin* spin_of(const Tri* t) {
+    const Spin* g = s_spin_on ? spin_find(t->grp, 0) : NULL;
+    return g && g->ok == 1 ? g : NULL;
+}
+static int spin_near(const Tri* t) {
+    const Spin* g = s_spin_hold ? spin_of(t) : NULL;
+    return g && g->near;
+}
+/* The older frame's projection of a corner (its own triangle's, else the vertex's; not the drawn position), view
+ * space. */
+static int spin_pair(const Rec* old, const Tri* t, int k, double o[3], double p[3]) { /* f: the older frame's too */
+    if (!t->tok[k] || fabsf(t->p[k].z) < 1.0f) return 0;
+    P3 q;
+    int got = 0;
+    const Tri* ot = otri_find(old, t);
+    for (int j = 0; ot && j < 3 && !got; j++)
+        if (ot->tok[j] == t->tok[k]) {
+            if (fabsf(ot->f[0] - t->f[0]) > 0.01f * t->f[0] || fabsf(ot->f[1] - t->f[1]) > 0.01f * t->f[1]) return 0;
+            q = ot->p[j];
+            q.x += (float)(ot->dx - t->dx) * q.z;
+            q.y += (float)(ot->dy - t->dy) * q.z;
+            got = 1;
+        }
+    if (!got) {
+        const uint32_t hh = map_find(old, t->tok[k]);
+        if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1) return 0;
+        q = old->val[hh];
+        float dx, dy;
+        old_offset(old, hh, t, &dx, &dy);
+        q.x += dx * q.z;
+        q.y += dy * q.z;
+    }
+    if (fabsf(q.z) < 1.0f || !t->f[0] || !t->f[1]) return 0;
+    o[0] = q.x / t->f[0]; o[1] = q.y / t->f[1]; o[2] = q.z;
+    p[0] = t->p[k].x / t->f[0]; p[1] = t->p[k].y / t->f[1]; p[2] = t->p[k].z;
+    return 1;
+}
+/* A corner the game made by subdividing (sub_link): no point of the part's model, and its tag is no promise of the
+ * same point in the older frame (the subdivision follows the screen). Left out of the fit; spin_point rebuilds it. */
+static int spin_derived(const Rec* nw, const Tri* t, int k) { return t->tok[k] && deriv_find(nw, t->tok[k]); }
+static void jacobi4(double a[4][4], double v[4][4]) { /* symmetric: eigenvalues on a's diagonal, vectors in v's columns */
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) v[i][j] = i == j;
+    for (int sweep = 0; sweep < 32; sweep++) {
+        double off = 0;
+        for (int i = 0; i < 4; i++)
+            for (int j = i + 1; j < 4; j++) off += a[i][j] * a[i][j];
+        if (off < 1e-30) break;
+        for (int p = 0; p < 4; p++)
+            for (int q = p + 1; q < 4; q++) {
+                if (fabs(a[p][q]) < 1e-300) continue;
+                const double th = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+                const double tt = (th >= 0 ? 1 : -1) / (fabs(th) + sqrt(th * th + 1));
+                const double c = 1 / sqrt(tt * tt + 1), s = tt * c;
+                for (int k = 0; k < 4; k++) { /* columns p, q */
+                    const double kp = a[k][p], kq = a[k][q];
+                    a[k][p] = c * kp - s * kq;
+                    a[k][q] = s * kp + c * kq;
+                }
+                for (int k = 0; k < 4; k++) { /* rows p, q */
+                    const double pk = a[p][k], qk = a[q][k];
+                    a[p][k] = c * pk - s * qk;
+                    a[q][k] = s * pk + c * qk;
+                }
+                for (int k = 0; k < 4; k++) {
+                    const double kp = v[k][p], kq = v[k][q];
+                    v[k][p] = c * kp - s * kq;
+                    v[k][q] = s * kp + c * kq;
+                }
+            }
+    }
+}
+/* debug "spinwatch GRP PATH": the next pair whose fit of GRP fails (ok 0 with 6 corners), written to PATH. */
+static uint32_t s_watch_grp;
+static char s_watch_path[512];
+static void spin_watch(const Rec* old, const Rec* nw) {
+    if (!s_watch_grp) return;
+    Spin* g = spin_find(s_watch_grp, 0);
+    if (!g || g->ok || g->n < SPIN_MIN_VERTS) return;
+    FILE* f = fopen(s_watch_path, "w");
+    s_watch_grp = 0;
+    if (!f) return;
+    fprintf(f, "seq %llu/%llu n %u nv %u th %.2f err %.3f emax %.3f spread %.1f f %.1f %.1f\n",
+            (unsigned long long)atomic_load(&old->seq), (unsigned long long)atomic_load(&nw->seq), g->n, g->nv,
+            g->th * 57.29578, g->err, g->emax, g->spread, g->fx, g->fy);
+    for (uint32_t i = 0; i < nw->ntris; i++) {
+        const Tri* t = &nw->tris[i];
+        if (t->grp != g->grp) continue;
+        fprintf(f, "tri %u proj %u zero %u aff %u far %u gpuclip %u sat %u nz %.1f ax %d\n", i, t->proj, t->zero, t->affine,
+                t->far, t->gpu_clip, t->sat, (double)t->near_z, t->ax == nw->ax && t->ay == nw->ay);
+        for (int k = 0; k < 3; k++) {
+            double o[3] = {0, 0, 0}, p[3] = {0, 0, 0}, e = -1;
+            const int pr = spin_pair(old, t, k, o, p);
+            if (pr && g->th > 0) {
+                double q[3];
+                for (int r = 0; r < 3; r++) q[r] = g->r[r][0] * o[0] + g->r[r][1] * o[1] + g->r[r][2] * o[2] + g->t[r];
+                e = sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])) /
+                    (SPIN_MAX_REL * g->spread + fabs(p[2]) / g->fx);
+            }
+            fprintf(f, "  v %016llX d%d pr%d o %.2f %.2f %.2f n %.2f %.2f %.2f raw %.1f %.1f %.1f e %.2f\n",
+                    (unsigned long long)t->tok[k], t->tok[k] && deriv_find(nw, t->tok[k]) ? 1 : 0, pr, o[0], o[1], o[2], p[0],
+                    p[1], p[2], (double)t->p[k].x, (double)t->p[k].y, (double)t->p[k].z, e);
+        }
+    }
+    fclose(f);
+}
+static void spin_turn(const Spin* g, const P3* p, double alpha, P3* out);
+static void spin_fit(const Rec* old, const Rec* nw) {
+    const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
+    if (s_spin_old == os && s_spin_nw == ns) return;
+    s_spin_old = os;
+    s_spin_nw = ns;
+    memset(s_spin, 0, sizeof s_spin);
+    s_nspin = 0;
+    s_spins.fits++;
+    for (uint32_t i = 0; i < nw->ntris; i++) { /* sums per drawing call (a shared corner counts once per triangle) */
+        const Tri* t = &nw->tris[i];
+        if (!t->grp || t->proj != 7 || t->zero || t->affine || t->ax != nw->ax || t->ay != nw->ay) continue;
+        Spin* g = spin_find(t->grp, 1);
+        if (!g) continue;
+        if (!g->nv) { g->fx = t->f[0]; g->fy = t->f[1]; }
+        else if (g->fx != t->f[0] || g->fy != t->f[1]) g->fx = 0; /* one projection per part */
+        for (int k = 0; k < 3; k++) {
+            double o[3], p[3];
+            if (spin_derived(nw, t, k)) continue;
+            g->nv++;
+            if (!spin_pair(old, t, k, o, p)) continue;
+            g->n++;
+            g->soo += o[0] * o[0] + o[1] * o[1] + o[2] * o[2];
+            for (int r = 0; r < 3; r++) {
+                g->so[r] += o[r];
+                g->sn[r] += p[r];
+                for (int c = 0; c < 3; c++) g->son[r][c] += o[r] * p[c];
+            }
+        }
+    }
+    for (uint32_t h = 0; h < SPIN_CAP; h++) {
+        Spin* g = &s_spin[h];
+        /* Most of the part's corners paired: a part that only partly has an older frame is left alone. */
+        if (!g->grp || !g->fx || g->n < SPIN_MIN_VERTS || g->n * 4 < g->nv * 3) continue;
+        const double n = g->n;
+        double co[3], cn[3], s[3][3];
+        for (int r = 0; r < 3; r++) { co[r] = g->so[r] / n; cn[r] = g->sn[r] / n; }
+        g->spread = sqrt(fmax(1e-9, g->soo / n - (co[0] * co[0] + co[1] * co[1] + co[2] * co[2])));
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) s[r][c] = g->son[r][c] - n * co[r] * cn[c];
+        /* Horn (1987): the rotation's quaternion is the eigenvector of the largest eigenvalue. */
+        double a[4][4] = {
+            {s[0][0] + s[1][1] + s[2][2], s[1][2] - s[2][1], s[2][0] - s[0][2], s[0][1] - s[1][0]},
+            {s[1][2] - s[2][1], s[0][0] - s[1][1] - s[2][2], s[0][1] + s[1][0], s[2][0] + s[0][2]},
+            {s[2][0] - s[0][2], s[0][1] + s[1][0], -s[0][0] + s[1][1] - s[2][2], s[1][2] + s[2][1]},
+            {s[0][1] - s[1][0], s[2][0] + s[0][2], s[1][2] + s[2][1], -s[0][0] - s[1][1] + s[2][2]}}, v[4][4];
+        jacobi4(a, v);
+        int best = 0;
+        for (int i = 1; i < 4; i++) if (a[i][i] > a[best][best]) best = i;
+        double w = v[0][best], x = v[1][best], y = v[2][best], z = v[3][best];
+        const double qn = sqrt(w * w + x * x + y * y + z * z);
+        if (qn < 1e-12) continue;
+        if (w < 0) { w = -w; x = -x; y = -y; z = -z; } /* the turn of at most 180 degrees */
+        w /= qn; x /= qn; y /= qn; z /= qn;
+        g->r[0][0] = 1 - 2 * (y * y + z * z); g->r[0][1] = 2 * (x * y - w * z); g->r[0][2] = 2 * (x * z + w * y);
+        g->r[1][0] = 2 * (x * y + w * z); g->r[1][1] = 1 - 2 * (x * x + z * z); g->r[1][2] = 2 * (y * z - w * x);
+        g->r[2][0] = 2 * (x * z - w * y); g->r[2][1] = 2 * (y * z + w * x); g->r[2][2] = 1 - 2 * (x * x + y * y);
+        g->th = 2 * acos(fmin(1.0, w));
+        double rc[3];
+        for (int r = 0; r < 3; r++) rc[r] = g->r[r][0] * co[0] + g->r[r][1] * co[1] + g->r[r][2] * co[2];
+        for (int r = 0; r < 3; r++) g->t[r] = cn[r] - rc[r];
+        if (g->th < SPIN_MIN_ANGLE) continue;
+        const double sh = sin(g->th / 2);
+        g->u[0] = x / sh; g->u[1] = y / sh; g->u[2] = z / sh;
+        /* The screw: t = tpar u (along the axis) + tperp, and x0 on the axis: (I - R) x0 = tperp. */
+        g->tpar = g->t[0] * g->u[0] + g->t[1] * g->u[1] + g->t[2] * g->u[2];
+        double tp[3], ut[3];
+        for (int r = 0; r < 3; r++) tp[r] = g->t[r] - g->tpar * g->u[r];
+        ut[0] = g->u[1] * tp[2] - g->u[2] * tp[1];
+        ut[1] = g->u[2] * tp[0] - g->u[0] * tp[2];
+        ut[2] = g->u[0] * tp[1] - g->u[1] * tp[0];
+        const double cot = cos(g->th / 2) / sh;
+        for (int r = 0; r < 3; r++) g->x0[r] = (tp[r] + cot * ut[r]) / 2;
+        g->ok = 2; /* fitted; the error pass decides */
+    }
+    for (uint32_t i = 0; i < nw->ntris; i++) { /* every corner within SPIN_MAX_REL of the fit: one rigid part */
+        const Tri* t = &nw->tris[i];
+        if (!t->grp || t->proj != 7 || t->zero || t->affine || t->ax != nw->ax || t->ay != nw->ay) continue;
+        Spin* g = spin_find(t->grp, 0);
+        if (!g || g->ok != 2) continue;
+        for (int k = 0; k < 3; k++) {
+            double o[3], p[3], f[3];
+            if (spin_derived(nw, t, k) || !spin_pair(old, t, k, o, p)) continue;
+            for (int r = 0; r < 3; r++) f[r] = g->r[r][0] * o[0] + g->r[r][1] * o[1] + g->r[r][2] * o[2] + g->t[r];
+            const double e =
+                sqrt((f[0] - p[0]) * (f[0] - p[0]) + (f[1] - p[1]) * (f[1] - p[1]) + (f[2] - p[2]) * (f[2] - p[2])) /
+                (SPIN_MAX_REL * g->spread + fabs(p[2]) / g->fx); /* and a pixel at its depth: whole-pixel words */
+            g->err += e;
+            if (e > g->emax) g->emax = e;
+        }
+    }
+    for (uint32_t h = 0; h < SPIN_CAP; h++) {
+        Spin* g = &s_spin[h];
+        if (g->ok != 2) continue;
+        g->err /= g->n;
+        g->ok = g->emax <= 1.0;
+        s_spins.spun += (uint64_t)g->ok;
+    }
+    /* A spinning part beside the camera. The second helicopter's rotor turns 59 degrees per game frame right over
+     * the player (Colombia landing zone, walking up to it: analysis/heli/probe/w4_*), so each in-between puts the
+     * near blade at an angle the game frames never show, sweeping over the camera. Its pieces there take different
+     * paths (turned and clipped at the near plane from their projections, the game's near-plane corners rebuilt,
+     * affine subdivision pieces moved in screen space), and they no longer agree: wide grey slabs, wedges with a
+     * notch and striped slivers across the top of the screen in every in-between, none in the game frames (also
+     * none with Smooth Motion off, nor in Classic without it). Such a part is drawn in between as the newer frame
+     * has it, at a game frame's rate: when the newer or older frame draws a piece of it beside the camera
+     * (saturated word, a vertex without projection or far from it, an affine subdivision piece), or a vertex turned
+     * by a third or two thirds of the turn comes within twice the near plane. Debug: spinh0 / spinh1. */
+    for (int pass = 0; pass < 2; pass++) {
+        const Rec* r = pass ? old : nw;
+        for (uint32_t i = 0; i < r->ntris; i++) {
+            const Tri* t = &r->tris[i];
+            if (!t->grp || t->zero || t->ax != r->ax || t->ay != r->ay) continue;
+            Spin* g = spin_find(t->grp, 0);
+            if (!g || g->ok != 1 || g->near) continue;
+            int near = t->sat || t->far || t->proj != 7 || t->affine;
+            for (int k = 0; k < 3 && !near && !pass; k++)
+                for (int a = 1; a <= 2 && !near; a++) {
+                    P3 q;
+                    spin_turn(g, &t->p[k], a / 3.0, &q);
+                    near = q.z < 2.0f * fmaxf(t->near_z, 16.0f);
+                }
+            if (near) {
+                g->near = 1;
+                s_spins.near++;
+            }
+        }
+    }
+    spin_watch(old, nw);
+}
+/* A spinning part's point at alpha, from its newer position: R^T (p - t) is its older one (within SPIN_MAX_REL of
+ * the older frame's), turned about the axis by alpha of the angle (Rodrigues) and moved by alpha along it. */
+static void spin_turn(const Spin* g, const P3* p, double alpha, P3* out) {
+    const double pv[3] = {p->x / g->fx - g->t[0], p->y / g->fy - g->t[1], p->z - g->t[2]};
+    double d[3];
+    for (int r = 0; r < 3; r++) d[r] = g->r[0][r] * pv[0] + g->r[1][r] * pv[1] + g->r[2][r] * pv[2] - g->x0[r];
+    const double a = alpha * g->th, c = cos(a), s = sin(a), ud = g->u[0] * d[0] + g->u[1] * d[1] + g->u[2] * d[2];
+    const double ux[3] = {g->u[1] * d[2] - g->u[2] * d[1], g->u[2] * d[0] - g->u[0] * d[2], g->u[0] * d[1] - g->u[1] * d[0]};
+    double r3[3];
+    for (int r = 0; r < 3; r++) r3[r] = g->x0[r] + d[r] * c + ux[r] * s + g->u[r] * ud * (1 - c) + alpha * g->tpar * g->u[r];
+    out->x = (float)(r3[0] * g->fx);
+    out->y = (float)(r3[1] * g->fy);
+    out->z = (float)r3[2];
+}
+/* A subdivision corner of a spinning part (sub_link): the game builds it from its parents' screen positions, so it
+ * is no point of the part; built the same way from the parents turned (old_derived's mix, on the newer frame). */
+static int spin_point(const Spin* g, const Rec* nw, uint64_t tok, int depth, double alpha, P3* out) {
+    const Deriv* d = depth < 8 ? deriv_find(nw, tok) : NULL;
+    if (!d) {
+        const uint32_t hh = map_find(nw, tok);
+        if (hh == MAP_SIZE || nw->key[hh] != tok || nw->amb[hh] == 1) return 0;
+        spin_turn(g, &nw->val[hh], alpha, out);
+        return 1;
+    }
+    P3 q[4];
+    int homog = d->homog;
+    for (int j = 0; j < 4; j++) {
+        if (d->w[j] <= 0) continue;
+        if (!spin_point(g, nw, d->par[j], depth + 1, alpha, &q[j])) return 0;
+        if (q[j].z < 1.0f) homog = 1;
+    }
+    float z = 0, hx = 0, hy = 0, sx = 0, sy = 0;
+    for (int j = 0; j < 4; j++) {
+        if (d->w[j] <= 0) continue;
+        z += d->w[j] * q[j].z;
+        hx += d->w[j] * q[j].x;
+        hy += d->w[j] * q[j].y;
+        if (!homog) {
+            sx += d->w[j] * q[j].x / q[j].z;
+            sy += d->w[j] * q[j].y / q[j].z;
+        }
+    }
+    out->z = z;
+    out->x = homog ? hx : sx * z;
+    out->y = homog ? hy : sy * z;
+    return 1;
+}
+/* The in-between position of corner k (q older, p newer): straight, or turned with its spinning part. */
+static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p, double alpha, P3* out) {
+    const Spin* g = spin_of(t);
+    if (g) {
+        s_spins.verts++;
+        if (!(t->tok[k] && deriv_find(nw, t->tok[k]) && spin_point(g, nw, t->tok[k], 0, alpha, out)))
+            spin_turn(g, p, alpha, out);
+        return;
+    }
+    out->x = (float)(q->x + (p->x - q->x) * alpha);
+    out->y = (float)(q->y + (p->y - q->y) * alpha);
+    out->z = (float)(q->z + (p->z - q->z) * alpha);
+}
+/* A corner of a spinning part's polygon that the game clipped at its own near plane: a CPU vertex, a screen word
+ * without a projection. Drawn at that word beside the turned corners, the piece stretched from the blade's newer
+ * position to its turned one, a wedge across the screen. It lies on the part's polygon, in the plane through its
+ * projected corners square to the rotation's axis (the rotor's plane): the ray through the word meets that plane at
+ * its newer position (homogeneous), which turns with the part like any other point. */
+static int spin_word(const Spin* g, const Tri* t, int k, P3* out) {
+    const int own = (t->drawn & ~t->proj) >> k & 1;
+    const double sx = own ? t->gx[k] : t->sx[k], sy = own ? t->gy[k] : t->sy[k];
+    double d = 0;
+    int n = 0;
+    for (int j = 0; j < 3; j++)
+        if (t->proj >> j & 1) {
+            d += g->u[0] * t->p[j].x / g->fx + g->u[1] * t->p[j].y / g->fy + g->u[2] * t->p[j].z;
+            n++;
+        }
+    if (n) d /= n;
+    else d = (g->u[0] * g->sn[0] + g->u[1] * g->sn[1] + g->u[2] * g->sn[2]) / g->n; /* the part's centre */
+    const double den = g->u[0] * sx / g->fx + g->u[1] * sy / g->fy + g->u[2];
+    if (fabs(den) < 1e-9) return 0;
+    const double z = d / den;
+    if (!(z >= 1.0) || z > 1e6) return 0;
+    out->x = (float)(sx * z);
+    out->y = (float)(sy * z);
+    out->z = (float)z;
+    return 1;
+}
 static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, double alpha, P3* out) {
     *out = t->p[k];
     if (!t->tok[k]) return 'P';
     P3 q;
     const char c = old_vertex(old, nw, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
     if (!has_old(c)) return c;
-    const P3 p = t->p[k];
-    out->x = (float)(q.x + (p.x - q.x) * alpha);
-    out->y = (float)(q.y + (p.y - q.y) * alpha);
-    out->z = (float)(q.z + (p.z - q.z) * alpha);
+    lerp_p(nw, t, k, &q, &t->p[k], alpha, out);
     return c;
 }
 
@@ -2108,6 +2517,14 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
          * near-clip path; what shows of them is a hole the newer frame leaves, the wall at its true place). */
         const int scr = t->proj != 7;
         if (t->skip && !t->sat) continue; /* the GPU rejected it */
+        /* A spinning part's triangle the newer frame does not draw: the game subdivides a rotor blade by the camera
+         * differently every frame (sub_link), so the older frame's pieces of it are not the newer one's. The newer
+         * frame draws the whole part, turned back in between (lerp_p); the older pieces moved along beside it were
+         * a second blade (a ghost wedge beside the turned one). Debug: spinu0 / spinu1. */
+        if (s_spin_under && spin_of(t)) {
+            s_spins.under++;
+            continue;
+        }
         ClipV cv[3];
         int ok = 1, behind = 0;
         if (scr) {
@@ -2344,7 +2761,7 @@ static void gone_build(const Rec* old, const Rec* nw) {
     }
     for (uint32_t i = 0; i < old->ntris && s_ngone < GONE_CAP; i++) {
         const Tri* t = &old->tris[i];
-        if (!gone_part(old, t) || triset_has(tri_key(t))) continue;
+        if (!gone_part(old, t) || triset_has(tri_key(t)) || spin_near(t)) continue; /* spin_near: drawn as the newer frame */
         uint32_t anchor = UINT32_MAX;
         for (int k = 0; k < 3; k++) {
             uint32_t h = (uint32_t)(t->tok[k] ^ (t->tok[k] >> 32)) & (FIRST_SIZE - 1);
@@ -2650,7 +3067,7 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
 
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
-static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y, int w, int h, int wide_w,
+static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x, int y, int w, int h, int wide_w,
                        int wide_off) {
     uint32_t n = 0, lerped = 0, tokened = 0;
     s_t0 = now_ns();
@@ -2674,6 +3091,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     }
     rep_fit(old, nw);
     otri_build(old);
+    spin_fit(old, nw);
     s_gone_at = 0;
     if (s_gone_on) gone_build(old, nw);
     else {
@@ -2702,16 +3120,18 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         }
         if (depth_on && t->kind == 4 && clear_at == UINT32_MAX) clear_at = n;
         if (!under_done && t->list >= nw->main_list) { /* after the clears, under the scene */
-            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
+            n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
             under_done = 1;
         }
         while (s_gone_at < s_ngone && s_gone[s_gone_at].anchor <= i && n + 1 < MAX_TRIS) /* older-only, before it */
-            n = gone_emit(old, nw, s_gone_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
+            n = gone_emit(old, nw, s_gone_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
         while (s_sdie_at < s_nsdie && s_sdie[s_sdie_at].anchor <= i && n + 1 < MAX_TRIS) /* ending sprites */
-            n = sprite_die_emit(old, nw, s_sdie_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
+            n = sprite_die_emit(old, nw, s_sdie_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
         while (under_done && s_late_at < s_nlate && s_late[s_late_at].anchor <= i && n + 2 < MAX_TRIS)
-            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
+            n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
         if (t->ax != nw->ax || t->ay != nw->ay) continue;
+        /* A spinning part turning beside the camera: as the newer frame draws it (spin_near). */
+        const double alpha = spin_near(t) ? 1.0 : frame_alpha;
         /* A packet whose corners the game collapsed onto a line or a point (a hidden polygon) covers nothing on
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
         if (t->zero) continue;
@@ -2755,7 +3175,12 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
         }
-        if (t->proj && t->far && !t->gpu_clip) {
+        /* A spinning part's piece beside the camera that the GPU draws from its words (far): turned with the part
+         * from its projection below (and clipped at the near plane), not moved in screen space from where the older
+         * frame drew it a sixth of a turn earlier: a piece of a rotor blade split off as a wedge. */
+        const int spun = spin_of(t) != NULL;
+        if (spun) s_spins.path[t->proj && t->far && !t->gpu_clip ? 0 : t->affine ? 1 : t->proj == 7 ? 2 : 3]++;
+        if (t->proj && t->far && !t->gpu_clip && !(spun && s_spin_far)) {
             /* The GPU draws a vertex of this packet away from its projection and does not clip the packet (no
              * saturated word): next to the camera without geometry correction, the hardware's clamped division puts
              * it somewhere else on screen. In between, the drawn positions are interpolated in screen space, the
@@ -2836,17 +3261,49 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
             n++;
             continue;
         }
-        if (t->proj == 7 && t->near_z > 0) {
+        const Spin* sg = t->proj != 7 && t->near_z > 0 && s_spin_word ? spin_of(t) : NULL;
+        P3 sw[3];
+        for (int k = 0; k < 3 && sg; k++)
+            if (!(t->proj >> k & 1) && !spin_word(sg, t, k, &sw[k])) sg = NULL;
+        if (sg) s_spins.words++;
+        if ((t->proj == 7 || sg) && t->near_z > 0) {
             ClipV cv[3], co[4];
             int behind = 0;
             for (int k = 0; k < 3; k++) {
-                cv[k].how = lerp_vertex(old, nw, t, k, alpha, &cv[k].p);
+                if (t->proj >> k & 1) cv[k].how = lerp_vertex(old, nw, t, k, alpha, &cv[k].p);
+                else {
+                    spin_turn(sg, &sw[k], alpha, &cv[k].p); /* spin_word */
+                    cv[k].how = 'D';
+                }
                 cv[k].u = uv[k][0];
                 cv[k].v = uv[k][1];
                 vertex_color(t, k, cv[k].c);
                 behind |= cv[k].p.z < t->near_z;
             }
-            if ((behind && t->gpu_clip) || t->sat) {
+            /* A spinning part turned in between can bring a corner the newer frame drew in front of the camera
+             * behind the near plane (a rotor blade sweeping over it): clipped there, as the GPU clips such a packet
+             * when the game draws it so (gpu_clip, sat), instead of projected from beside the camera. */
+            const int spin_clip = behind && !t->gpu_clip && spin_of(t);
+            s_spins.clipped += (uint64_t)spin_clip;
+            /* Untextured, the GPU draws such a packet from its words (no projection to clip with) and drops it when a
+             * corner beside the camera makes it oversize: the game frames never show a blade passing over the
+             * camera. Its in-between is dropped the same way, not clipped into a grey slab across the screen. */
+            if (s_spin_drop && spin_clip && !t->textured) {
+                s_spins.dropped++;
+                continue;
+            }
+            if (s_spin_drop && !behind && !t->gpu_clip && !t->textured && spin_of(t)) {
+                int32_t vx[3], vy[3];
+                for (int k = 0; k < 3; k++) {
+                    vx[k] = (int32_t)lrint(cv[k].p.x / cv[k].p.z);
+                    vy[k] = (int32_t)lrint(cv[k].p.y / cv[k].p.z);
+                }
+                if (psx_gpu_triangle_oversize(vx, vy, 0, 1, 2)) {
+                    s_spins.dropped++;
+                    continue;
+                }
+            }
+            if ((behind && t->gpu_clip) || t->sat || spin_clip || sg) {
                 const int nv = clip_near(cv, t->near_z, co);
                 s_clip.tris++;
                 for (int k = 0; k < 3; k++) {
@@ -2927,15 +3384,12 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                         how[k] = old_vertex(old, nw, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &q);
                         if (has_old(how[k])) {
                             s_old_xyz[k][0] = q.x; s_old_xyz[k][1] = q.y; s_old_xyz[k][2] = q.z;
-                            if (p.z >= 64.0f && q.z >= 64.0f)
-                                field_add(p.x / p.z + t->dx + ox, p.y / p.z + t->dy + y,
-                                          (float)((q.x + (p.x - q.x) * alpha) / (q.z + (p.z - q.z) * alpha)) +
-                                              t->dx + ox,
-                                          (float)((q.y + (p.y - q.y) * alpha) / (q.z + (p.z - q.z) * alpha)) +
-                                              t->dy + y);
-                            p.x = (float)(q.x + (p.x - q.x) * alpha);
-                            p.y = (float)(q.y + (p.y - q.y) * alpha);
-                            p.z = (float)(q.z + (p.z - q.z) * alpha);
+                            P3 m;
+                            lerp_p(nw, t, k, &q, &p, alpha, &m);
+                            if (p.z >= 64.0f && q.z >= 64.0f && m.z > 1.0f)
+                                field_add(p.x / p.z + t->dx + ox, p.y / p.z + t->dy + y, m.x / m.z + t->dx + ox,
+                                          m.y / m.z + t->dy + y);
+                            p = m;
                             lerped++;
                         }
                     }
@@ -3061,11 +3515,11 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         n++;
     }
     if (clear_at != UINT32_MAX && n > clear_at) s_out_tri[clear_at].flags |= PSX_PRESENTATION_DEPTH_CLEAR;
-    if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
+    if (!under_done) n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
     while (s_sdie_at < s_nsdie && n + 1 < MAX_TRIS)
-        n = sprite_die_emit(old, nw, s_sdie_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
+        n = sprite_die_emit(old, nw, s_sdie_at++, frame_alpha, ox, y, cx0, cx1, h, wide_w, n);
     while (s_late_at < s_nlate && n + 2 < MAX_TRIS) /* after the newer frame's last triangle */
-        n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
+        n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
     if (s_mark && n + 2 <= MAX_TRIS) {
         PsxPresentationMaterial m;
         memset(&m, 0, sizeof m);
@@ -3085,8 +3539,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                 v->x = qx[idx[q][k]];
                 v->y = qy[idx[q][k]];
                 v->reciprocal_z = 1.0;
-                v->color[0] = alpha < 0.5 ? 1.0f : 0.0f;
-                v->color[1] = alpha < 0.5 ? 0.0f : 1.0f;
+                v->color[0] = frame_alpha < 0.5 ? 1.0f : 0.0f;
+                v->color[1] = frame_alpha < 0.5 ? 0.0f : 1.0f;
                 v->color[3] = 1.0f;
             }
             s_out_fix[n] = 0;
@@ -3415,6 +3869,69 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)s_gn.drawn, (unsigned long long)s_gn.turned,
                         (unsigned long long)s_gn.no_anchor, (unsigned long long)s_gn.no_vertex,
                         (unsigned long long)s_gn.culled_new, s_ngone);
+    }
+    if (args && !strncmp(args, "spindump ", 9)) { /* debug "spindump GRP PATH": a drawing call's vertices, older/newer */
+        unsigned grp = 0;
+        char path[512];
+        if (sscanf(args + 9, "%x %511s", &grp, path) != 2) return snprintf(reply, (size_t)cap, "{}");
+        const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
+        if (q < 2) return snprintf(reply, (size_t)cap, "{}");
+        const Rec* r = &s_rec[q % SLOTS];
+        const Rec* old = &s_rec[(q - 1) % SLOTS];
+        otri_build(old);
+        FILE* f = fopen(path, "w");
+        if (!f) return snprintf(reply, (size_t)cap, "{\"error\":\"open\"}");
+        int c = 0;
+        for (uint32_t i = 0; i < r->ntris; i++) {
+            const Tri* t = &r->tris[i];
+            if (t->grp != grp || t->ax != r->ax || t->ay != r->ay) continue;
+            fprintf(f, "tri %u tex %u pkt %u proj %u zero %u tp %03X rgb %06X far %u gpuclip %u sat %u nz %.1f\n", i, t->textured, t->pkt, t->proj, t->zero,
+                    t->m.texpage, t->rgb[0], t->far, t->gpu_clip, t->sat, (double)t->near_z);
+            for (int k = 0; k < 3; k++) {
+                P3 qq = {0, 0, 0};
+                const char hw = t->tok[k] ? old_vertex(old, r, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &qq) : 'P';
+                fprintf(f, "  v %016llX %c old %.3f %.3f %.3f new %.3f %.3f %.3f\n", (unsigned long long)t->tok[k], hw,
+                        (double)qq.x, (double)qq.y, (double)qq.z, (double)t->p[k].x, (double)t->p[k].y, (double)t->p[k].z);
+            }
+            c++;
+        }
+        fclose(f);
+        return snprintf(reply, (size_t)cap, "{\"seq\":%llu,\"tris\":%d}", (unsigned long long)q, c);
+    }
+    if (args && !strncmp(args, "spinwatch ", 10)) { /* debug "spinwatch GRP PATH" (spin_watch) */
+        unsigned grp = 0;
+        if (sscanf(args + 10, "%x %511s", &grp, s_watch_path) != 2) return snprintf(reply, (size_t)cap, "{}");
+        s_watch_grp = grp;
+        return snprintf(reply, (size_t)cap, "{\"armed\":\"%08X\"}", grp);
+    }
+    if (args && (!strcmp(args, "spinf0") || !strcmp(args, "spinf1"))) s_spin_far = args[5] == '1';
+    if (args && (!strcmp(args, "spinu0") || !strcmp(args, "spinu1"))) s_spin_under = args[5] == '1';
+    if (args && (!strcmp(args, "spind0") || !strcmp(args, "spind1"))) s_spin_drop = args[5] == '1';
+    if (args && (!strcmp(args, "spinw0") || !strcmp(args, "spinw1"))) s_spin_word = args[5] == '1';
+    if (args && !strncmp(args, "spin", 4) && (!args[4] || ((args[4] == '0' || args[4] == '1') && !args[5]) ||
+                                              ((args[4] == 'f' || args[4] == 'u' || args[4] == 'd' || args[4] == 'w' || args[4] == 'h') && (args[5] == '0' || args[5] == '1') && !args[6]))) {
+        /* spinning parts (spin_fit): the last pair's drawing calls with a fitted motion, largest first */
+        if (args[4] == '0' || args[4] == '1') s_spin_on = args[4] == '1';
+        if (args[4] == 'h') s_spin_hold = args[5] == '1';
+        int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"far\":%d,\"under_skip\":%d,\"fits\":%llu,\"spun\":%llu,\"verts\":%llu,\"clipped\":%llu,\"drop\":%d,\"dropped\":%llu,\"word\":%d,\"words\":%llu,\"under\":%llu,\"hold\":%d,\"near\":%llu,\"path\":\"%llu %llu %llu %llu\",\"groups\":%u,\"g\":[",
+                         s_spin_on, s_spin_far, s_spin_under, (unsigned long long)s_spins.fits, (unsigned long long)s_spins.spun,
+                         (unsigned long long)s_spins.verts, (unsigned long long)s_spins.clipped, s_spin_drop, (unsigned long long)s_spins.dropped, s_spin_word, (unsigned long long)s_spins.words, (unsigned long long)s_spins.under, s_spin_hold, (unsigned long long)s_spins.near, (unsigned long long)s_spins.path[0],
+                         (unsigned long long)s_spins.path[1], (unsigned long long)s_spins.path[2],
+                         (unsigned long long)s_spins.path[3], s_nspin);
+        uint8_t done[SPIN_CAP] = {0};
+        for (int c = 0; c < 12 && o < cap - 120; c++) {
+            int best = -1;
+            for (uint32_t h = 0; h < SPIN_CAP; h++)
+                if (s_spin[h].grp && !done[h] && s_spin[h].n >= SPIN_MIN_VERTS && (best < 0 || s_spin[h].th > s_spin[best].th))
+                    best = (int)h;
+            if (best < 0) break;
+            done[best] = 1;
+            const Spin* g = &s_spin[best];
+            o += snprintf(reply + o, (size_t)(cap - o), "%s\"%08X f%.0f,%.0f n%u/%u th%.1f e%.2f/%.2f r%.0f ok%d%s\"", c ? "," : "",
+                          g->grp, g->fx, g->fy, g->n, g->nv, g->th * 57.29578, g->err, g->emax,
+                          g->spread, g->ok, g->near ? " near" : "");
+        }
+        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
     if (args && !strcmp(args, "pv"))
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"cut\":%llu,"

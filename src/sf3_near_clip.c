@@ -203,8 +203,9 @@ typedef struct {
 extern int pgxp_load_projection(uint32_t addr, uint32_t packed, NcProj* out);
 extern int pgxp_peek_precise_vertex(uint32_t addr, uint32_t packet_word, int32_t int_x, int32_t int_y, int32_t* x16,
                                     int32_t* y16);
-static uint32_t sub_attached, sub_skipped, sub_nosrc, sub_placed, sub_far;
+static uint32_t sub_attached, sub_skipped, sub_nosrc, sub_unrec, sub_placed, sub_far;
 static int place_on = 1; /* debug: mod_cmd sf3_near p0 / p1 */
+static int partial_on = 1; /* debug: mod_cmd sf3_near r0 / r1 (records from a partly recorded source) */
 static int place_max = 8; /* packet px; debug: mod_cmd sf3_near m<px> */
 /* The last sub-quad link handled, and which of its corners were placed: sf3_scene.c's hook at the same store asks,
  * whichever of the two runs first. */
@@ -233,25 +234,41 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
     /* A polygon subdivided straight from the world renderer (call at 8001F318)
      * never passed a packet link: give it the records computed for it at
      * 8001ED80, if its visible corners match them. */
+    /* A source corner without a record (one this hook could not place on its own source's lattice) gives none to
+     * the new corners built from it; those built from the others still get theirs. Returning for the whole
+     * piece instead left even its copies of the recorded corners at the game's whole-pixel words, while the
+     * pieces beside it drew the same corners placed or at their precise positions: their shared edges parted by
+     * a fraction of a pixel along their whole length, a dark crack along a near helicopter's rotor blade
+     * (Colombia landing zone, analysis/heli/cards2), at 20 fps and in between. */
     NcProj src[4];
     double su[4], sv[4], dx[4], dy[4];
     int drawn[4]; /* where the GPU draws the source corner, in front of the camera */
+    int has[4], nhas = 0; /* the source corner has a record */
+    float nz = 0;
     const int place = place_on && gte_geometry_correction_enabled();
     for (unsigned i = 0; i < 4; i++) {
         const unsigned k = (i == 3 && !quad) ? 0 : i; /* a triangle has no 4th corner (weight 0) */
         const uint32_t w = psx_mod_read_word(a0 + xy[k]);
-        if (!pgxp_load_projection(a0 + xy[k], w, &src[i])) {
-            sub_nosrc++;
-            return;
-        }
+        has[i] = pgxp_load_projection(a0 + xy[k], w, &src[i]);
+        if (!has[i])
+            memset(&src[i], 0, sizeof src[i]);
+        else if (!nhas++)
+            nz = src[i].near_z;
         const uint16_t t = psx_mod_read_half(a0 + uv[k]);
         su[i] = t & 0xff, sv[i] = t >> 8;
         int32_t x16 = gpu_x11(w) * 65536, y16 = gpu_y11(w) * 65536;
-        drawn[i] = place && !gpu_saturated(w) && src[i].z >= src[i].near_z;
+        drawn[i] = place && has[i] && !gpu_saturated(w) && src[i].z >= src[i].near_z;
         if (drawn[i])
             (void)pgxp_peek_precise_vertex(a0 + xy[k], w, gpu_x11(w), gpu_y11(w), &x16, &y16);
         dx[i] = x16, dy[i] = y16;
     }
+    if (nhas < (quad ? 4 : 3)) {
+        sub_nosrc++;
+        if (!partial_on)
+            nhas = 0;
+    }
+    if (!nhas)
+        return;
     for (unsigned i = 0; i < 4; i++) {
         const uint16_t t = psx_mod_read_half(s3 + uv[i]);
         const double u = t & 0xff, v = t >> 8;
@@ -279,6 +296,13 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
             continue;
         }
         const double* w = cw[bi];
+        int recorded = 1;
+        for (unsigned j = 0; j < 4; j++)
+            recorded &= w[j] <= 0 || has[j];
+        if (!recorded) { /* built from a corner without a record */
+            sub_unrec++;
+            continue;
+        }
         double x = 0, y = 0, z = 0, px = 0, py = 0, wz = 0;
         int front = 1;
         for (unsigned j = 0; j < 4; j++) {
@@ -305,8 +329,7 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
             } else
                 sub_far++;
         }
-        sub_attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + xy[i], word, (float)x, (float)y, (float)z,
-                                                                 src[0].near_z);
+        sub_attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + xy[i], word, (float)x, (float)y, (float)z, nz);
     }
 }
 /* sf3_scene.c, at the same sub-quad link: was corner i of sub-quad s3 placed at its projection? It is drawn there
@@ -322,11 +345,13 @@ static int command(const char* args, char* reply, int cap) {
     }
     if (args && args[0] == 'p' && (args[1] == '0' || args[1] == '1'))
         place_on = args[1] == '1';
+    if (args && args[0] == 'r' && (args[1] == '0' || args[1] == '1'))
+        partial_on = args[1] == '1';
     if (args && args[0] == 'm' && args[1] >= '0' && args[1] <= '9')
         place_max = atoi(args + 1);
     return snprintf(reply, (size_t)cap,
-                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"subskip\":%u,\"nosrc\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, sub_skipped, sub_nosrc, enabled, kept, attached, attached_obj, checked, mismatched, kx);
+                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
@@ -334,6 +359,8 @@ static void activate(void) {
     psx_mod_set_near_clip(enabled);
     const char* p = getenv("SF3_SUBDIV_PLACE"); /* A/B: 0 = the game's screen-space corners */
     place_on = !p || p[0] != '0';
+    const char* r = getenv("SF3_SUBDIV_PARTIAL"); /* A/B: 0 = no records from a partly recorded source */
+    partial_on = !r || r[0] != '0';
     const char* m = getenv("SF3_SUBDIV_PLACE_MAX");
     if (m && m[0] >= '0' && m[0] <= '9')
         place_max = atoi(m);
