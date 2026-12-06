@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version X.Y.Z (empty = scripts/version.sh: the commit's version from its feat:/fix: subjects)'
+        description: 'Version X.Y.Z (empty = scripts/version.sh, the version of this commit from its feat/fix subjects)'
         required: false
         type: string
         default: ''
