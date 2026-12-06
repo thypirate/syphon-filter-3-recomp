@@ -87,10 +87,13 @@ zip, its `.sha256` and the CHANGELOG notes. Run again for the same version to re
 then the base `scripts/version.sh` counts from.
 
 Publishing runs `.github/workflows/check-release.yml`: it downloads the zip, checks the `.sha256` and the contents
-again. If it fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`) and publish again.
+again. If it fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`) and publish again. Run it by hand
+from the Actions tab for the Test build (the default) or a release tag; a version tag without a release (such as
+`v0.1.0`, which only marks where the versions start) has nothing to check.
 
 ## Source kits (optional)
 
-`.github/workflows/release.yml` ("Build kits") builds a Windows, Linux and macOS kit: the sources plus a script that
-builds the game from the player's own disc. It no longer runs on tags. Start it from the Actions tab (Run workflow)
-to attach kits to an existing release.
+`.github/workflows/release.yml` ("Build playable zip kit") builds a Windows, Linux and macOS kit: the sources plus a
+script that builds the playable game on the player's computer from their own disc (GitHub never has the disc, so it
+cannot build the game itself). It no longer runs on tags. Start it from the Actions tab (Run workflow) to test the
+kits or attach them to a release; its version defaults to the commit's (`scripts/version.sh`).

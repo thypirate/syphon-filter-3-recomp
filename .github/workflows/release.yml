@@ -1,4 +1,4 @@
-# Build kits (manual): per-platform BUILD KITS for SyphonFilter3 Recompiled.
+# Build playable zip kit (manual): per-platform BUILD KITS for SyphonFilter3 Recompiled.
 #
 # Releases are the Windows zip, built and published locally by scripts/release_zip.sh (CI never has the disc).
 # This workflow no longer runs on tags; start it from the Actions tab (Run workflow) to attach build kits to a
@@ -27,13 +27,13 @@
 # Needs: Settings > Actions > General > Workflow permissions may stay read-only; the release job asks for
 # contents: write itself. No secrets: the kits contain no executables, so there is nothing to sign.
 
-name: Build kits
+name: Build playable zip kit
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version X.Y.Z (empty = the VERSION file)'
+        description: 'Version X.Y.Z (empty = scripts/version.sh: the commit's version from its feat:/fix: subjects)'
         required: false
         type: string
         default: ''
@@ -69,9 +69,10 @@ jobs:
       draft: ${{ steps.meta.outputs.draft }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
+      # Full history and tags: scripts/version.sh counts the commits after the newest vX.Y.Z tag.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Version and tag
@@ -86,7 +87,7 @@ jobs:
           STABLE: ${{ vars.SF3_STABLE_RELEASES }}
         run: |
           set -euo pipefail
-          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          FILE_VERSION="$(bash scripts/version.sh)"
           if [[ "${EVENT}" == push ]]; then
             RAW="${REF_NAME}"; PUBLISH=true; DRAFT=false
             # Every tag is a pre-release while the port is experimental. Set the repository variable
@@ -102,7 +103,7 @@ jobs:
             echo "::error::'${RAW}' is not a version (want vX.Y.Z)"; exit 1
           fi
           if [[ "${VERSION}" != "${FILE_VERSION}" ]]; then
-            echo "::warning::release ${VERSION} differs from the committed VERSION file (${FILE_VERSION}); the kits carry ${VERSION}"
+            echo "::warning::release ${VERSION} differs from this commit's version (${FILE_VERSION}, scripts/version.sh); the kits carry ${VERSION}"
           fi
           {
             echo "version=${VERSION}"

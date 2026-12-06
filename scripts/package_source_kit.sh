@@ -59,6 +59,10 @@ VERSION="${VERSION#v}"
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
 
 cd "${ROOT}"
+# Absolute (relative to the repo root): the archive is written from inside the work folder (cd), where a
+# relative --out-dir such as the workflow's "dist" would name a folder that does not exist.
+mkdir -p "${OUT_DIR}"
+OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 git rev-parse --verify -q HEAD >/dev/null || die "${ROOT} is not a git checkout"
 [[ -f psxrecomp/runtime/runtime.cmake ]] || die "psxrecomp submodule missing: git submodule update --init --recursive"
 if ! git diff --quiet HEAD -- 2>/dev/null; then

@@ -13,25 +13,32 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to check (vX.Y.Z)'
-        required: true
+        description: 'Release to check: test-build (the rolling Test build) or a release tag vX.Y.Z'
+        required: false
         type: string
+        default: 'test-build'
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: Check ${{ github.event.release.tag_name || inputs.tag }}
+    name: Check ${{ github.event.release.tag_name || inputs.tag || 'test-build' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Download assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || 'test-build' }}
         run: |
           set -euo pipefail
+          # A version tag is not always a release: v0.1.0 only marks where scripts/version.sh starts counting.
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::error::no GitHub release named '${TAG}' (a tag alone is not a release). Releases:"
+            gh release list --limit 20
+            exit 1
+          fi
           mkdir assets && cd assets
           gh release download "${TAG}" --pattern '*-windows-x64.zip*'
           ls -la
