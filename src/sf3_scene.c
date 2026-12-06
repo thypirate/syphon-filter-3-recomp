@@ -34,7 +34,7 @@
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
  * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | u0/u1 underlay | lists | untagged L | copies |
  * c0/c1 copy-aware textures |
- * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters]. */
+ * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -70,12 +70,16 @@ static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; }
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine, world; } SrcV; /* nz: projection near plane; affine: a
- * screen-space vertex (subdivision) the native frame textures affinely */
+typedef struct { uint64_t tok; P3 p; float nz; uint8_t affine, world, sprite; } SrcV; /* nz: projection near plane; affine:
+ * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
+ * sprite_sort) */
 
 /* The renderers keep transformed vertices in a cache (8-byte entries) and build packets from it later, through
  * arithmetic (packed depth|y|x words), so the tag cannot ride on the word itself: it is kept here by the cache
  * entry's address, and bound to the packet word's address when the packet is complete. */
+#define SPR_CORNER 1u /* SrcV.sprite bits (sprite_sort) */
+#define SPR_FIRST 2u
+#define SPR_LAST 4u
 #define CACHE_SIZE 8192u
 #define BIND_SIZE 65536u
 typedef struct { uint32_t addr, gen; SrcV v; } CacheEnt;
@@ -476,6 +480,9 @@ typedef struct {
     uint8_t u[3], v[3];
     uint32_t rgb[3];
     int16_t rx, ry, ru, rv;    /* rectangles: top-left position and texel, for continuous u/v */
+    uint32_t addr;             /* debug: the address of the packet's command word (polygons) */
+    uint8_t sprite;            /* bit k: corner k is an effect sprite's (sprite_sort): its colour is interpolated too */
+    uint8_t sprite_life;       /* SPR_FIRST / SPR_LAST: the first / last game frame of the sprite's particle's life */
 } Tri;
 typedef struct {
     _Atomic uint64_t seq;      /* frame number; changes when the slot is reused */
@@ -642,6 +649,10 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
             if (b.nz > t->near_z) t->near_z = b.nz;
             if (b.affine) t->affine = 1;
             if (b.world) t->world |= (uint8_t)(1u << k);
+            if (b.sprite) {
+                t->sprite |= (uint8_t)(1u << k);
+                t->sprite_life |= (uint8_t)(b.sprite & (SPR_FIRST | SPR_LAST));
+            }
             native_position(t, k, addr, word, &t->p[k]);
             t->tok[k] = b.tok;
             t->proj |= (uint8_t)(1u << k);
@@ -757,6 +768,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     for (int q = 0; q < (nv == 4 ? 2 : 1); q++) {
         Tri* t = new_tri();
         if (!t) return;
+        t->addr = a[0];
         t->band = (uint8_t)band;
         t->gpu_clip = gpu_clip;
         t->sat = (uint8_t)sat;
@@ -1004,6 +1016,80 @@ static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
     return 1;
 }
 
+/* Effect sprites: fire, smoke and the other particle effects. The effect draw loop (0x80013154, its node list at
+ * [emitter+0x90]) hands each particle's sprite to libgs GsSortSprite (0x800F70D0, a0 = the GsSPRITE; its only caller is
+ * 0x80013400). A rotated or scaled sprite becomes a textured quad whose four corners RotTransPers4 (0x80103AD4)
+ * projects, written to the packet at [0x80142EDC] (+8, +0x10, +0x18, +0x20; the command word at +4). Nothing of the
+ * world, character or object renderers sees them, so their corners were untagged: in between, a flame stayed at the
+ * newer frame's state and only moved with the screen's motion field. The barrel fire (Kazakhstan, user savestate
+ * analysis/flames slot 10) is six such sprites (texture page 0BC, palette 768,511, additive): each rises, grows and
+ * fades in and out over twelve game frames, then is reborn at the bottom with a new rotation; the texture and its
+ * palette never change in VRAM. All of that motion is the sprites' corners and colours, so it is interpolated.
+ *
+ * Identity: the GsSPRITE's address (an override that declines, so GsSortSprite itself runs unchanged) and its life. The
+ * particle holding it (sprite at particle+0x30) counts its life down at particle+0x26 by one per game frame
+ * (0x80076B04); at zero the particle is reborn elsewhere (life reloaded at 0x80076B30 / 0x80076BCC, new position and
+ * rotation) or freed. A sprite pairs with the older frame's only when it was drawn there and its life went down by
+ * exactly one since: a reborn particle starts a new identity (no pair; it fades in, and its last life fades out:
+ * sprite_die_build), and so does a sprite whose counter does not behave like that (drawn as the newer frame has it). Paired, a sprite's quad moves corner by corner (its projections,
+ * depth H for every corner) and its colour fades with it (render_pair). The rectangle path (unrotated, unscaled
+ * sprites: GP0 0x64) has no corners to tag; it pairs like other screen pieces. */
+#define SPR_CAP 1024u
+#define SPR_PEND 512u
+#define SPR_PACKET_PTR 0x80142EDCu /* the game's primitive work pointer: GsSortSprite's packet */
+typedef struct { uint32_t addr, gen; uint64_t seen; uint16_t life; } SprEnt;
+static SprEnt s_spr[SPR_CAP];
+static struct { uint32_t pkt; uint64_t tok; uint8_t life; } s_spr_pend[SPR_PEND];
+static uint32_t s_nspr_pend;
+static struct { uint64_t sorts, born, quads, bound, no_proj, full, faded, died; } s_sprs; /* faded, died: render thread */
+static int s_sprite_on = 1; /* debug: mod_cmd sf3_scene sp0/sp1 */
+static int sprite_sort(struct CPUState* cpu) { /* GsSortSprite entry (override that always declines) */
+    if (!on() || !s_rec || !s_sprite_on) return 0;
+    const uint32_t spr = cpu->gpr[4];
+    s_sprs.sorts++;
+    if ((spr & 0x1FFFFFFFu) < 0x10u || (spr & 0x1FFFFFFFu) >= 0x200000u) return 0;
+    SprEnt* e = NULL;
+    for (uint32_t n = 0, h = hash_addr(spr, SPR_CAP); n < SPR_CAP; n++, h = (h + 1) & (SPR_CAP - 1))
+        if (!s_spr[h].addr || s_spr[h].addr == spr) { e = &s_spr[h]; break; }
+    if (!e || s_nspr_pend >= SPR_PEND) { s_sprs.full++; return 0; }
+    const uint16_t life = psx_mod_read_half(spr - 0x30u + 0x26u);
+    uint8_t phase = life == 1 ? SPR_LAST : 0; /* 0x80076B0C: life 1 now, it ends at the next update */
+    if (e->addr != spr || e->seen + 1 != s_seq || (uint16_t)(life + 1) != e->life) {
+        if (e->addr == spr && e->seen + 1 == s_seq && e->life == 1) phase |= SPR_FIRST; /* reborn */
+        e->gen++;
+        s_sprs.born++;
+    }
+    e->addr = spr;
+    e->seen = s_seq;
+    e->life = life;
+    s_spr_pend[s_nspr_pend].life = phase;
+    s_spr_pend[s_nspr_pend].pkt = psx_mod_read_word(SPR_PACKET_PTR);
+    s_spr_pend[s_nspr_pend++].tok = mix(mix(0x5350u, spr), e->gen);
+    return 0;
+}
+/* The frame's sprite quads, complete once its lists go to the GPU (ot_dma): tag their corners. */
+static void sprite_bind(void) {
+    for (uint32_t i = 0; i < s_nspr_pend; i++) {
+        const uint32_t pkt = s_spr_pend[i].pkt;
+        if (((psx_mod_read_word(pkt + 4) >> 24) & 0xFCu) != 0x2Cu) continue; /* a GP0 0x64 rectangle */
+        s_sprs.quads++;
+        for (uint32_t k = 0; k < 4; k++) {
+            const uint32_t addr = pkt + 8 + 8 * k, word = psx_mod_read_word(addr);
+            PGXPProjection p;
+            if (!pgxp_load_projection(addr, word, &p) || fabsf(p.z) <= 0.01f) { s_sprs.no_proj++; continue; }
+            SrcV v;
+            memset(&v, 0, sizeof v);
+            v.tok = mix(s_spr_pend[i].tok, k) | 1u;
+            v.p.x = p.x; v.p.y = p.y; v.p.z = p.z;
+            v.nz = p.near_z;
+            v.sprite = (uint8_t)(SPR_CORNER | s_spr_pend[i].life);
+            bind(addr, &v);
+            s_sprs.bound++;
+        }
+    }
+    s_nspr_pend = 0;
+}
+
 static struct { uint64_t lists, packets, unsupported_cmds; } s_walk;
 
 static void ot_dma(struct CPUState* cpu, uint32_t a) {
@@ -1011,6 +1097,7 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
     if (!on() || !s_rec || !s_walk_on) return;
     if (!s_fill) s_fill = rec_begin();
     s_walk.lists++;
+    sprite_bind();
     uint32_t p = cpu->gpr[4] & 0x1FFFFCu;
     uint32_t w[256], wa[256];
     for (int guard = 0; guard < 65536 && p != 0xFFFFFCu && p < 0x200000u; guard++) {
@@ -1238,6 +1325,7 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     s_nvcopy_last = s_nvcopy;
     seal(r);
     s_nstage = s_nderiv = 0;
+    s_nspr_pend = 0;
     r->texture = 0;
     atomic_store(&r->seq, s_seq);
     if (psx_presentation_gpu_snapshot_async(snapshot_ready, (void*)(uintptr_t)s_seq)) s_cap.sealed++;
@@ -2459,6 +2547,107 @@ static void stretch_measure(const Rec* old, const Rec* nw, uint32_t n) {
     }
 }
 
+/* An effect sprite's colour in between (sprite_sort): the game fades each flame or smoke sprite in and out over its
+ * life, a step per game frame; held at the newer frame's colour, the additive fire pulsed in brightness at 20 Hz while
+ * its shape moved at 60. The same sprite of the older frame gives each corner's older colour. */
+static void sprite_color(const Rec* old, const Tri* t, double alpha, PsxPresentationTriangle* o) {
+    const Tri* ot = otri_find(old, t);
+    if (!ot) return;
+    for (int k = 0; k < 3; k++) {
+        int j = 0;
+        while (j < 3 && ot->tok[j] != t->tok[k]) j++;
+        if (j == 3) return;
+    }
+    for (int k = 0; k < 3; k++) {
+        int j = 0;
+        while (ot->tok[j] != t->tok[k]) j++;
+        float c0[3];
+        vertex_color(ot, j, c0);
+        float* c = o->vertices[k].color;
+        for (int i = 0; i < 3; i++) c[i] = (float)(c0[i] + (c[i] - c0[i]) * alpha);
+    }
+    s_sprs.faded++;
+}
+/* A particle's life ends and it is reborn elsewhere (or freed): its last sprite is in the older frame only, the newborn
+ * one in the newer frame only. Held to the frames, the fire's dimmest sprites popped out and in at the first
+ * in-between of every game frame (in this barrel fire a sprite ends at colour 20 and is reborn at 08, of up to 88).
+ * The game fades every sprite in and out over its life, so in between the ending sprite fades out where the older
+ * frame drew it, and the reborn one fades in (render_pair). Only for a life the game ends: life 1 at the older frame
+ * (it is reborn or freed at the next update, 0x80076B0C) and, for the newborn, a reborn particle (sprite_sort). */
+#define SPR_DIE_CAP 256u
+static struct { uint32_t old, anchor; } s_sdie[SPR_DIE_CAP];
+static uint32_t s_nsdie, s_sdie_at;
+static void sprite_die_build(const Rec* old, const Rec* nw) {
+    s_nsdie = s_sdie_at = 0;
+    triset_build(nw);
+    uint32_t anchor = nw->ntris; /* the newer copy of the next older triangle both frames draw; else the scene's end */
+    for (uint32_t i = nw->ntris; i-- > 0;)
+        if (nw->tris[i].list == nw->main_list) { anchor = i + 1; break; }
+    for (uint32_t i = old->ntris; i-- > 0;) {
+        const Tri* t = &old->tris[i];
+        if (t->ax != old->ax || t->ay != old->ay || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
+        const uint32_t a = triset_find(tri_key(t));
+        if (a != UINT32_MAX) {
+            if (nw->tris[a].list == t->list) anchor = a;
+            continue;
+        }
+        if (t->sprite != 7 || !(t->sprite_life & SPR_LAST) || t->proj != 7 || t->zero || s_nsdie >= SPR_DIE_CAP) continue;
+        s_sdie[s_nsdie].old = i;
+        s_sdie[s_nsdie].anchor = anchor;
+        s_nsdie++;
+    }
+    /* collected back to front: put them in draw order (anchor, then the older frame's order) */
+    qsort(s_sdie, s_nsdie, sizeof s_sdie[0], gone_cmp);
+}
+static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0,
+                                int cx1, int h, int wide_w, uint32_t n) {
+    const Tri* t = &old->tris[s_sdie[j].old];
+    for (int k = 0; k < 3; k++)
+        if (t->p[k].z < 1.0f) return n;
+    PsxPresentationMaterial m = t->m;
+    int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
+    if (wide_w > 0) {
+        c0 = cx0;
+        c2 = cx1;
+    }
+    if (c0 < cx0) c0 = cx0;
+    if (c1 < y) c1 = y;
+    if (c2 > cx1) c2 = cx1;
+    if (c3 > y + h - 1) c3 = y + h - 1;
+    if (c2 < c0 || c3 < c1) return n;
+    m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+    const int persp = s_persp && (!t->affine || s_aff_persp) && (t->textured != 1 || t->sat || t->gpu_persp);
+    float uv[3][2];
+    if (t->textured) {
+        m.texture_version = nw->texture; /* the sprites' texture and palette stay put in VRAM */
+        tri_limits(t, persp, &m, uv);
+        m.filter = tri_filter(t);
+    } else {
+        for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
+    }
+    PsxPresentationTriangle* o = &s_out_tri[n];
+    memset(o, 0, sizeof *o);
+    o->identity = (4ull << 32) | s_sdie[j].old;
+    o->resource = n;
+    o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+    for (int k = 0; k < 3; k++) {
+        PsxPresentationDrawVertex* v = &o->vertices[k];
+        v->x = t->p[k].x / t->p[k].z + t->dx + ox;
+        v->y = t->p[k].y / t->p[k].z + t->dy + y;
+        v->reciprocal_z = 1.0 / t->p[k].z;
+        v->depth = t->p[k].z;
+        v->uv[0] = uv[k][0];
+        v->uv[1] = uv[k][1];
+        vertex_color(t, k, v->color);
+        for (int c = 0; c < 3; c++) v->color[c] *= (float)(1.0 - alpha);
+        v->color[3] = 1.0f;
+    }
+    s_out_fix[n] = 0;
+    s_out_mat[n] = m;
+    s_sprs.died++;
+    return n + 1;
+}
+
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
 static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y, int w, int h, int wide_w,
@@ -2493,6 +2682,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         memset(s_late_mark, 0, old->ntris);
     }
     s_late_at = 0;
+    if (s_sprite_on) sprite_die_build(old, nw);
+    else s_nsdie = s_sdie_at = 0;
     s_field.x0 = (float)cx0;
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
@@ -2516,6 +2707,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         }
         while (s_gone_at < s_ngone && s_gone[s_gone_at].anchor <= i && n + 1 < MAX_TRIS) /* older-only, before it */
             n = gone_emit(old, nw, s_gone_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
+        while (s_sdie_at < s_nsdie && s_sdie[s_sdie_at].anchor <= i && n + 1 < MAX_TRIS) /* ending sprites */
+            n = sprite_die_emit(old, nw, s_sdie_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
         while (under_done && s_late_at < s_nlate && s_late[s_late_at].anchor <= i && n + 2 < MAX_TRIS)
             n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
         if (t->ax != nw->ax || t->ay != nw->ay) continue;
@@ -2773,6 +2966,12 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                 v->color[3] = 1.0f;
             }
         }
+        if (t->sprite == 7 && !screen_used) {
+            if (has_old(how[0]) && has_old(how[1]) && has_old(how[2])) sprite_color(old, t, alpha, o);
+            else if (t->sprite_life & SPR_FIRST) /* reborn: fades in from nothing (sprite_die_build) */
+                for (int k = 0; k < 3; k++)
+                    for (int c = 0; c < 3; c++) o->vertices[k].color[c] *= (float)alpha;
+        }
         if (s_gone_on && !screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
         if (s_pair_on && pairable(t) && !band) {
@@ -2863,6 +3062,8 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     }
     if (clear_at != UINT32_MAX && n > clear_at) s_out_tri[clear_at].flags |= PSX_PRESENTATION_DEPTH_CLEAR;
     if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
+    while (s_sdie_at < s_nsdie && n + 1 < MAX_TRIS)
+        n = sprite_die_emit(old, nw, s_sdie_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
     while (s_late_at < s_nlate && n + 2 < MAX_TRIS) /* after the newer frame's last triangle */
         n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
     if (s_mark && n + 2 <= MAX_TRIS) {
@@ -3001,8 +3202,8 @@ static int command(const char* args, char* reply, int cap) {
             const Tri* t = &r->tris[i];
             if (t->list != l || (t->tok[0] && t->tok[1] && t->tok[2])) continue;
             o += snprintf(reply + o, (size_t)(cap - o),
-                          "%s\"pkt%u k%u p%u tex%u semi%d tp%03X clut%u,%u rgb%06X [%d,%d %d,%d %d,%d] uv %u,%u %u,%u %u,%u\"",
-                          c ? "," : "", t->pkt, t->kind, t->proj, t->textured, t->m.semi, t->m.texpage, t->m.clut_x,
+                          "%s\"pkt%u @%08X k%u p%u tex%u semi%d tp%03X clut%u,%u rgb%06X [%d,%d %d,%d %d,%d] uv %u,%u %u,%u %u,%u\"",
+                          c ? "," : "", t->pkt, t->addr, t->kind, t->proj, t->textured, t->m.semi, t->m.texpage, t->m.clut_x,
                           t->m.clut_y, t->rgb[0], t->sx[0] + t->dx, t->sy[0] + t->dy, t->sx[1] + t->dx,
                           t->sy[1] + t->dy, t->sx[2] + t->dx, t->sy[2] + t->dy, t->u[0], t->v[0], t->u[1], t->v[1],
                           t->u[2], t->v[2]);
@@ -3158,6 +3359,31 @@ static int command(const char* args, char* reply, int cap) {
         s_aff_persp = args[2] == '1';
         return snprintf(reply, (size_t)cap, "{\"ap\":%d}", s_aff_persp);
     }
+    if (args && (!strcmp(args, "sp0") || !strcmp(args, "sp1"))) s_sprite_on = args[2] == '1';
+    if (args && !strcmp(args, "sprites2")) { /* debug: the newest frame's sprite quads: life phase, colour, older pair */
+        const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
+        if (q < 2) return snprintf(reply, (size_t)cap, "{}");
+        const Rec* r = &s_rec[q % SLOTS];
+        const Rec* old = &s_rec[(q - 1) % SLOTS];
+        int o = snprintf(reply, (size_t)cap, "{\"seq\":%llu,\"s\":[", (unsigned long long)q), c = 0;
+        for (uint32_t i = 0; i < r->ntris && o < cap - 200 && c < 40; i++) {
+            const Tri* t = &r->tris[i];
+            if (!t->sprite) continue;
+            int paired = 0;
+            for (uint32_t j = 0; j < old->ntris && !paired; j++)
+                paired = old->tris[j].proj == 7 && old->tris[j].tok[0] && tri_key(&old->tris[j]) == tri_key(t);
+            o += snprintf(reply + o, (size_t)(cap - o), "%s\"i%u @%08X s%u ph%u rgb%06X pair%d [%d,%d %d,%d %d,%d]\"", c++ ? "," : "",
+                          i, t->addr, t->sprite, t->sprite_life, t->rgb[0], paired, t->sx[0] + t->dx, t->sy[0] + t->dy,
+                          t->sx[1] + t->dx, t->sy[1] + t->dy, t->sx[2] + t->dx, t->sy[2] + t->dy);
+        }
+        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
+    }
+    if (args && (!strcmp(args, "spr") || !strcmp(args, "sp0") || !strcmp(args, "sp1"))) /* effect sprites (sprite_sort): sorted, reborn, quads tagged, in-between fades */
+        return snprintf(reply, (size_t)cap, "{\"on\":%d,\"sorts\":%llu,\"born\":%llu,\"quads\":%llu,\"bound\":%llu,\"no_proj\":%llu,"
+                        "\"full\":%llu,\"faded\":%llu,\"died\":%llu}", s_sprite_on, (unsigned long long)s_sprs.sorts, (unsigned long long)s_sprs.born,
+                        (unsigned long long)s_sprs.quads, (unsigned long long)s_sprs.bound,
+                        (unsigned long long)s_sprs.no_proj, (unsigned long long)s_sprs.full,
+                        (unsigned long long)s_sprs.faded, (unsigned long long)s_sprs.died);
     if (args && !strcmp(args, "lc")) return snprintf(reply, (size_t)cap, "{\"moved\":%u}", s_cmp.diff);
     if (args && (!strcmp(args, "str0") || !strcmp(args, "str1"))) {
         s_str_on = args[3] == '1';
@@ -3318,6 +3544,11 @@ static void activate(void) {
 PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
     (void)psx_mod_register_command("sf3_scene", command);
     (void)psx_mod_register_activation_plugin(ID, activate);
+    {
+        static const uint32_t gs_sort_sprite[1] = {0x27BDFF50u}; /* addiu sp,sp,-176 */
+        (void)psx_mod_register_function_override(ID ":sprites", 0x800F70D0u, sprite_sort, gs_sort_sprite, 1,
+                                                  FO_CREDIT_SELF);
+    }
     (void)psx_mod_register_instruction_plugin(ID, 0x800142F4u, 0x27BDFF48u, frame_end);
     (void)psx_mod_register_instruction_plugin(ID, 0x800F5AF8u, 0x3C030400u, ot_dma);      /* lui v1,0x400 */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001E07Cu, 0x27BDFF94u, world_entry);

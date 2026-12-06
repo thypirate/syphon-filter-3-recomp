@@ -14,6 +14,11 @@ launcher.
 
 ### Added
 
+- **Fire moves smoothly at 60 fps.** Fire and similar particle effects are small rotated sprites that rise, grow
+  and fade over about 12 game frames. Smooth Motion's in-between frames showed them where the next game frame has
+  them, so all their movement happened in one jump every third refresh. Each particle now moves, grows and fades
+  through the in-between frames, and a particle that burns out fades away instead of vanishing. Game frames are
+  unchanged.
 - **A test build after every push.** Each push to `main` builds the game from a clean checkout on the machine
   with the disc and publishes it as the **Test build** pre-release on GitHub, replacing the previous one; GitHub
   Actions then checks the zip. Each commit now has a Semantic Version from its `feat:`/`fix:` subject, and the
