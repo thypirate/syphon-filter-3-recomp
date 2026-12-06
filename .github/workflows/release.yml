@@ -298,7 +298,9 @@ jobs:
         env:
           SF3_KIT_TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
-          set -uo pipefail
+          # The default bash shell runs with -e: the expected failures below (missing disc, stand-in disc) would end
+          # the step before their exit codes are checked, with no output. Turn -e off here.
+          set +e -uo pipefail
           chmod +x build_from_disc.sh
           ./build_from_disc.sh "${RUNNER_TEMP}/missing.cue" </dev/null > missing.log 2>&1; rc=$?
           cat missing.log
