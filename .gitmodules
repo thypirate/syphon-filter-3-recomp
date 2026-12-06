@@ -4,5 +4,5 @@
 	branch = feat/input-schedule
 [submodule "recomp-ui"]
 	path = recomp-ui
-	url = https://github.com/RetroPortingToolKit/recomp-ui.git
-	branch = master
+	url = https://github.com/thypirate/recomp-ui.git
+	branch = feat/smaa

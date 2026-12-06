@@ -16,8 +16,9 @@ The repo uses PSXRecomp's New Project Layout (scaffolded by `psxrecomp/tools/new
 on 2026-11-28): game code and config at the root, `psxrecomp/` as a root-level submodule. Players pick settings
 in the recomp-ui Dear ImGui launcher (Settings > Display / PGXP, Mods with each `sf3.*` package's `[[option]]`s,
 read by the plugins through `psx_mod_current_option_value`). `CMakeLists.txt` builds it when `recomp-ui/` exists
-(`git submodule add -b master https://github.com/RetroPortingToolKit/recomp-ui.git recomp-ui`) or
-`-DRECOMP_UI_ROOT=<checkout>` is given; otherwise it warns and builds without a launcher (no wizard either).
+(the submodule: the user's fork `thypirate/recomp-ui`, branch `feat/smaa`, since 2026-12-06; launcher changes go
+there, never to RetroPortingToolKit upstream) or `-DRECOMP_UI_ROOT=<checkout>` is given; otherwise it warns and
+builds without a launcher (no wizard either). Push the recomp-ui fork before main, like the psxrecomp fork.
 
 ## Commands
 

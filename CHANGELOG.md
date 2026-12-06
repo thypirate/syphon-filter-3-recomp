@@ -14,6 +14,10 @@ launcher.
 
 ### Added
 
+- **SMAA anti-aliasing.** Settings > Display > Antialiasing now offers SMAA next to FXAA. It follows each edge's
+  shape and smooths long, shallow staircases (railings, door frames) that FXAA leaves, for about 0.1 ms more per
+  frame; 60 fps holds at 1440p. The launcher's best picture preset now uses it. The launcher comes from our fork
+  of recomp-ui (`thypirate/recomp-ui`).
 - **Fire moves smoothly at 60 fps.** Fire and similar particle effects are small rotated sprites that rise, grow
   and fade over about 12 game frames. Smooth Motion's in-between frames showed them where the next game frame has
   them, so all their movement happened in one jump every third refresh. Each particle now moves, grows and fades
