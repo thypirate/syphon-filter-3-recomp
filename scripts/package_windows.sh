@@ -27,6 +27,11 @@ mkdir -p "$PKG/shaders" && cp "$ROOT"/shaders/*.pfx "$ROOT"/shaders/*.glsl "$PKG
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
 done
+# Notices of the third-party code compiled into the exe (SMAA, stb_image, toml11, ...): their licences ask that
+# copies of the program carry them.
+if compgen -G "$ROOT/psxrecomp/runtime/licenses/*" >/dev/null; then
+    mkdir -p "$PKG/licenses" && cp "$ROOT"/psxrecomp/runtime/licenses/* "$PKG/licenses/"
+fi
 {
     [[ -n "${SF3_VERSION:-}" ]] && echo "SyphonFilter3 Recompiled $SF3_VERSION"
     echo "syphon-filter-3-recomp $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo '+local changes')"

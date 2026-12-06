@@ -74,6 +74,8 @@ launcher.
 
 ### Fixed
 
+- **The zip carries the third-party licence notices.** The notices of code built into the game (SMAA, stb_image,
+  toml11 and others) now ship in a `licenses/` folder, as their licences ask.
 - **No yellow lines between wall panels with smooth texture filtering.** The "stable" and bilinear filters
   blended in a texture column the PS1 never draws (a polygon's right or bottom edge), so tiled walls such as the
   stone panels in the Washington hotel men's room showed thin yellowish lines at every panel join. Filtering now
