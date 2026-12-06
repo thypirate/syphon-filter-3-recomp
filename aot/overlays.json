@@ -126,6 +126,32 @@
         "ARENA1",
         "ARENA1"
       ]
+    },
+    {
+      "method": "words",
+      "file": "BIN/INIT.OVL",
+      "base": "0x8015E978",
+      "values": {
+        "0x80164360": "0x8442e2c4",
+        "0x8016436c": "0x3c018016",
+        "0x80164374": "0x8c22e9c0",
+        "0x80164384": "0x0040f809",
+        "0x8015e9cc": "0x80150978",
+        "0x8015e9d0": "0x80150978"
+      }
+    },
+    {
+      "method": "words",
+      "file": "SCUS_946.40",
+      "file_offset": "0x800",
+      "base": "0x80010000",
+      "values": {
+        "0x8002b418": "0x3c018011",
+        "0x8002b420": "0x8c22f0f0",
+        "0x8002b430": "0x0040f809",
+        "0x8010f2b0": "0x80150998",
+        "0x8002d1c8": "0x0200f809"
+      }
     }
   ],
   "images": [
@@ -250,6 +276,44 @@
     {
       "method": "fixed_address_extents",
       "allow_missing": true,
+      "note": "AFRICA1.OVL member of FOG/AFRICA1.FOG (FOG directory: sector 0x773 x1; level 3); loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Its only code is the function after the 0x28-byte ID header. Entry observed at runtime 2026-12-06 (debug server dirty_ram_stats per_pc, level-3 card save loaded from the title, autocompile off): 0x80150978, entered from native code at each level start with ext_ra 0x8016438C, the INIT per-level hook call (0x80164384 jalr through the table at 0x8015E9C0, entry 3).",
+      "extents": [
+        {
+          "file": "FOG/AFRICA1.FOG",
+          "file_offset": "0x3b9800",
+          "address": "0x0",
+          "size": "0x800",
+          "sha256": "770e9a61fee41f6de5c8d818b7da004d1fea539b9aa0ce49c98e084f5ccbbd87",
+          "load_addr": "0x80150950",
+          "entries": [
+            "0x80150978"
+          ]
+        }
+      ]
+    },
+    {
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "note": "AFRICA2.OVL member of FOG/AFRICA2.FOG (FOG directory: sector 0x75d x2; level 4); loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Entries observed at runtime 2026-12-06 (debug server dirty_ram_stats per_pc, level-4 card save loaded from the title, ~150 s of play, autocompile off), each entered from native code: 0x80150978 (level-start hook, ext_ra 0x8016438C = INIT 0x80164384 jalr, table 0x8015E9C0 entry 4); 0x80150998 (2789 entries, ext_ra 0x8002B438/0x8002B824: EXE handler table at 0x8010F0F0, word 0x8010F2B0; preceded by jr ra); 0x80150F54 (14 entries, ext_ra 0x8002D1D0: the callback 0x80150998 registers through FUN_8002D0A8; preceded by jr ra).",
+      "extents": [
+        {
+          "file": "FOG/AFRICA2.FOG",
+          "file_offset": "0x3ae800",
+          "address": "0x0",
+          "size": "0x1000",
+          "sha256": "d472e1166102bcb5db9e58b8ed9b6281970aa3671de68f0c52dda04c729ffb63",
+          "load_addr": "0x80150950",
+          "entries": [
+            "0x80150978",
+            "0x80150998",
+            "0x80150f54"
+          ]
+        }
+      ]
+    },
+    {
+      "method": "fixed_address_extents",
+      "allow_missing": true,
       "note": "FUN_8001e07c (boot EXE), the per-frame world renderer, as the game runs it: each frame it stores a nop over the jalr at 0x8001E0D0 (game.toml overlay_region_floor note; debug-server RAM diff in Tokyo gameplay 2026-11-29: the only word of 0x8001E07C..0x8001F920 that differs from the disc). Below the lowered overlay floor the patched function is overlay code; without this image builds that ship no overlay toolchain (the Windows zip) interpret it every frame (Tokyo lobby, unpaced headless on M4: 70-80 fps interpreted vs 90-102 compiled).",
       "extents": [
         {
@@ -275,8 +339,8 @@
       ]
     }
   ],
-  "expected_records": 11,
+  "expected_records": 13,
   "notes": [
-    "AFRICA1.OVL / AFRICA2.OVL (FOG members, same slot) are not declared: no static or observed entry yet; they compile at runtime on first visit."
+    "Level overlays in the title/level slot 0x80150950 (FOG members): GENERIC, JUNGLE3, ARENA1, AFRICA1 and AFRICA2 are all declared; each image note gives its entry evidence."
   ]
 }

@@ -97,6 +97,10 @@ launcher.
   ahead even when the game's camera stopped turning towards them. In a Tokyo hotel corridor it pulled in from 328
   to 94 units and stayed there for a wall that only came much later. Two updates in a row that see no wall coming
   now drop those predictions (biggest jump on one hotel-corridor walk 31 -> 12).
+- **The Pugari Gold Mine and Pugari Complex missions (Africa) run fully compiled.** Each loads a small level
+  module whose entry points were unknown, so its code ran in the slower interpreter (in the Complex about half a
+  million instructions over a few minutes of play). The entry points are now declared and the code is compiled
+  ahead of time like the rest of the game.
 - **No more camera snaps into walls.** With camera collision on, a wall that swept into view faster than the camera
   expected made it jump in one step (84 units walking into a stall in the Washington hotel men's room), and Smooth
   Motion's in-between frames drew that jump: a urinal flashed through the stall partition for two frames. The
