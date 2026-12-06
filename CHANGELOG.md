@@ -88,6 +88,15 @@ launcher.
 
 ### Fixed
 
+- **The camera no longer goes inside Logan when he drops off a ledge.** With camera collision on, the camera
+  treated the rifle Logan carries as part of the scenery. Dropping off a catwalk, the
+  rifle was drawn a little away from him and the camera took it for a wall right behind him: for about a second
+  it sat inside his body. Objects a character carries are no longer treated as walls (biggest camera jump there
+  397 -> 43 units).
+- **No more camera pull-in for walls that never come.** The camera remembered walls it predicted a few moments
+  ahead even when the game's camera stopped turning towards them. In a Tokyo hotel corridor it pulled in from 328
+  to 94 units and stayed there for a wall that only came much later. Two updates in a row that see no wall coming
+  now drop those predictions (biggest jump on one hotel-corridor walk 31 -> 12).
 - **No more camera snaps into walls.** With camera collision on, a wall that swept into view faster than the camera
   expected made it jump in one step (84 units walking into a stall in the Washington hotel men's room), and Smooth
   Motion's in-between frames drew that jump: a urinal flashed through the stall partition for two frames. The

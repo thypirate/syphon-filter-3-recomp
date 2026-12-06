@@ -117,12 +117,19 @@ static double crossing(Vec pivot, Vec ray, Vec a, Vec b, Vec c, double limit) {
 #define PACE_STEPS 6
 #define PACE_MEMORY 2
 #define PACE_PLANS 32
+/* Plans are predictions from the motion of the moment, and the game's camera often stops swinging right after:
+ * Tokyo slot 8 turning left, two updates predicted walls of 54-94 three to six updates ahead, every later update
+ * predicted none, and the remembered plans still pulled the view 328 -> 94 and held it there for six updates (the
+ * real wall came at 134 five updates later). A single update that predicts no wall nearer than the view is common
+ * in a real approach (the men's-room stall: the predictions return the next update and the wall comes), two in a
+ * row are not: then every plan is forgotten. */
+#define PACE_MISSES 2
 static double pace_rate = 40.0; /* units per update; debug 'p<units>' (p0 = off), env SF3_CAMERA_PACE */
 static struct {
     double wall;
     uint32_t due;
 } plans[PACE_PLANS];
-static unsigned plan_count;
+static unsigned plan_count, plan_misses;
 static int smoothing = 1; /* 0 = the first easing (debug command 'o'), 1 = follows the game camera ('n') */
 /* Steady camera (launcher option, off by default): turning in a corridor, the game's own camera pulls in
  * whenever it swings towards a wall and springs back out right after, ~200 units every ~2 s, which reads as
@@ -243,10 +250,26 @@ static void render_face(struct CPUState* cpu, uint32_t pc) {
  * the object's view matrix in the GTE control registers at 80018FE8. The
  * world renderer's matrix (saved by render_face) is the camera's own, so
  * world = M^-1 (view - Tc); M's rows are the camera
- * rotation scaled per axis (lengths ~27700, ~23100, ~4100 observed). */
+ * rotation scaled per axis (lengths ~27700, ~23100, ~4100 observed).
+ *
+ * The same renderer draws the objects characters carry (a held gun): entry
+ * 80018D28, instance in the caller's s4, its +0x18 = the character holding it
+ * (0 for a free object such as a crate or door; see sf3_character_geometry.c).
+ * Those are not scenery (characters themselves are not collected either).
+ * Walking off the ledge in the companion save (slot 8), the player's rifle
+ * was drawn 160-190 units from the follow pivot (outside the own-polygon
+ * radius below), so it was cached for OBJECT_AGE; the pivot then came to rest
+ * among the cached rifle triangles and the ray crossed one 38 units from the
+ * pivot: wall limit 0, the camera inside the body for about 1 s. */
+static int attached_object; /* the object being drawn is carried by a character */
+static void object_begin(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    const uint32_t instance = cpu->gpr[20];
+    attached_object = ram(instance, 0x1c) && psx_mod_read_word(instance + 0x18) != 0;
+}
 static void object_face(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
-    if (!enabled || !box_valid || !cam_valid)
+    if (!enabled || !box_valid || !cam_valid || attached_object)
         return;
     const uint32_t* c = cpu->gte_ctrl;
     const uint32_t* d = cpu->gte_data;
@@ -484,7 +507,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
                     pred[k] = fk * sqrt(dot(rk, rk));
             }
     } else {
-        plan_count = 0; /* the view jumped (or this is the first update): old predictions mean nothing */
+        plan_count = plan_misses = 0; /* the view jumped (or this is the first update): old predictions mean nothing */
     }
     prev_pivot = follow_pivot, prev_eye = eye, have_prev = 1;
     if (snap_request) {
@@ -593,6 +616,12 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
                 plans[n++] = plans[i];
         }
         plan_count = n;
+        int nearer = 0; /* this update predicts a wall nearer than the view */
+        for (int k = 1; k <= PACE_STEPS; k++)
+            nearer |= pred[k] < before;
+        plan_misses = nearer ? 0 : plan_misses + 1;
+        if (plan_misses >= PACE_MISSES)
+            plan_count = 0;
         for (int k = 1; k <= PACE_STEPS && plan_count < PACE_PLANS; k++)
             if (pred[k] < 9999)
                 plans[plan_count].wall = pred[k], plans[plan_count++].due = updates + (uint32_t)k;
@@ -607,7 +636,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
         pace = fmax(bound, before - step);
         shown = fmin(shown, pace);
     } else
-        plan_count = 0;
+        plan_count = plan_misses = 0;
     fraction = steady ? shown / len : fmin(1, shown / len);
     trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown, (int)fmin(smoothing ? ahead_hit : ahead, 9999),
                                      {(int)pred[1], (int)pred[2], (int)pred[3], (int)pred[4], (int)pred[5], (int)pred[6]},
@@ -740,6 +769,7 @@ PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80091918u, 0x0C02E398u, record_actor);
     (void)psx_mod_register_instruction_plugin(ID, 0x80031B64u, 0x0C00953Bu, collect_faces);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001ED80u, 0x11600003u, render_face);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80018D28u, 0x27BDFF94u, object_begin);
     (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_face);
     (void)psx_mod_register_instruction_plugin(ID, 0x800357C4u, 0x8FBF0020u, apply_camera);
     (void)psx_mod_register_command("sf3_camera", command);
