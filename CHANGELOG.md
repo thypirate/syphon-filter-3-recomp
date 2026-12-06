@@ -69,6 +69,13 @@ launcher.
 
 ### Fixed
 
+- **No more flicker on walls in Smooth Motion, most visible in the Washington hotel men's room.** The two
+  in-between frames ignored the texture filtering setting and drew every texture unfiltered, while the game
+  frames used the default "stable" filtering, so walls switched between smooth and blocky 60 times a second, even
+  standing still. In-between frames now use the same filtering as the game frames, including the player's setting.
+  Two more causes in the same room are fixed too: a stall partition could open a see-through hole for one frame at
+  the left edge of the screen while walking past it, showing the bright ceiling light strip behind it; and wall
+  corners projected right at the camera plane, or far behind it, were mispositioned in in-between frames.
 - **Distant faces no longer flicker** (for example Mujari's face in the South Africa gold mine cutscene). The eyes,
   brows and mouth of a far-away face changed shape from frame to frame. Two causes:
   - The seam weld, which joins a face's parts in close-ups, also pulled together different points of small,

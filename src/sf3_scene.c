@@ -52,7 +52,7 @@
 static int s_on;
 static int on(void) { return s_on; }
 static int s_render_on = 1, s_walk_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd sf3_scene r0/r1, w0/w1 */
-static int s_filter; /* texture filter for projected geometry, as the native renderer's PSX_TEXTURE_FILTER */
+static int s_filter; /* texture filter for projected geometry: the native renderer's, read per in-between (render_pair) */
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Source tags                                                                                                   */
@@ -706,11 +706,14 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         (psx_gpu_triangle_oversize(pxs, pys, 0, 1, 2) || (nv == 4 && psx_gpu_triangle_oversize(pxs, pys, 1, 2, 3))))
         sat = 1;
     /* The GPU takes that path for textured packets only, and only when every vertex word has a projection
-     * (gpu.c native_wide_projective_draw); otherwise it draws the words, or drops an oversize packet. */
+     * (gpu.c native_wide_projective_draw); otherwise it draws the words, or drops an oversize packet. A record at
+     * depth 0 (a corner in the camera plane, sf3_near_clip.c's exact view depth) counts too: the GPU clips it like
+     * any other. Refused here, the in-betweens drew a wall beside the camera from its clamped words (affine, point
+     * sampled) while the game frames drew it clipped and filtered: the wall flickered at 20 Hz. */
     PGXPProjection lp[4];
     if (!tex) sat = 0;
     for (int v = 0; v < nv && sat; v++)
-        if (!xya[v] || !pgxp_load_projection(xya[v], xy[v], &lp[v]) || fabsf(lp[v].z) <= 0.01f) sat = 0;
+        if (!xya[v] || !pgxp_load_projection(xya[v], xy[v], &lp[v])) sat = 0;
     const uint8_t gpu_clip = (uint8_t)(!psx_mod_near_clip_enabled() || sat);
     int band = 0;
     if (nv == 4 && !tex && !gour) {
@@ -1768,6 +1771,14 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
     for (int j = 0; ot && j < 3; j++)
         if (ot->tok[j] == tok) {
             *q = ot->p[j];
+            /* The older frame's GPU drew this corner away from its projection (far; a packet it draws from its words,
+             * not sat): the in-between starts where that frame showed it. From the projection, a corner drawn 280 px
+             * from it beside the camera swung the wall's edge across the screen: a black wedge at the left edge for one
+             * in-between (men's room turn). The newer frame's far corners are drawn from their words likewise. */
+            if ((ot->far >> j & 1) && !ot->sat && q->z > 0.5f) {
+                q->x = ot->gx[j] * q->z;
+                q->y = ot->gy[j] * q->z;
+            }
             q->x += (float)(ot->dx - t->dx) * q->z;
             q->y += (float)(ot->dy - t->dy) * q->z;
             return 'L';
@@ -1847,6 +1858,7 @@ static uint64_t s_scr_near; /* in-between triangles drawn at the GPU's positions
 
 int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-correct texturing */
 static int s_persp;
+int gr_texture_filter(void); /* gpu_render.h: the renderer's texture filter (PSX_TEXTURE_FILTER_*) */
 
 static uint64_t s_t0;
 
@@ -1855,7 +1867,8 @@ static uint64_t s_t0;
  * the strip between the two frames' edges uncovered: a black band at the screen edge for one vblank. Those older
  * triangles are drawn first, under the scene list, carried toward their newer position (the newer record of the
  * vertex when the newer frame transformed it, otherwise the inverse of rep_fit's camera map), so the newer frame's
- * triangles cover them wherever they exist. Opaque level triangles of the scene list only (underlay()):
+ * triangles cover them wherever they exist; those with every corner tagged and projected are drawn in the older
+ * frame's draw order instead (s_late). Opaque level triangles of the scene list only (underlay()):
  * semi-transparent ones would blend twice where they overlap. Debug: mod_cmd sf3_scene u0/u1. */
 static int s_under_on = 1;
 static int s_mark; /* debug (mod_cmd sf3_scene mark1): 6x6 corner marker in in-betweens, red alpha < 0.5, else green,
@@ -1864,6 +1877,7 @@ static struct { uint64_t frames, tris, no_map; } s_under;
 #define TRISET_BITS 16
 #define TRISET_SIZE (1u << TRISET_BITS)
 static uint64_t s_triset[TRISET_SIZE];
+static uint32_t s_triset_idx[TRISET_SIZE]; /* the newer frame's first triangle with that key */
 static uint64_t s_triset_seq;
 static uint64_t tri_key(const Tri* t) {
     uint64_t a = t->tok[0], b = t->tok[1], c = t->tok[2], s;
@@ -1885,26 +1899,41 @@ static void triset_build(const Rec* nw) {
         uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
         for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h] && s_triset[h] != k; probe++)
             h = (h + 1) & (TRISET_SIZE - 1);
+        if (!s_triset[h]) s_triset_idx[h] = i;
         s_triset[h] = k;
     }
 }
-static int triset_has(uint64_t k) {
+static uint32_t triset_find(uint64_t k) { /* the newer frame's index, UINT32_MAX: none */
     uint32_t h = (uint32_t)k & (TRISET_SIZE - 1);
     for (uint32_t probe = 0; probe < TRISET_SIZE && s_triset[h]; probe++) {
-        if (s_triset[h] == k) return 1;
+        if (s_triset[h] == k) return s_triset_idx[h];
         h = (h + 1) & (TRISET_SIZE - 1);
     }
-    return 0;
+    return UINT32_MAX;
 }
+static int triset_has(uint64_t k) { return triset_find(k) != UINT32_MAX; }
+/* Level triangles that only the older frame draws (the newer frame dropped them or cut the wall into other pieces) are
+ * drawn in the older frame's draw order: before the newer frame's copy of the next older triangle that both frames
+ * draw, after the newer scene list without one (gone_build, s_late). Under the whole scene, the farther walls the game
+ * draws first covered them: walking past a stall partition, the in-between showed the room behind it through the
+ * partition at the screen edge for one vblank (men's room). The rest (no corner tag, a corner without projection) stay
+ * under the scene. */
+#define LATE_CAP 4096u
+static struct { uint32_t old, anchor; } s_late[LATE_CAP];
+static uint32_t s_nlate, s_late_at;
+static uint8_t s_late_mark[MAX_TRIS];
+/* only < 0: every older-only triangle but the late ones; else that one late triangle. */
 static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, int y, int cx0, int cx1, int h,
-                         int wide_w, uint32_t n) {
+                         int wide_w, uint32_t n, int only) {
     if (!s_under_on) return n;
     /* Also without a camera map (rep_fit failed): carried by the newer records alone (Tokyo door frame strafing: a
      * hole beside the frame for one in-between). */
     triset_build(nw);
     const uint32_t cap = n + (MAX_TRIS - nw->ntris) / 2; /* the newer frame's triangles must still fit */
-    s_under.frames++;
-    for (uint32_t i = 0; i < old->ntris && n < cap; i++) {
+    if (only < 0) s_under.frames++;
+    for (uint32_t i = only < 0 ? 0 : (uint32_t)only; i < old->ntris && n < cap; i++) {
+        if (only >= 0 && i != (uint32_t)only) break;
+        if (only < 0 && s_late_mark[i]) continue; /* drawn at its anchor */
         const Tri* t = &old->tris[i];
         if (t->ax != old->ax || t->ay != old->ay || t->list != old->main_list || t->kind != 1) continue;
         /* Near-camera triangles are carried too: those the GPU draws from their projection clipped at the near plane
@@ -2062,6 +2091,82 @@ static int gone_cmp(const void* a, const void* b) {
     if (x[1] != y[1]) return x[1] < y[1] ? -1 : 1;
     return x[0] < y[0] ? -1 : x[0] > y[0];
 }
+/* The game's draw order is not a depth order from one frame to the next, and the newer frame cuts a wall into other
+ * pieces than the older one. Drawn over the newer pieces of its own wall, an older-only triangle's texture showed
+ * beside theirs (Tokyo corridor turning: the rail twice for two vblanks). So it is drawn before the first newer
+ * opaque triangle ahead of its anchor that covers a point of it, nearer there or within a tenth of its depth, in
+ * either frame (each corner from that frame's record, else rep_fit's camera map; unknown: under the scene). Both: a
+ * wall leaving the view is off screen in the newer frame, where nothing is drawn beside it. */
+typedef struct { float x[5], y[5], z[5]; int n; } LatePts;
+/* Points of a triangle (view space): the centroid of its part in front of the camera and halfway to each corner. */
+static int late_points(const P3 tp[3], LatePts* s) {
+    ClipV tv[3], tc[4];
+    memset(tv, 0, sizeof tv);
+    for (int k = 0; k < 3; k++) tv[k].p = tp[k];
+    const int tn = clip_near(tv, 1.0f, tc);
+    if (tn < 3) return 0;
+    P3 c = {0, 0, 0};
+    for (int k = 0; k < tn; k++) { c.x += tc[k].p.x / tn; c.y += tc[k].p.y / tn; c.z += tc[k].p.z / tn; }
+    s->n = 1 + tn;
+    for (int q = 0; q < s->n; q++) {
+        const P3 e = q ? tc[q - 1].p : c;
+        const float x = (c.x + e.x) / 2, y = (c.y + e.y) / 2, z = (c.z + e.z) / 2;
+        s->x[q] = x / z;
+        s->y[q] = y / z;
+        s->z[q] = z;
+    }
+    return 1;
+}
+/* A triangle (view space) covers one of the points, nearer there or within a tenth of its depth. */
+static int late_covers(const P3 up[3], const LatePts* s) {
+    ClipV cv[3], co[4]; /* its part in front of the camera (a wall beside it reaches behind) */
+    memset(cv, 0, sizeof cv);
+    for (int k = 0; k < 3; k++) cv[k].p = up[k];
+    const int nv = clip_near(cv, 1.0f, co);
+    for (int f = 0; f + 2 < nv; f++) {
+        const P3* v[3] = {&co[0].p, &co[f + 1].p, &co[f + 2].p};
+        float ux[3], uy[3];
+        for (int k = 0; k < 3; k++) { ux[k] = v[k]->x / v[k]->z; uy[k] = v[k]->y / v[k]->z; }
+        const float d = (uy[1] - uy[2]) * (ux[0] - ux[2]) + (ux[2] - ux[1]) * (uy[0] - uy[2]);
+        if (fabsf(d) < 1e-6f) continue;
+        for (int q = 0; q < s->n; q++) {
+            const float b0 = ((uy[1] - uy[2]) * (s->x[q] - ux[2]) + (ux[2] - ux[1]) * (s->y[q] - uy[2])) / d;
+            const float b1 = ((uy[2] - uy[0]) * (s->x[q] - ux[2]) + (ux[0] - ux[2]) * (s->y[q] - uy[2])) / d;
+            const float b2 = 1.0f - b0 - b1;
+            if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+            const float iz = b0 / v[0]->z + b1 / v[1]->z + b2 / v[2]->z; /* 1/z is affine on screen */
+            if (iz * s->z[q] * 1.1f > 1.0f) return 1;
+        }
+    }
+    return 0;
+}
+static uint32_t late_anchor(const Tri* t, const Rec* old, const Rec* nw, uint32_t anchor) {
+    P3 pn[3];
+    for (int k = 0; k < 3; k++) {
+        const uint32_t hh = map_find(nw, t->tok[k]);
+        if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn[k] = nw->val[hh];
+        else if (s_rep.inv_ok) rep_apply(s_rep.inv, &t->p[k], &pn[k]);
+        else return UINT32_MAX;
+    }
+    LatePts sn, so;
+    const int in_new = late_points(pn, &sn), in_old = late_points(t->p, &so);
+    for (uint32_t j = 0; j < anchor && j < nw->ntris; j++) {
+        const Tri* u = &nw->tris[j];
+        if (u->list != nw->main_list || u->kind != 1 || u->proj != 7 || u->zero || u->m.semi >= 0) continue;
+        if (in_new && late_covers(u->p, &sn)) return j;
+        if (!in_old) continue;
+        P3 uo[3];
+        int ok = 1;
+        for (int k = 0; k < 3 && ok; k++) {
+            const uint32_t hh = u->tok[k] ? map_find(old, u->tok[k]) : MAP_SIZE;
+            if (hh != MAP_SIZE && old->key[hh] == u->tok[k] && old->amb[hh] != 1) uo[k] = old->val[hh];
+            else if (s_rep.ok) rep_apply(s_rep.m, &u->p[k], &uo[k]);
+            else ok = 0;
+        }
+        if (ok && late_covers(uo, &so)) return j;
+    }
+    return anchor;
+}
 static void gone_build(const Rec* old, const Rec* nw) {
     const uint64_t seq = atomic_load(&nw->seq);
     if (seq == s_gone_seq) return;
@@ -2099,6 +2204,30 @@ static void gone_build(const Rec* old, const Rec* nw) {
         s_ngone++;
     }
     qsort(s_gone, s_ngone, sizeof s_gone[0], gone_cmp);
+    s_nlate = 0; /* older-only level triangles: the underlay's, at their anchor (s_late) */
+    memset(s_late_mark, 0, old->ntris);
+    /* the newer frame's copy of the next older triangle both frames draw; after the newer scene list without one */
+    uint32_t anchor = nw->ntris;
+    for (uint32_t i = nw->ntris; i-- > 0;)
+        if (nw->tris[i].list == nw->main_list) { anchor = i + 1; break; }
+    for (uint32_t i = old->ntris; i-- > 0 && s_nlate < LATE_CAP;) {
+        const Tri* t = &old->tris[i];
+        if (t->list != old->main_list || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
+        const uint32_t a = triset_find(tri_key(t));
+        if (a != UINT32_MAX) {
+            if (nw->tris[a].list == nw->main_list) anchor = a;
+            continue;
+        }
+        if (t->ax != old->ax || t->ay != old->ay || t->kind != 1 || t->proj != 7 || t->zero ||
+            t->m.semi >= 0 || t->world != 7 || (t->skip && !t->sat)) continue;
+        const uint32_t at = late_anchor(t, old, nw, anchor);
+        if (at == UINT32_MAX) continue;
+        s_late[s_nlate].old = i;
+        s_late[s_nlate].anchor = at;
+        s_late_mark[i] = 1;
+        s_nlate++;
+    }
+    qsort(s_late, s_nlate, sizeof s_late[0], gone_cmp);
 }
 static float area2(const float* x, const float* y) {
     return (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
@@ -2269,6 +2398,14 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     uint32_t n = 0, lerped = 0, tokened = 0;
     s_t0 = now_ns();
     s_persp = gpu_texture_correction_enabled();
+    /* The filter the game frames draw with: game.toml [video] texture_filtering, the player's setting or the
+     * PSX_TEXTURE_FILTER override (main.cpp session_texture_filter). Read from the environment alone, a player's
+     * session (no env var) drew the in-betweens nearest while the game frames filtered: textures flickered
+     * between filtered and blocky at 20 Hz (men's room stone wall). */
+    {
+        const int f = gr_texture_filter();
+        s_filter = f >= 0 && f <= 3 ? f : 0;
+    }
     s_dark.n = 0;
     s_hit.n = s_hit.total = s_hit.moved = 0;
     const int ox = wide_w > 0 ? wide_off : x;                 /* output column of display column 0 */
@@ -2279,7 +2416,12 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     otri_build(old);
     s_gone_at = 0;
     if (s_gone_on) gone_build(old, nw);
-    else s_ngone = 0, s_gone_seq = 0;
+    else {
+        s_ngone = 0, s_gone_seq = 0;
+        s_nlate = 0;
+        memset(s_late_mark, 0, old->ntris);
+    }
+    s_late_at = 0;
     s_field.x0 = (float)cx0;
     s_field.y0 = (float)y;
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
@@ -2298,11 +2440,13 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         }
         if (depth_on && t->kind == 4 && clear_at == UINT32_MAX) clear_at = n;
         if (!under_done && t->list >= nw->main_list) { /* after the clears, under the scene */
-            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n);
+            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
             under_done = 1;
         }
         while (s_gone_at < s_ngone && s_gone[s_gone_at].anchor <= i && n + 1 < MAX_TRIS) /* older-only, before it */
             n = gone_emit(old, nw, s_gone_at++, alpha, ox, y, cx0, cx1, h, wide_w, n);
+        while (under_done && s_late_at < s_nlate && s_late[s_late_at].anchor <= i && n + 2 < MAX_TRIS)
+            n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
         if (t->ax != nw->ax || t->ay != nw->ay) continue;
         /* A packet whose corners the game collapsed onto a line or a point (a hidden polygon) covers nothing on
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
@@ -2645,7 +2789,9 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         n++;
     }
     if (clear_at != UINT32_MAX && n > clear_at) s_out_tri[clear_at].flags |= PSX_PRESENTATION_DEPTH_CLEAR;
-    if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n);
+    if (!under_done) n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, -1);
+    while (s_late_at < s_nlate && n + 2 < MAX_TRIS) /* after the newer frame's last triangle */
+        n = underlay(old, nw, alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
     if (s_mark && n + 2 <= MAX_TRIS) {
         PsxPresentationMaterial m;
         memset(&m, 0, sizeof m);
@@ -3089,8 +3235,6 @@ static void activate(void) {
             return;
         }
     }
-    const char* f = getenv("PSX_TEXTURE_FILTER");
-    s_filter = f && *f >= '0' && *f <= '3' ? *f - '0' : 0;
     pgxp_set_projection_tracking(1);
     psx_presentation_gpu_set_provider(provider, NULL);
     fprintf(stdout, "sf3: smooth motion on: 60 fps in-between frames (OpenGL)\n");
