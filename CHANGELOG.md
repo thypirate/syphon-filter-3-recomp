@@ -74,6 +74,16 @@ launcher.
 
 ### Fixed
 
+- **No yellow lines between wall panels with smooth texture filtering.** The "stable" and bilinear filters
+  blended in a texture column the PS1 never draws (a polygon's right or bottom edge), so tiled walls such as the
+  stone panels in the Washington hotel men's room showed thin yellowish lines at every panel join. Filtering now
+  uses only the texels the PS1 draws, in game frames and in-between frames alike.
+- **The aiming reticle stays one shape while it zooms at 60 fps.** The game draws the reticle as layers (the current
+  one plus fading copies of the last few); in-between frames now move each layer as a whole, so zooming in with L1
+  or locking on with R1 no longer shows two bracket sizes at once, and lock-on brackets follow their target.
+- **In-between frames match the game frames in every texture filter mode.** With bilinear or xBR filtering, the HUD,
+  sprites and some walls switched between filtered and blocky on in-between frames, and with perspective texturing
+  off every in-between was blocky. They now filter exactly what the game frame filters.
 - **No more flicker on walls in Smooth Motion, most visible in the Washington hotel men's room.** The two
   in-between frames ignored the texture filtering setting and drew every texture unfiltered, while the game
   frames used the default "stable" filtering, so walls switched between smooth and blocky 60 times a second, even

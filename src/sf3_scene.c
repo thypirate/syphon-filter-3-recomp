@@ -52,7 +52,7 @@
 static int s_on;
 static int on(void) { return s_on; }
 static int s_render_on = 1, s_walk_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd sf3_scene r0/r1, w0/w1 */
-static int s_filter; /* texture filter for projected geometry: the native renderer's, read per in-between (render_pair) */
+static int s_filter; /* the native renderer's texture filter, read per in-between (render_pair); see tri_filter */
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Source tags                                                                                                   */
@@ -467,6 +467,8 @@ typedef struct {
     float gx[3], gy[3];        /* where the GPU draws each vertex (pre-offset screen; precise or the word) */
     float ux[3], uy[3];        /* the same before the weld */
     uint8_t drawn;             /* bit k: gx/gy came from drawn_position (else the word, or unset for rects/fills) */
+    uint8_t tracked;           /* the GPU had a PGXP position for a corner: proven 3D geometry (gpu.c
+                                * prepare_precise_triangle any_precise), which the "stable" texture filter samples */
     uint8_t band;              /* widescreen: a candidate bar/fill, widened like the native renderer (widened()) */
     int16_t sx[3], sy[3];      /* native screen positions (pre-offset; absolute VRAM for fills, see dx/dy) */
     P3 p[3];                   /* homogeneous projection: x/z, y/z in screen pixels */
@@ -604,6 +606,7 @@ static void drawn_position(Tri* t, int k, uint32_t addr, uint32_t word) {
     t->gx[k] = x;
     t->gy[k] = y;
     t->drawn |= (uint8_t)(1u << k);
+    if (src) t->tracked = 1;
 }
 static void native_position(Tri* t, int k, uint32_t addr, uint32_t word, P3* p) {
     drawn_position(t, k, addr, word);
@@ -1275,6 +1278,15 @@ static uint64_t now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+/* The filter the game frame samples a textured triangle with (gpu_gl_renderer.c gpu_textured_triangle): bilinear
+ * and xBR every textured primitive, HUD, sprites and affine pieces included; "stable" only proven 3D geometry, the
+ * rest nearest. With the filter given only to perspective-textured triangles, modes 1 and 3 drew the HUD and the
+ * affine pieces nearest in between and filtered on the game frames (20 Hz sharp/soft flicker), and "stable" with
+ * perspective texturing off drew every in-between nearest. */
+static uint8_t tri_filter(const Tri* t) {
+    return (uint8_t)(s_filter == 2 && !t->tracked ? 0 : s_filter);
+}
+
 static void tri_limits(const Tri* t, int persp, PsxPresentationMaterial* m, float uv[3][2]) {
     int us[3], vs[3], lo_u = 255, hi_u = 0, lo_v = 255, hi_v = 0;
     for (int k = 0; k < 3; k++) {
@@ -1529,12 +1541,6 @@ static void pair_index(const Rec* old) {
 }
 static int same_look(const Tri* a, const Tri* b) {
     if (a->list != b->list || a->kind != b->kind || a->textured != b->textured || a->m.semi != b->m.semi) return 0;
-    /* A line pairs only with the same line moved. The aiming reticle (lines in the scene list) is a stack of bracket
-     * layers that change size every frame: paired with the nearest line of another length or direction, its pieces
-     * crossed in between as diagonal slivers and doubled brackets. */
-    if (a->kind == 3)
-        for (int k = 1; k < 3; k++)
-            if (a->sx[k] - a->sx[0] != b->sx[k] - b->sx[0] || a->sy[k] - a->sy[0] != b->sy[k] - b->sy[0]) return 0;
     if (!a->textured) return 1;
     if (a->m.texpage != b->m.texpage || a->m.clut_x != b->m.clut_x || a->m.clut_y != b->m.clut_y) return 0;
     for (int k = 0; k < 3; k++)
@@ -1560,6 +1566,68 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
         }
     }
     return best;
+}
+
+/* Lines pair as whole runs. The aiming reticle (lines in the scene list) is drawn in layers: the current reticle,
+ * whose brackets change size every game frame while it zooms in, and dimmer copies of the last frames' reticles.
+ * Each layer is a run of line packets between the scene's polygons, the runs in an order that changes with their
+ * depth. Paired line by line (the nearest line of the same shape), an in-between moved some of a layer's lines
+ * and drew others as the newer frame has them: two bracket sizes at once. A run pairs with the nearest older run of
+ * the same lines (count, look, and the direction of each line); its lines move together from the older run to the
+ * newer one, so the reticle zooms through the in-betweens. A run without such a partner is drawn as the newer frame
+ * has it, whole. */
+#define LINE_RUNS 1024
+static uint32_t s_line_old[MAX_TRIS]; /* newer line triangle -> its partner in the older frame (UINT32_MAX: none) */
+static struct { uint32_t at, n; } s_old_runs[LINE_RUNS];
+static uint32_t line_run_end(const Rec* r, uint32_t i) {
+    uint32_t j = i + 1;
+    while (j < r->ntris && r->tris[j].kind == 3 && r->tris[j].list == r->tris[i].list) j++;
+    return j;
+}
+static int same_line(const Tri* a, const Tri* b) {
+    if (!same_look(a, b)) return 0;
+    for (int k = 1; k < 3; k++) {
+        const int ax = a->sx[k] - a->sx[0], ay = a->sy[k] - a->sy[0];
+        const int bx = b->sx[k] - b->sx[0], by = b->sy[k] - b->sy[0];
+        if ((ax > 0) != (bx > 0) || (ax < 0) != (bx < 0) || (ay > 0) != (by > 0) || (ay < 0) != (by < 0)) return 0;
+    }
+    return 1;
+}
+static void line_pair(const Rec* old, const Rec* nw) {
+    uint32_t nruns = 0;
+    for (uint32_t i = 0; i < old->ntris && nruns < LINE_RUNS;) {
+        if (old->tris[i].kind != 3) { i++; continue; }
+        const uint32_t j = line_run_end(old, i);
+        s_old_runs[nruns].at = i;
+        s_old_runs[nruns++].n = j - i;
+        i = j;
+    }
+    for (uint32_t i = 0; i < nw->ntris;) {
+        if (nw->tris[i].kind != 3) { i++; continue; }
+        const uint32_t j = line_run_end(nw, i), n = j - i;
+        uint32_t best = UINT32_MAX;
+        int best_d = (int)FIELD_MAX + 1;
+        for (uint32_t r = 0; r < nruns && best_d; r++) {
+            if (s_old_runs[r].n != n) continue;
+            int d = 0;
+            for (uint32_t m = 0; m < n && d < best_d; m++) {
+                const Tri *t = &nw->tris[i + m], *q = &old->tris[s_old_runs[r].at + m];
+                if (q->skip || q->zero || q->ax != old->ax || q->ay != old->ay || !same_line(t, q)) { d = best_d; break; }
+                for (int k = 0; k < 3; k++) {
+                    const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx));
+                    const int ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
+                    if (ex > d) d = ex;
+                    if (ey > d) d = ey;
+                }
+            }
+            if (d < best_d) {
+                best_d = d;
+                best = s_old_runs[r].at;
+            }
+        }
+        for (uint32_t m = 0; m < n; m++) s_line_old[i + m] = best == UINT32_MAX ? UINT32_MAX : best + m;
+        i = j;
+    }
 }
 
 /* A projected vertex in between: its tag's older position lerped to the newer one ('L'), or the newer one when the
@@ -2019,7 +2087,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         if (t->textured) {
             m.texture_version = nw->texture;
             tri_limits(t, persp, &m, uv);
-            m.filter = (uint8_t)(persp ? s_filter : 0);
+            m.filter = tri_filter(t);
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
         }
@@ -2276,7 +2344,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     if (t->textured) {
         m.texture_version = nw->texture;
         tri_limits(t, persp, &m, uv);
-        m.filter = (uint8_t)(persp ? s_filter : 0);
+        m.filter = tri_filter(t);
     } else {
         for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
     }
@@ -2411,7 +2479,10 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
     const int ox = wide_w > 0 ? wide_off : x;                 /* output column of display column 0 */
     const int cx0 = wide_w > 0 ? 0 : x, cx1 = wide_w > 0 ? wide_w - 1 : x + w - 1;
     memset(&s_field, 0, sizeof s_field);
-    if (s_pair_on) pair_index(old);
+    if (s_pair_on) {
+        pair_index(old);
+        line_pair(old, nw);
+    }
     rep_fit(old, nw);
     otri_build(old);
     s_gone_at = 0;
@@ -2486,7 +2557,7 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
                     uv[k][1] = (float)(t->rv + (t->sy[k] - t->ry));
                 }
             else tri_limits(t, persp, &m, uv);
-            m.filter = (uint8_t)(persp ? s_filter : 0);
+            m.filter = tri_filter(t);
 
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
@@ -2705,7 +2776,9 @@ static int render_pair(const Rec* old, const Rec* nw, double alpha, int x, int y
         if (s_gone_on && !screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
         if (s_pair_on && pairable(t) && !band) {
-            const Tri* q = pair_old(old, t);
+            const Tri* q = t->kind != 3              ? pair_old(old, t)
+                           : s_line_old[i] != UINT32_MAX ? &old->tris[s_line_old[i]]
+                                                         : NULL;
             if (q) {
                 /* Between where the GPU drew each (drawn_position): the game's words are whole pixels, the
                  * frames themselves sub-pixel, so a lerp of the words ends up to a pixel off the next frame and
