@@ -5,8 +5,11 @@
 name: Check release
 
 on:
+  # published only: the test build publishes its draft with `gh release edit --draft=false`, which also fires
+  # `edited`, so listing both ran every check twice. Replacing the assets of an existing release
+  # (`release_zip.sh --publish` again) is not a publish: re-check it with Run workflow (tag input).
   release:
-    types: [published, edited]
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
