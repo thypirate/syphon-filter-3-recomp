@@ -29,6 +29,9 @@ import sys
 import time
 from pathlib import Path
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 ROOT = Path(__file__).resolve().parent.parent
 EXE = (ROOT / "build-win-pgxp" / "SyphonFilter3_Recompiled.exe" if sys.platform == "win32"
        else ROOT / "build-release" / "SyphonFilter3_Recompiled")
@@ -85,7 +88,7 @@ def wait_for(pred, timeout, step=0.25):
 
 
 def capture(a, out):
-    env = {**os.environ, **COMMON, **MODES[a.mode], "PSX_DEBUG_SERVER": "1",
+    env = {**os.environ, **MUTED, **COMMON, **MODES[a.mode], "PSX_DEBUG_SERVER": "1",
            "PSX_PRESENT_SHOT_BURST": str(a.frames), "PSX_INTERNAL_RESOLUTION": a.res}
     env.update(kv.split("=", 1) for kv in a.env)
     exe = a.exe.resolve()

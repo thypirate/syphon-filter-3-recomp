@@ -25,6 +25,9 @@ import sys
 import time
 from pathlib import Path
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 ROOT = Path(__file__).resolve().parent.parent
 EXE = (ROOT / "build-win-pgxp" / "SyphonFilter3_Recompiled.exe" if sys.platform == "win32"
        else ROOT / "build-release" / "SyphonFilter3_Recompiled")
@@ -106,7 +109,7 @@ def main():
            "--disc", str(DISC), "--debug-port", str(a.port)]
     log = (out / "runtime.log").open("w")
     # Release builds have no automatic TCP listener; PSX_DEBUG_SERVER=1 opts in (runtime.cmake).
-    env = {**os.environ, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
+    env = {**os.environ, **MUTED, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
     proc = subprocess.Popen(cmd, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
     samples, ok = [], False
     try:

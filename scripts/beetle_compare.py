@@ -33,6 +33,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_boot import DISC, EXE, ROOT, Client, read_le  # noqa: E402
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 BEETLE = ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle"
 ORACLE_BIOS = ROOT / "analysis" / "oracle" / "bios" / "scph5501.bin"
 CROSS = 0xBFFF
@@ -97,14 +100,14 @@ def montage(a, b, out):
 def launch(backend, port, out, native_hle):
     log = (out / "runtime.log").open("w")
     if backend == "native":
-        env = {**os.environ, "PSX_DEBUG_SERVER": "1"}
+        env = {**os.environ, **MUTED, "PSX_DEBUG_SERVER": "1"}
         if not native_hle:
             env["PSX_BIOS_HLE"] = "0"
         cmd = [str(EXE), "--hidden-window", "--no-launcher", "--renderer", "opengl",
                "--bios", str(ROOT / "bios" / "SCPH1001.BIN"), "--disc", str(DISC), "--debug-port", str(port)]
         cwd = EXE.parent
     else:
-        env = {**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        env = {**os.environ, **MUTED, "SDL_VIDEODRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         cmd = [str(BEETLE), str(ORACLE_BIOS), "--port", str(port), "--disc", str(DISC)]
         cwd = ORACLE_BIOS.parent.parent
     return subprocess.Popen(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=env), log

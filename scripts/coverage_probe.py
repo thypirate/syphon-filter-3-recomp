@@ -25,6 +25,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_boot import DISC, EXE, ROOT, connect, read_le  # noqa: E402
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 DEFAULT_PRESSES = ["15:BFFF", "23:BFFF", "31:BFFF", "39:BFFF", "47:BFFF"]
 
 
@@ -41,7 +44,7 @@ def main():
     out = ROOT / "analysis" / "coverage" / a.label
     out.mkdir(parents=True, exist_ok=True)
 
-    env = {**os.environ, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
+    env = {**os.environ, **MUTED, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
     cmd = [str(EXE), "--hidden-window", "--no-launcher", "--renderer", "opengl",
            "--bios", str(ROOT / "bios" / "SCPH1001.BIN"), "--disc", str(DISC), "--debug-port", str(a.port)]
     presses = sorted((float(t), int(b, 16)) for t, b in (p.split(":") for p in (a.press or DEFAULT_PRESSES)))

@@ -32,6 +32,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_boot import DISC, EXE, ROOT, Client  # noqa: E402
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 BEETLE = ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle"
 ORACLE_BIOS = ROOT / "analysis" / "oracle" / "bios" / "scph5501.bin"
 TRACES = {"state": (0x80121B88, 0x80121B8C), "transition": (0x80121B8C, 0x80121B90), "level": (0x8012E2C4, 0x8012E2C8)}
@@ -49,14 +52,14 @@ def run(backend, port, out, frames, native_hle, native_exe=EXE, schedule=None, a
     if schedule:
         extra = {"PSX_INPUT_SCHEDULE": str(schedule), "PSX_CYC_WATCH": f"0x{anchor:08X}", "PSX_CYC_WATCH_N": "1"}
     if backend == "native":
-        env = {**os.environ, **extra, "PSX_DEBUG_SERVER": "1"}
+        env = {**os.environ, **MUTED, **extra, "PSX_DEBUG_SERVER": "1"}
         if not native_hle:
             env["PSX_BIOS_HLE"] = "0"
         cmd = [str(native_exe), "--headless", "--no-launcher", "--bios", str(ROOT / "bios" / "SCPH1001.BIN"),
                "--disc", str(DISC), "--debug-port", str(port)]
         cwd = native_exe.parent
     else:
-        env = {**os.environ, **extra, "SDL_VIDEODRIVER": "dummy", "SDL_RENDER_DRIVER": "software",
+        env = {**os.environ, **MUTED, **extra, "SDL_VIDEODRIVER": "dummy", "SDL_RENDER_DRIVER": "software",
                "PSX_BEETLE_UNPACED": "1"}
         cmd = [str(BEETLE), str(ORACLE_BIOS), "--port", str(port), "--disc", str(DISC)]
         cwd = ORACLE_BIOS.parent.parent

@@ -22,6 +22,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_boot import DISC, EXE, ROOT, Client  # noqa: E402
 
+# Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
+MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+
 BEETLE = ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle"
 ORACLE_BIOS = ROOT / "analysis" / "oracle" / "bios" / "scph5501.bin"
 CPU_HZ = 33868800
@@ -50,7 +53,7 @@ def frame_of(client, backend):
 
 def hits(backend, pc, native_exe, port, n=1, until_frame=None, timeout=300):
     """First n hits of pc as [{cycles, pc}], or stop at until_frame guest frames if fewer arrive."""
-    env = {**os.environ, "PSX_CYC_WATCH": f"0x{pc:08X}", "PSX_CYC_WATCH_N": str(n)}
+    env = {**os.environ, **MUTED, "PSX_CYC_WATCH": f"0x{pc:08X}", "PSX_CYC_WATCH_N": str(n)}
     if backend == "native":
         env.update(PSX_DEBUG_SERVER="1", PSX_BIOS_HLE="0")
         cmd = [str(native_exe), "--headless", "--no-launcher", "--bios", str(ROOT / "bios" / "SCPH1001.BIN"),
