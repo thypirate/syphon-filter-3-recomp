@@ -35,7 +35,7 @@ EXE = (ROOT / "build-win-pgxp" / "SyphonFilter3_Recompiled.exe" if sys.platform 
 DISC = ROOT / "disc" / "Syphon Filter 3 (USA).cue"
 STATE = 0x80121B88
 
-# packaging/windows/launch.cmd, SF3_SMOOTH=1 (and SF3_GEOMETRY=0 for oggeo) / SF3_SMOOTH=0 for classic.
+# The looks the old test launchers set (SF3_SMOOTH=1, with SF3_GEOMETRY=0 for oggeo; SF3_SMOOTH=0 for classic).
 MODES = {
     "smooth": {"PSX_GEOMETRY_CORRECTION": "1", "PSX_PERSPECTIVE_TEXTURING": "1", "PSX_PGXP_DEPTH": "0",
                "PSX_PGXP_WELD": "1", "PSX_TEXTURE_FILTER": "2", "PSX_DITHERING": "2",

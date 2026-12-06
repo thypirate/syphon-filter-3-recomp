@@ -49,8 +49,8 @@ The script runs two steps of the psxrecomp framework:
 If a step fails, its messages say why; it is safe to run the script again.
 
 Play
-  Windows: open build-release\ and use the Play_*.cmd launchers described in
-           HOW_TO_RUN.txt there.
+  Windows: double-click build-release\SyphonFilter3_Recompiled.exe; its launcher
+           asks for the disc and BIOS the first time (HOW_TO_RUN.txt there).
   Linux / macOS: build-release/play.sh (it remembers your disc and BIOS paths).
 
 Saves and settings live in build-release/. Keep that folder when you move to

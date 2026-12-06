@@ -7,7 +7,7 @@
 # What ships, and why not the game itself. The recompiled game C is derived from the disc, so this repo never
 # commits generated/ and CI never has a disc or BIOS. Without that C no runner can link the game. The framework's
 # prebuilt CI path (psxrecomp/docs/ci/BUNDLED_RELEASES.md, templates/game-release.yml) requires committed
-# generated/; its GUI self-build wizard requires recomp-ui, which this repo does not use. So each release
+# generated/; its GUI self-build wizard is not used here (recomp-ui ships only as the player launcher). So each release
 # attaches a kit per platform: the sources committed at the tag (git archive of this repo and every submodule at
 # its pinned commit) plus packaging/kit/, whose script runs the framework's headless pipeline
 # (psxrecomp_cli.py generate + rebuild, psxrecomp/docs/LOCAL_CODEGEN_SDK.md) on the player's own disc.

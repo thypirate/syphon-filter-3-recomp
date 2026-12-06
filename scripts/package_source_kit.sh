@@ -11,7 +11,7 @@
 # Why a kit and not the game: the recompiled game C is derived from the disc, so this repo never commits
 # generated/ (see .gitignore and CLAUDE.md) and CI has no disc. Without that C, CI cannot link the game. The
 # framework's prebuilt release path (psxrecomp/docs/ci/BUNDLED_RELEASES.md) requires committed generated/; its
-# GUI self-build wizard requires recomp-ui, which this repo does not use. What CI can ship is the source and the
+# GUI self-build wizard is not used here (recomp-ui ships only as the player launcher). What CI can ship is the source and the
 # framework's headless contract (psxrecomp/docs/LOCAL_CODEGEN_SDK.md: psxrecomp_cli.py generate + rebuild),
 # driven by packaging/kit/. The compiled game is built where the disc is.
 #

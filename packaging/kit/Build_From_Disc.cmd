@@ -40,8 +40,7 @@ rem Same flavor as the Windows packages: PGXP hooks built in (Smooth modes), ENH
 if errorlevel 1 goto failed
 if not exist "build-release\SyphonFilter3_Recompiled.exe" goto failed
 
-rem The Windows launchers and their notes, as in the prebuilt Windows package.
-if exist "packaging\windows\*.cmd" copy /y "packaging\windows\*.cmd" "build-release\" >nul
+rem The notes, as in the prebuilt Windows package. Players start SyphonFilter3_Recompiled.exe (its launcher).
 if exist "packaging\windows\HOW_TO_RUN.txt" copy /y "packaging\windows\HOW_TO_RUN.txt" "build-release\" >nul
 if exist "shaders\" xcopy /y /i /q "shaders" "build-release\shaders" >nul
 if not exist "shaders\" if exist "packaging\windows\shaders\" xcopy /y /i /q "packaging\windows\shaders" "build-release\shaders" >nul

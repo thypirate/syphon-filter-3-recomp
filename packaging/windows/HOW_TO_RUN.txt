@@ -82,16 +82,7 @@ the Costa Rica sky inside the plane.
 Controller: the pad is a DualShock locked in analog mode; the left stick moves
 Gabe with a 20% deadzone, so a worn stick should not walk on its own.
 
-Cross-built on macOS (MinGW-w64); VERSION.txt names the source revision.
-
-Test launchers (testers only): launch.cmd and Playtest.cmd skip the launcher
-and force settings through environment variables, which win over the
-launcher's saved choices. Playtest.cmd asks for 1080p or 1440p, Classic,
-Smooth, Smooth with original geometry or Smooth + depth buffer, and 4:3 or
-16:9, always windowed. Other test switches: SF3_CAMERA_COLLISION=0 (original
-camera), SF3_CHAR_GEOMETRY=original|anchor|smooth|corrected, SF3_WIDESCREEN=16:9,
-SF3_60FPS=1 (Smooth Motion), SF3_VSYNC=1. Play_60fps_Test.cmd runs Playtest.cmd
-with Smooth Motion on and asks whether to use vsync.
+VERSION.txt names the source revision this build was made from.
 
 ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
 plain GLSL, editable); unlike ReShade it only touches 3D pixels. ReShade

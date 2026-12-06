@@ -80,7 +80,7 @@ python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --
   --no-toolchain-download --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
   --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=ON --cmake-extra=-DBUILD_TESTING=OFF
 scripts/package_windows.sh build-win-pgxp build-win-x64-native SyphonFilter3-Windows-x64.zip
-build-win-x64-native/Play_60fps_Test.cmd   # or Playtest.cmd / launch.cmd; they find the disc + BIOS in %USERPROFILE%\Downloads
+build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the disc + BIOS once; tests use scripts/flicker_probe.py
 ```
 
 - `PSXRECOMP_GAME`/`PSXRECOMP_BIOS` matter when an older `build-recompiler/` exists (e.g. macOS binaries copied
@@ -92,7 +92,7 @@ build-win-x64-native/Play_60fps_Test.cmd   # or Playtest.cmd / launch.cmd; they 
 - `package_windows.sh` zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
-- Not yet set up on Windows: psx-beetle (so `beetle_*.py` comparisons), REA/Ghidra, and the recomp-ui launcher.
+- Not yet set up on Windows: psx-beetle (so `beetle_*.py` comparisons) and REA/Ghidra. The recomp-ui launcher is built in (submodule `recomp-ui/`).
 
 ### Windows x64 cross-build on macOS (previous path)
 
@@ -108,11 +108,12 @@ cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/tool
 ```
 
 The exe imports only system DLLs + UCRT. `scripts/package_windows.sh` assembles `build-windows-x64/` (exe, staged
-config/assets/bios/mods, licences, `shaders/`, `packaging/windows/` HOW_TO_RUN + test .cmd files, VERSION.txt) and
-zips it as `SyphonFilter3-Windows-x64.zip`. Players run the exe and use the launcher; the defaults (game.toml
-`[video]` baseline + manifest option defaults) are "Smooth" (PGXP geometry, perspective textures, stable texture
-filtering, fine dithering, `shaders/polish.pfx`), 4:3, windowed, camera collision on. `launch.cmd`/`Playtest.cmd`
-remain for testers: `--no-launcher` plus env overrides. The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in
+config/assets/bios/mods, licences, `shaders/`, `packaging/windows/` HOW_TO_RUN + config.ini, VERSION.txt) and
+zips it as `SyphonFilter3-Windows-x64.zip`. Players run the exe and use the launcher; there are no .cmd launchers
+(removed 2026-12-05 at the user's request). The defaults (game.toml `[video]` baseline + manifest option defaults)
+are "Smooth" (PGXP geometry, perspective textures, stable texture filtering, fine dithering, `shaders/polish.pfx`),
+1440p, 16:9, Smooth Motion 60 fps, windowed, camera collision on. Test runs set env overrides through
+`scripts/flicker_probe.py` (`--no-launcher`). The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in
 `build-windows`); with vertex correction off it renders like the original.
 
 PGXP: SF3 packs each projected vertex as x11 | y11 << 11 | (SZ >> 3) << 22 and rebuilds SXY per triangle

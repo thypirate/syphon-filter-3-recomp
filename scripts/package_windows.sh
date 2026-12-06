@@ -7,7 +7,7 @@
 #
 # Copies the exe and its staged runtime files (game.toml, game_options.toml, assets/, bios/, mods/bundled/), the
 # licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
-# (HOW_TO_RUN.txt, the .cmd launchers and config.ini with the save-state hotkeys), writes VERSION.txt with the source revisions,
+# (HOW_TO_RUN.txt and config.ini with the save-state hotkeys; players start the exe, no scripts), writes VERSION.txt with the source revisions,
 # rebuilds the zip and checks that the exe imports only system DLLs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +22,7 @@ mkdir -p "$PKG/mods"
 cp "$EXE" "$BUILD/game.toml" "$BUILD/game_options.toml" "$PKG/"
 cp -R "$BUILD/assets" "$BUILD/bios" "$PKG/"
 cp -R "$BUILD/mods/bundled" "$PKG/mods/"
-cp "$ROOT"/packaging/windows/*.cmd "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$ROOT/packaging/windows/config.ini" "$PKG/"
+cp "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$ROOT/packaging/windows/config.ini" "$PKG/"
 mkdir -p "$PKG/shaders" && cp "$ROOT"/shaders/*.pfx "$ROOT"/shaders/*.glsl "$PKG/shaders/"
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
