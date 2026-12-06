@@ -167,7 +167,9 @@ Releases are the Windows zip. `scripts/release_zip.sh` builds it on the machine 
 test, checks the zip holds no disc or BIOS files, and with `--publish` creates the GitHub pre-release with the zip
 and its checksum (notes from `CHANGELOG.md`). GitHub Actions then checks the published zip
 (`.github/workflows/check-release.yml`). CI can't build the zip itself: it never has the disc, and code generated
-from it is never committed. Step by step: [docs/RELEASING.md](docs/RELEASING.md).
+from it is never committed. Each push to `main` also publishes a rolling **Test build** pre-release from a clean
+checkout (`.githooks/pre-push`, `scripts/publish_test_build.sh`). Versions follow Semantic Versioning, worked out
+from the `feat:`/`fix:` commit subjects (`scripts/version.sh`). Step by step: [docs/RELEASING.md](docs/RELEASING.md).
 
 Studio's current Export action still uses the old prebuilt argument contract;
 use the shared command above for optimized releases until Studio adopts the
@@ -200,7 +202,7 @@ syphon-filter-3-recomp/
 │                                  on demand
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
 ├── CHANGELOG.md, PROGRESS.md      changes per release; coverage and feature status
-└── VERSION                        the release version
+└── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)
 ```
 
 Created locally and never committed (gitignored): `disc/` and `bios/` (your dumps), `generated/` (game code

@@ -2,9 +2,10 @@
 
 This file lists notable changes to the Syphon Filter 3 recompilation, for players and contributors.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No version has been released
-or tagged yet: `VERSION` has said `0.1.0` since the project began, and every build so far is a test build. Until
-the first release, changes are grouped by the date they landed, newest first.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org) and come from the commit subjects (`scripts/version.sh`, starting at
+`v0.1.0`; see `docs/RELEASING.md`). No version has been released yet, and every build so far is a test build.
+Until the first release, older changes are grouped by the date they landed, newest first.
 
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
@@ -13,6 +14,10 @@ launcher.
 
 ### Added
 
+- **A test build after every push.** Each push to `main` builds the game from a clean checkout on the machine
+  with the disc and publishes it as the **Test build** pre-release on GitHub, replacing the previous one; GitHub
+  Actions then checks the zip. Each commit now has a Semantic Version from its `feat:`/`fix:` subject, and the
+  build and zip carry it. Automated test runs no longer play sound.
 - **Launcher settings.** Resolution, Smooth rendering, fullscreen, VSync and every Syphon Filter 3 option
   (widescreen, camera collision, character geometry) are now set in the launcher's Display, PGXP and Mods pages.
   They replace the Windows `Play_*.cmd` files, which are gone. The polish shader now ships in `shaders/` on

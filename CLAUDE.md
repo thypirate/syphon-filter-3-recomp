@@ -208,7 +208,12 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 - **Remote.** GitHub `thypirate/syphon-filter-3-recomp` (being made public). Push only when the user asks; when
   main's submodule pointer moved, push the fork first so main never references a commit GitHub lacks. History
   was rewritten on 2026-11-29 to drop the once-tracked `scratchpad.md`; nothing disc-derived has ever been
-  committed. No CI yet. Non-commercial use only (PolyForm NC): players bring their own disc and BIOS.
+  committed. Non-commercial use only (PolyForm NC): players bring their own disc and BIOS. With
+  `core.hooksPath=.githooks`, every push to `main` publishes the rolling `test-build` pre-release from a clean
+  worktree (`scripts/publish_test_build.sh`, log `dist/test-build.log`); versions come from commit subjects
+  (`scripts/version.sh`, SemVer from `v0.1.0`). Details: `docs/RELEASING.md`.
+- **Muted test runs.** Automated/headless runs make no sound: the test scripts set `SDL_AUDIO_DRIVER=dummy`
+  (their `MUTED` env); do the same for any other launch.
 
 ## Conventions
 

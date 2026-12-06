@@ -28,6 +28,7 @@ for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
 done
 {
+    [[ -n "${SF3_VERSION:-}" ]] && echo "SyphonFilter3 Recompiled $SF3_VERSION"
     echo "syphon-filter-3-recomp $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo '+local changes')"
     echo "psxrecomp $(git -C "$ROOT/psxrecomp" rev-parse --short HEAD)$(git -C "$ROOT/psxrecomp" diff --quiet || echo '+local changes')"
     echo "PGXP flavor: $(grep -q '^SF3_PGXP:BOOL=ON' "$BUILD/CMakeCache.txt" && echo yes || echo no)"
