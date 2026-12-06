@@ -137,7 +137,30 @@
         "0x80164374": "0x8c22e9c0",
         "0x80164384": "0x0040f809",
         "0x8015e9cc": "0x80150978",
-        "0x8015e9d0": "0x80150978"
+        "0x8015e9d0": "0x80150978",
+        "0x8015e9c8": "0x801516ec",
+        "0x8015ea0c": "0x80150980",
+        "0x8015ea10": "0x80150980",
+        "0x8015ea14": "0x80150980",
+        "0x8015ea18": "0x80150980",
+        "0x8015ea1c": "0x80150980",
+        "0x8015ea20": "0x80150980",
+        "0x8015ea24": "0x80150980",
+        "0x8015ea28": "0x80150980",
+        "0x8015ea2c": "0x80150980",
+        "0x8015ea30": "0x80150980",
+        "0x8015ea34": "0x80150980",
+        "0x8015ea38": "0x80150980",
+        "0x8015ea3c": "0x80150980",
+        "0x8015ea40": "0x80150980",
+        "0x8015ea44": "0x80150980",
+        "0x8015ea48": "0x80150980",
+        "0x8015ea4c": "0x80150980",
+        "0x8015ea50": "0x80150980",
+        "0x8015ea54": "0x80150980",
+        "0x8015ea58": "0x80150980",
+        "0x80164134": "0x8c6322a8",
+        "0x80164150": "0x0060f809"
       }
     },
     {
@@ -150,7 +173,10 @@
         "0x8002b420": "0x8c22f0f0",
         "0x8002b430": "0x0040f809",
         "0x8010f2b0": "0x80150998",
-        "0x8002d1c8": "0x0200f809"
+        "0x8002d1c8": "0x0200f809",
+        "0x8008b8e8": "0xaf84058c",
+        "0x8008b9d8": "0x8f82058c",
+        "0x8008b9ec": "0x0040f809"
       }
     }
   ],
@@ -238,7 +264,7 @@
     {
       "method": "fixed_address_extents",
       "allow_missing": true,
-      "note": "JUNGLE3.OVL member of FOG/JUNGLE3.FOG (FOG directory: sector 0x4df x2); loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Entries: fixed-address jal from the EXE at 0x801d4fc4, 0x801d4fcc, 0x801d71b0; preceded by jr ra; addiu sp,sp,-24.",
+      "note": "JUNGLE3.OVL member of FOG/JUNGLE3.FOG (FOG directory: sector 0x4df x2; level 2, Costa Rica: Rhoemer's C-5 Galaxy Transport); loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Entries: 0x80151600: fixed-address jal from the EXE at 0x801d4fc4, 0x801d4fcc, 0x801d71b0; preceded by jr ra; addiu sp,sp,-24. Observed at runtime 2026-12-06 (debug server fntrace on the static dispatcher, level-2 card save loaded from the title, ~150 s of play): 0x801516ec, 3 entries with ra 0x8016438C (INIT per-level hook, 0x80164384 jalr through the table at 0x8015E9C0, entry 2); it stores 0x80151600 at 0x801222A8, which INIT calls every frame (0x80164150 jalr, 183 entries with ra 0x80164158); 0x80151454, 2 entries with ra 0x8008B9F4 (EXE 0x8008B9EC jalr of the callback that 0x801516ec registers through 0x8008B8E4). Each preceded by jr ra.",
       "extents": [
         {
           "file": "FOG/JUNGLE3.FOG",
@@ -248,7 +274,9 @@
           "sha256": "15cc64d9eaee507ce9d7baf00f900c1c72d985bd2934ce2fdc55c6e6164692d2",
           "load_addr": "0x80150950",
           "entries": [
-            "0x80151600"
+            "0x80151454",
+            "0x80151600",
+            "0x801516ec"
           ]
         }
       ]
@@ -256,7 +284,7 @@
     {
       "method": "fixed_address_extents",
       "allow_missing": true,
-      "note": "ARENA1.OVL member of FOG2/ARENA01.FOG (FOG directory: sector 0x50e x3); loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Entries: fixed-address jal from the EXE (0x8003b5f8/0x80040238/0x800af1b4, 0x8003bcb4, 0x8008ed90); each preceded by jr ra.",
+      "note": "ARENA1.OVL member of FOG2/ARENA01.FOG (FOG directory: sector 0x50e x3); FOG2/ARENA02..ARENA20.FOG carry byte-identical copies (same SHA-256), so this one image serves levels 19..38 (MiniGame and Two Player arenas). Loaded whole to the title/level slot by FUN_801b1ab0 (mode 1). Entries: fixed-address jal from the EXE (0x8003b5f8/0x80040238/0x800af1b4, 0x8003bcb4, 0x8008ed90); each preceded by jr ra. Observed at runtime 2026-12-06 (debug server fntrace on the static dispatcher): 0x80150980, entered with ra 0x8016438C (INIT per-level hook, table 0x8015E9C0 entries 19..38) in all five MiniGame missions (New York Slums, level 19) and a Two Player match (McKenzie Airbase, level 29); 0x801509bc, 3 entries with ra 0x8003B600 in the Two Player match.",
       "extents": [
         {
           "file": "FOG2/ARENA01.FOG",
@@ -266,6 +294,7 @@
           "sha256": "806beea75ab8515bc37b2e216cf98462ec490ae092c71cac29a807bbc08bc505",
           "load_addr": "0x80150950",
           "entries": [
+            "0x80150980",
             "0x801509bc",
             "0x801515f4",
             "0x80151680"

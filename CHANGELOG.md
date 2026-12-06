@@ -100,7 +100,9 @@ launcher.
 - **The Pugari Gold Mine and Pugari Complex missions (Africa) run fully compiled.** Each loads a small level
   module whose entry points were unknown, so its code ran in the slower interpreter (in the Complex about half a
   million instructions over a few minutes of play). The entry points are now declared and the code is compiled
-  ahead of time like the rest of the game.
+  ahead of time like the rest of the game. The Costa Rica C-5 Galaxy level and the 20 minigame and two-player
+  arenas, whose level modules already ran compiled in practice, now have all their entry points declared too, so
+  the build checks guarantee it.
 - **No more camera snaps into walls.** With camera collision on, a wall that swept into view faster than the camera
   expected made it jump in one step (84 units walking into a stall in the Washington hotel men's room), and Smooth
   Motion's in-between frames drew that jump: a urinal flashed through the stall partition for two frames. The
