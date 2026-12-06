@@ -95,6 +95,41 @@ static double crossing(Vec pivot, Vec ray, Vec a, Vec b, Vec c, double limit) {
 #define EASE_IN 30.0      /* units per camera update (20/s) towards a nearer wall */
 #define EASE_OUT 24.0     /* units per update back out */
 #define SETTLE_UPDATES 4  /* updates (0.2 s) before easing back out */
+#define LOOKAHEAD2 4.0    /* smoothing 1: anticipate further, so a wall arrives as an ease, not a snap */
+#define EASE_IN2 40.0
+#define OUT_RATE 6.0      /* units per update: the game camera is pulling out (its walk bob is +-5) */
+#define STEADY_OUT 8.0    /* steady camera: at most this many units per update back out (160/s) */
+#define STEADY_IN 15.0    /* and in, unless a wall makes it (300/s) */
+#define STEADY_HOLD 20    /* updates (1 s) after a wall pull before easing back out */
+#define STEADY_AHEAD 8.0  /* updates (0.4 s) of look-ahead for a coming wall */
+#define STEADY_EASE 20.0  /* units per update towards it */
+/* Pacing. The hard clamp below ("never behind a wall") jumps whenever a wall arrives faster than the easing
+ * expected it: walking into a stall of the Washington men's room, the stall front beside the door swept into the
+ * ray and the view jumped 84 units in one update; Smooth Motion's in-betweens drew that jump across the near
+ * partition and a urinal flashed through it for two frames. So the wall limit is also predicted 1..PACE_STEPS
+ * updates ahead (pivot and eye extrapolated, as for the look-ahead). Each prediction is remembered for
+ * PACE_MEMORY updates past its due update unless a newer prediction for that update replaces it (one update's
+ * prediction often misses while those before and after hit), and the view moves in early enough to reach every
+ * remembered wall in even steps: within pace_rate per remaining update of it, or at the even rate it needs when
+ * that is further. Only ever pulls in; the hard clamp is unchanged (the stall: max step 84 -> 44). Also with
+ * Steady: its look-ahead eases in at most STEADY_EASE per update, so a wall swinging in fast still clamped it
+ * 119-124 units in one update (Tokyo slot 8, men's room slot 1, turning right). */
+#define PACE_STEPS 6
+#define PACE_MEMORY 2
+#define PACE_PLANS 32
+static double pace_rate = 40.0; /* units per update; debug 'p<units>' (p0 = off), env SF3_CAMERA_PACE */
+static struct {
+    double wall;
+    uint32_t due;
+} plans[PACE_PLANS];
+static unsigned plan_count;
+static int smoothing = 1; /* 0 = the first easing (debug command 'o'), 1 = follows the game camera ('n') */
+/* Steady camera (launcher option, off by default): turning in a corridor, the game's own camera pulls in
+ * whenever it swings towards a wall and springs back out right after, ~200 units every ~2 s, which reads as
+ * the walls and floor shaking. Steady follows the game's distance at a limited rate (in STEADY_IN, out
+ * STEADY_OUT per update, after holding STEADY_HOLD updates once a wall pulled it in), so it can stay further out
+ * than the game's camera where the extended ray is clear; a wall still clamps it at once. See apply_camera. */
+static int steady;
 #define STEP 8.0
 #define MAX_TESTED 1024
 /* These faces are valid during actor processing. Keep their geometry until the
@@ -147,6 +182,8 @@ static Vec read_vertex(uint32_t p) {
 static int16_t lo16(uint32_t w) { return (int16_t)(w & 0xFFFFu); }
 static int16_t hi16(uint32_t w) { return (int16_t)(w >> 16); }
 static double cam_r[9], cam_t[3], cam_n2[3];
+static int yaw_ring[64];
+static uint32_t yaw_count;
 static int cam_valid;
 static uint32_t object_faces;
 static void cache_add(const WallFace* f, uint32_t k0, uint32_t k1, uint32_t k2, uint32_t object) {
@@ -180,6 +217,8 @@ static void render_face(struct CPUState* cpu, uint32_t pc) {
         const uint32_t* c = cpu->gte_ctrl;
         const double r[9] = {lo16(c[0]), hi16(c[0]), lo16(c[1]), hi16(c[1]), lo16(c[2]), hi16(c[2]),
                              lo16(c[3]), hi16(c[3]), lo16(c[4])};
+        if (r[0] != cam_r[0] || r[2] != cam_r[2]) /* debug 'y': view yaw per change, 0.01 degree */
+            yaw_ring[yaw_count++ & 63] = (int)lround(atan2(r[2], r[0]) * 18000.0 / 3.14159265358979);
         memcpy(cam_r, r, sizeof r);
         cam_t[0] = (int32_t)c[5], cam_t[1] = (int32_t)c[6], cam_t[2] = (int32_t)c[7];
         for (int i = 0; i < 3; i++)
@@ -355,7 +394,7 @@ static double clear_limit(Vec pivot, Vec ray) {
  * the distance shown, in game units (tuning the smoothing needs the sequence). */
 typedef struct {
     uint32_t run;
-    int len, limit, shown;
+    int len, limit, shown, ahead, pred[PACE_STEPS], pace, pivot[3], eye[3];
 } Trace;
 static Trace trace[16];
 /* Debug snapshot of one update's faces, pivot and eye ('s' requests, 'f' reads). */
@@ -414,12 +453,38 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
      * easing in now when a wall is coming, instead of jumping at it later. */
     static Vec prev_pivot, prev_eye;
     static int have_prev;
-    double ahead = len;
-    if (have_prev && dot(sub(follow_pivot, prev_pivot), sub(follow_pivot, prev_pivot)) < 200.0 * 200.0) {
-        const Vec p2 = add(follow_pivot, scale(sub(follow_pivot, prev_pivot), LOOKAHEAD));
-        const Vec e2 = add(eye, scale(sub(eye, prev_eye), LOOKAHEAD));
-        const Vec r2 = sub(e2, p2);
-        ahead = clear_limit(p2, r2) * sqrt(dot(r2, r2));
+    double ahead = len, ahead_hit = 9999; /* ahead_hit: only when the predicted ray really meets a wall */
+    double pred[PACE_STEPS + 1]; /* pacing: the wall limit predicted k updates ahead (9999: none) */
+    for (int k = 0; k <= PACE_STEPS; k++)
+        pred[k] = 9999;
+    Vec p2 = follow_pivot, r2 = ray;
+    int have_ahead = 0;
+    /* shown < 0: the view was reset (load, cut, no camera for a while): the previous pivot and eye are stale,
+     * so no prediction this update. */
+    if (have_prev && shown >= 0 && dot(sub(follow_pivot, prev_pivot), sub(follow_pivot, prev_pivot)) < 200.0 * 200.0) {
+        const double steps = smoothing ? LOOKAHEAD2 : LOOKAHEAD;
+        p2 = add(follow_pivot, scale(sub(follow_pivot, prev_pivot), steps));
+        const Vec e2 = add(eye, scale(sub(eye, prev_eye), steps));
+        r2 = sub(e2, p2);
+        have_ahead = 1;
+        const double f = clear_limit(p2, r2);
+        ahead = f * sqrt(dot(r2, r2));
+        if (f > 0.1 && f < 1) /* near 0: the predicted pivot is inside scenery, not a wall behind it */
+            ahead_hit = ahead;
+        if (pace_rate > 0)
+            for (int k = 1; k <= PACE_STEPS; k++) {
+                if (smoothing && k == (int)LOOKAHEAD2) {
+                    pred[k] = ahead_hit;
+                    continue;
+                }
+                const Vec pk = add(follow_pivot, scale(sub(follow_pivot, prev_pivot), k));
+                const Vec rk = sub(add(eye, scale(sub(eye, prev_eye), k)), pk);
+                const double fk = clear_limit(pk, rk);
+                if (fk > 0.1 && fk < 1) /* as ahead_hit: near 0 is the predicted pivot inside scenery */
+                    pred[k] = fk * sqrt(dot(rk, rk));
+            }
+    } else {
+        plan_count = 0; /* the view jumped (or this is the first update): old predictions mean nothing */
     }
     prev_pivot = follow_pivot, prev_eye = eye, have_prev = 1;
     if (snap_request) {
@@ -435,21 +500,120 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
         hits++;
     /* Distances in world units: the ray length changes as the game's own
      * camera moves, so a fraction would make the shown distance jump. */
-    /* Anticipation pulls in at most halfway: a predicted wall that never comes
-     * must not park the camera at the player's head. */
-    const double wall = limit * len, target = fmin(wall, fmax(ahead, 0.5 * wall));
-    if (shown < 0)
-        shown = len;
-    if (target < shown)
-        shown = fmax(target, shown - EASE_IN);
-    else if (++settle > SETTLE_UPDATES)
-        shown = fmin(target, shown + EASE_OUT);
-    if (target < shown + 1)
-        settle = 0;
+    static double prev_len = -1;
+    const double grow = prev_len < 0 ? 0 : len - prev_len; /* the game camera's own move this update */
+    /* Last update showed the game's own distance (nothing pulled it in). */
+    const int following = prev_len < 0 || shown < 0 || shown >= prev_len - 0.5;
+    prev_len = len;
+    const double wall = limit * len;
+    double target;
+    const double before = shown;
+    if (smoothing == 0) {
+        /* Anticipation pulls in at most halfway: a predicted wall that never comes
+         * must not park the camera at the player's head. */
+        target = fmin(wall, fmax(ahead, 0.5 * wall));
+        if (shown < 0)
+            shown = len;
+        if (target < shown)
+            shown = fmax(target, shown - EASE_IN);
+        else if (++settle > SETTLE_UPDATES)
+            shown = fmin(target, shown + EASE_OUT);
+        if (target < shown + 1)
+            settle = 0;
+    } else {
+        /* The game's own camera pumps in and out by itself (turning in a
+         * corridor swings it between ~350 and ~140 units every ~2 s); moving
+         * against that, or standing still while it moves, is what reads as the
+         * walls wobbling. So: anticipate a wall only when the predicted view
+         * really meets one (the predicted ray length alone jitters with the
+         * walk bob) and the game camera is not pulling back out, never hold
+         * while it does, and when going back out move at least as fast as it
+         * does, plus a catch-up. */
+        target = wall;
+        if (ahead_hit < wall && grow < OUT_RATE)
+            target = fmin(wall, fmax(ahead_hit, 0.5 * wall));
+        if (shown < 0)
+            shown = len;
+        if (target < shown) {
+            shown = fmax(target, shown - EASE_IN2);
+            settle = 0;
+        } else if (following) {
+            /* Nothing was in the way: keep showing the game's camera as it is.
+             * Holding here turned its walk bob (a few units out per update)
+             * into a zoom stutter in step with the walk, most visible on the
+             * floor. The hold below is only for coming back out from a wall. */
+            shown = target;
+        } else {
+            if (grow > OUT_RATE)
+                settle = SETTLE_UPDATES;
+            if (++settle > SETTLE_UPDATES)
+                shown = fmin(target, shown + fmax(EASE_OUT, grow + EASE_OUT / 2));
+            if (target < shown + 1)
+                settle = 0;
+        }
+    }
     shown = fmin(shown, wall); /* never behind a wall */
-    fraction = fmin(1, shown / len);
-    trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown};
-    if (fraction >= 1 || enabled == 2) /* 2 = measure only (debug command) */
+    if (steady && before >= 0 && fabs(len - before) < 400) {
+        /* Steady: follow the game's distance at a limited rate both ways, so its pumping (in towards a corridor
+         * wall as it swings, back out right after) becomes a slow drift. The view may then stay further out
+         * than the game's camera, but only as far as the extended ray is clear, and a wall that our faces
+         * show still pulls it in at once. */
+        /* After a wall pulls the view in, hold that distance for STEADY_HOLD updates, then ramp the way back out
+         * up to STEADY_OUT: turning in a corridor pulls in about every 1-2 s, so the view sits at a near steady
+         * distance instead of pumping. Only a wall counts as a pull, not the game moving its own camera. */
+        static uint32_t since_pull = 9999;
+        const double out = since_pull < STEADY_HOLD ? 0 : fmin(STEADY_OUT, 0.5 * (since_pull - STEADY_HOLD + 1));
+        double want = len < before ? fmax(len, before - STEADY_IN) : fmin(len, before + out);
+        want = want > len ? want * clear_limit(follow_pivot, scale(ray, want / len)) : fmin(want, wall);
+        if (have_ahead) {
+            /* A wall the view will meet within STEADY_AHEAD updates (twice the smoothing's look-ahead): start
+             * moving in now at STEADY_EASE per update, so turning into a corridor wall is a gentle dolly, not a
+             * lurch. A wall that comes faster still clamps at once above. Only the boom's swing is predicted,
+             * from where the player is now: walking, the player's own predicted path ran into scenery and
+             * dipped the view 60 units for nothing. */
+            const Vec r8 = add(ray, scale(sub(r2, ray), STEADY_AHEAD / LOOKAHEAD2));
+            const double l8 = sqrt(dot(r8, r8));
+            if (l8 > 32) {
+                const double f = clear_limit(follow_pivot, scale(r8, fmax(want, before) / l8));
+                if (f > 0.1 && f < 1)
+                    want = fmin(want, fmax(fmax(f * fmax(want, before), 0.5 * want), before - STEADY_EASE));
+            }
+        }
+        shown = want;
+        since_pull = len - wall > 8 ? 0 : since_pull + 1; /* a wall limits the view (not the game moving it) */
+    }
+    double pace = 9999; /* debug: the bound pacing put on the view this update */
+    if (pace_rate > 0 && before >= 0) {
+        unsigned n = 0;
+        /* Forget a plan PACE_MEMORY updates past its due update, or when this update predicts a wall for the
+         * same update (a miss keeps it): stale walls held the view in while a corridor wall receded (Tokyo). */
+        for (unsigned i = 0; i < plan_count; i++) {
+            const uint32_t k = plans[i].due - updates;
+            if (updates < plans[i].due + PACE_MEMORY && !(plans[i].due > updates && k <= PACE_STEPS && pred[k] < 9999))
+                plans[n++] = plans[i];
+        }
+        plan_count = n;
+        for (int k = 1; k <= PACE_STEPS && plan_count < PACE_PLANS; k++)
+            if (pred[k] < 9999)
+                plans[plan_count].wall = pred[k], plans[plan_count++].due = updates + (uint32_t)k;
+        double bound = 1e9, step = 0;
+        for (unsigned i = 0; i < plan_count; i++) {
+            if (plans[i].wall >= before)
+                continue;
+            const double m = plans[i].due > updates ? plans[i].due - updates : 1; /* updates left to reach it */
+            bound = fmin(bound, plans[i].wall + m * pace_rate);
+            step = fmax(step, (before - plans[i].wall) / (m + 1)); /* even steps: now and the m to come */
+        }
+        pace = fmax(bound, before - step);
+        shown = fmin(shown, pace);
+    } else
+        plan_count = 0;
+    fraction = steady ? shown / len : fmin(1, shown / len);
+    trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown, (int)fmin(smoothing ? ahead_hit : ahead, 9999),
+                                     {(int)pred[1], (int)pred[2], (int)pred[3], (int)pred[4], (int)pred[5], (int)pred[6]},
+                                     (int)fmin(pace, 9999),
+                                     {(int)follow_pivot.x, (int)follow_pivot.y, (int)follow_pivot.z}, {(int)eye.x, (int)eye.y, (int)eye.z}};
+    if (fabs(fraction - 1) < 1e-4 || enabled == 2) /* 2 = measure only (debug command) */
         return;
     Vec corrected = add(follow_pivot, scale(ray, fraction));
     psx_mod_write_word(camera + 0x14, (uint32_t)(int32_t)lround(corrected.x));
@@ -457,12 +621,47 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     psx_mod_write_word(camera + 0x1c, (uint32_t)(int32_t)lround(corrected.z));
 }
 static int command(const char* args, char* reply, int cap) {
-    if (args && args[0] == 'l') { /* last updates: [run, len, limit, shown] */
+    if (args && args[0] == 'y') { /* last view yaws, oldest first, 0.01 degree */
+        int n = snprintf(reply, (size_t)cap, "[");
+        for (uint32_t i = yaw_count > 64 ? yaw_count - 64 : 0; i < yaw_count && n < cap; i++)
+            n += snprintf(reply + n, (size_t)(cap - n), "%s%d", n > 1 ? "," : "", yaw_ring[i & 63]);
+        if (n < cap)
+            n += snprintf(reply + n, (size_t)(cap - n), "]");
+        return n;
+    }
+    if (args && args[0] == 't' && (args[1] == '0' || args[1] == '1')) { /* steady camera off / on */
+        steady = args[1] == '1';
+        return snprintf(reply, (size_t)cap, "{\"steady\":%d}", steady);
+    }
+    if (args && (args[0] == 'o' || args[0] == 'n')) { /* smoothing: o = first easing, n = follows the game */
+        smoothing = args[0] == 'n';
+        return snprintf(reply, (size_t)cap, "{\"smoothing\":%d}", smoothing);
+    }
+    if (args && args[0] == 'p' && args[1] >= '0' && args[1] <= '9') { /* pacing step threshold, units (0 = off) */
+        pace_rate = atof(args + 1);
+        return snprintf(reply, (size_t)cap, "{\"pace\":%g}", pace_rate);
+    }
+    if (args && args[0] == 'v') { /* last updates: [run, pivot xyz, game eye xyz] */
         int n = snprintf(reply, (size_t)cap, "[");
         for (uint32_t r = runs > 12 ? runs - 12 : 0; r < runs && n < cap; r++) {
             const Trace* t = &trace[r & 15];
-            n += snprintf(reply + n, (size_t)(cap - n), "%s[%u,%d,%d,%d]", n > 1 ? "," : "", t->run, t->len, t->limit,
-                          t->shown);
+            n += snprintf(reply + n, (size_t)(cap - n), "%s[%u,%d,%d,%d,%d,%d,%d]", n > 1 ? "," : "", t->run, t->pivot[0],
+                          t->pivot[1], t->pivot[2], t->eye[0], t->eye[1], t->eye[2]);
+        }
+        if (n < cap)
+            n += snprintf(reply + n, (size_t)(cap - n), "]");
+        return n;
+    }
+    if (args && args[0] == 'l') { /* last updates: [run, len, limit, shown, ahead, pace bound, predicted 1..6] */
+        int n = snprintf(reply, (size_t)cap, "[");
+        for (uint32_t r = runs > 12 ? runs - 12 : 0; r < runs && n < cap; r++) {
+            const Trace* t = &trace[r & 15];
+            n += snprintf(reply + n, (size_t)(cap - n), "%s[%u,%d,%d,%d,%d,%d", n > 1 ? "," : "", t->run, t->len,
+                          t->limit, t->shown, t->ahead, t->pace);
+            for (int k = 0; k < PACE_STEPS && n < cap; k++)
+                n += snprintf(reply + n, (size_t)(cap - n), ",%d", t->pred[k]);
+            if (n < cap)
+                n += snprintf(reply + n, (size_t)(cap - n), "]");
         }
         if (n < cap)
             n += snprintf(reply + n, (size_t)(cap - n), "]");
@@ -508,9 +707,28 @@ static int command(const char* args, char* reply, int cap) {
     return snprintf(reply, (size_t)cap, "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u,\"objects\":%u}",
                     enabled, (int)lround(4096 * fraction), runs, hits, face_count, object_faces);
 }
+static void read_steady(void) {
+    char v[32];
+    steady = psx_mod_current_option_value("camera", v, sizeof v) && !strcmp(v, "steady");
+    const char* e = getenv("SF3_STEADY_CAMERA"); /* 1 / 0 overrides the launcher for a test run */
+    if (e && *e)
+        steady = e[0] != '0';
+}
+static int option_changed(const char* option_id, const char* value) {
+    (void)option_id;
+    (void)value;
+    read_steady();
+    return 1;
+}
 static void activate(void) {
     const char* e = getenv("SF3_CAMERA_COLLISION");
     enabled = !e || e[0] != '0'; /* on by default; SF3_CAMERA_COLLISION=0 = original camera */
+    e = getenv("SF3_CAMERA_SMOOTHING");
+    smoothing = !e || e[0] != '0'; /* SF3_CAMERA_SMOOTHING=0 = the first easing (A/B) */
+    e = getenv("SF3_CAMERA_PACE"); /* step threshold in units, 0 = no pacing (A/B) */
+    if (e && *e)
+        pace_rate = atof(e);
+    read_steady();
     cache_clear();
     fraction = 1;
     shown = -1;
@@ -518,6 +736,7 @@ static void activate(void) {
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
     (void)psx_mod_register_activation_plugin(ID, activate);
+    (void)psx_mod_register_option_changed_plugin(ID, option_changed);
     (void)psx_mod_register_instruction_plugin(ID, 0x80091918u, 0x0C02E398u, record_actor);
     (void)psx_mod_register_instruction_plugin(ID, 0x80031B64u, 0x0C00953Bu, collect_faces);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001ED80u, 0x11600003u, render_face);

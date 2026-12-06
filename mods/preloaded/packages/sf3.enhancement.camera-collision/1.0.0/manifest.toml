@@ -17,6 +17,23 @@ description = "The camera stays in front of walls instead of passing through the
 group = "Gameplay"
 default_enabled = true
 
+[[option]]
+feature = "camera-collision"
+id = "camera"
+label = "Camera"
+description = "Original follows the game's camera. Steady (experimental) eases in early when a wall is coming and, after a wall pulls the camera in, holds that distance for a second before easing back out, so turning in corridors no longer makes the camera pump in and out. While you keep turning in a narrow corridor it may stay closer than the original camera. SF3_STEADY_CAMERA=1 (or 0) overrides it for a test run."
+group = "Gameplay"
+type = "choice"
+default = "original"
+
+[[option.choice]]
+value = "original"
+label = "Original (default)"
+
+[[option.choice]]
+value = "steady"
+label = "Steady (experimental)"
+
 [[plugin]]
 feature = "camera-collision"
 id = "sf3.camera-collision"

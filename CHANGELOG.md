@@ -14,6 +14,11 @@ launcher.
 
 ### Added
 
+- **Steady camera (experimental, off by default).** Mods > Camera Collision > Camera: Steady. Turning in a
+  corridor, the game's own camera pulls in whenever it swings towards a wall and springs back out right after,
+  which reads as the walls and floor shaking. Steady eases in early when a wall is coming and, after a wall pulls
+  the camera in, holds that distance for a second before easing back out. While you keep turning in a narrow
+  corridor it may stay closer than the original camera. `SF3_STEADY_CAMERA=1` turns it on for a test run.
 - **SMAA anti-aliasing.** Settings > Display > Antialiasing now offers SMAA next to FXAA. It follows each edge's
   shape and smooths long, shallow staircases (railings, door frames) that FXAA leaves, for about 0.1 ms more per
   frame; 60 fps holds at 1440p. The launcher's best picture preset now uses it. The launcher comes from our fork
@@ -83,6 +88,12 @@ launcher.
 
 ### Fixed
 
+- **No more camera snaps into walls.** With camera collision on, a wall that swept into view faster than the camera
+  expected made it jump in one step (84 units walking into a stall in the Washington hotel men's room), and Smooth
+  Motion's in-between frames drew that jump: a urinal flashed through the stall partition for two frames. The
+  camera now looks further ahead, follows the game's own camera when nothing is in the way, and moves in early
+  enough to reach each coming wall in even steps (biggest step there 84 -> 44; turning in Tokyo 108 -> 53). It still
+  never ends up behind a wall.
 - **The zip carries the third-party licence notices.** The notices of code built into the game (SMAA, stb_image,
   toml11 and others) now ship in a `licenses/` folder, as their licences ask.
 - **No yellow lines between wall panels with smooth texture filtering.** The "stable" and bilinear filters
