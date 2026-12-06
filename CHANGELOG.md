@@ -33,14 +33,14 @@ launcher.
   full model turns it off; `SF3_FULL_MODELS=0` does the same for a test run. If a frame comes within 16 KB of
   filling the game's drawing buffer, distant characters use the simpler model for the next second, so the game
   cannot run out of room. The busiest scenes tested use about two thirds of the buffer.
-- **Character depth test (experimental, off by default).** Mods > Character Geometry > Character depth test
-  sorts each character's polygons, and the gun the character holds, by depth instead of the PS1's coarse order,
-  aimed at a gun showing through the leg in front of it. Held guns are drawn separately from the body, so they are
-  included explicitly; loose objects and the scenery keep the PS1's drawing order. At 20 fps it now puts the
-  Montana scientist's pistol beside her leg (before, it never compared a character's own parts with each other).
-  Smooth Motion's in-between frames at 60 fps use it too, and it also works with night vision. It stays off by
-  default because a few pixels at Gabe's chin and collar still change in close-ups.
-  `SF3_CHAR_DEPTH=1` turns it on for a test run.
+- **Character depth test (on by default).** Mods > Character Geometry > Character depth test sorts each
+  character's polygons, and the gun the character holds, by depth instead of the PS1's coarse order. In the
+  original game a pistol held just in front of the thigh (the scientist in Australia) half sinks into the leg and
+  pops in and out, because the PS1 sorts each triangle into coarse depth groups and the gun shares them with the
+  thigh; it now stays whole in front of the leg, in game frames and Smooth Motion's in-between frames alike. Only
+  characters and what they hold are sorted; the scenery and the HUD keep the PS1's drawing order (identical
+  pixels with it on or off). It also works with night vision and does nothing in Classic. Turn it off for the
+  original order; `SF3_CHAR_DEPTH=0` does the same for a test run.
 
 ### Changed
 

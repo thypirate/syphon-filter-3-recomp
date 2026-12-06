@@ -42,7 +42,7 @@ Settings (in the launcher)
                                   (experimental): corrected and slightly grown.
     Character Geometry > Weld seams
                                   closes thin slivers where parts meet
-    Character Geometry > Character depth test (experimental, off)
+    Character Geometry > Character depth test (on)
                                   sorts a character's polygons, and the gun
                                   it holds, by depth, for a gun that shows
                                   through the leg in front of it

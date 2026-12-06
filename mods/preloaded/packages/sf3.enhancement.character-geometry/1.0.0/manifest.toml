@@ -54,11 +54,11 @@ default = "true"
 [[option]]
 feature = "character-geometry"
 id = "depth"
-label = "Character depth test (experimental)"
-description = "Sorts each character's polygons by depth instead of the PS1's coarse order, meant for a gun showing through the leg in front of it. The scenery keeps the PS1's drawing order. Experimental: may leave single-pixel specks where clothing folds."
+label = "Character depth test"
+description = "Sorts characters' polygons, and the guns they hold, by depth instead of the PS1's coarse order: a pistol held in front of the thigh stays whole instead of half sinking into the leg and popping in and out (an artefact of the original game). The scenery keeps the PS1's drawing order. On by default; parts that pass through each other may differ from the PS1 by a pixel at their edges."
 group = "Video"
 type = "boolean"
-default = "false"
+default = "true"
 
 [[plugin]]
 feature = "character-geometry"

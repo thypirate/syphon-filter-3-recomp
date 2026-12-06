@@ -37,16 +37,21 @@
  * instead of stepping a pixel at a time, and its shape stays the PS1's. */
 static int s_char_native = 0;
 /* Character depth test: every character vertex is marked so the runtime's selective depth test sorts character
- * polygons among themselves (a pistol held at the hip no longer shows through the leg in front of it, which the
- * PS1's per-polygon ordering table gets wrong). The scenery keeps the PS1's painter order and never writes depth,
- * so none of the global depth buffer's artefacts (sky through the plane, bands across alleys) come back. */
-/* Experimental, off by default. Game frames sort correctly since the runtime's mode 3 writes a batch's depth before
- * its colour (Montana scientist, 2026-12-05). Smooth Motion's in-between frames (sf3_scene) carry the same marks and
+ * polygons among themselves. The scenery keeps the PS1's painter order and never writes depth, so none of the global
+ * depth buffer's artefacts (sky through the plane, bands across alleys) come back.
+ * Case (Australia, blue scientist, user save slot 12, 2026-12-06): her pistol hangs a few SZ units IN FRONT of her
+ * thigh (pgxp_tri_ring depths rasterized: 87% of the overlapping gun pixels > 2 SZ nearer than the leg, the rest at
+ * the grip in her hand). The PS1 sorts each triangle by its average depth into a coarse ordering table, so gun and
+ * thigh triangles share buckets and the upper half of the gun is drawn under the trousers, a different amount each
+ * frame: the gun sinks into the leg and pops in and out. Classic (no geometry correction) shows the same, so it is
+ * the original game's look; with the test on the pistol is drawn whole and steady. */
+/* On by default (Mods > Character Geometry). Game frames sort correctly since the runtime's mode 3 writes a
+ * batch's depth before its colour (2026-12-05). Smooth Motion's in-between frames (sf3_scene) carry the same marks and
  * depth into the presentation GPU, which applies the same test (PSX_PRESENTATION_DEPTH), so at 60 fps the in-betweens
  * occlude like the game frames around them (before, they kept painter order and the changed pixels flickered at
- * 20 Hz). Night vision's flat-coloured layers keep painter order (after_c). Still not default: a few chin/collar
- * pixels where low-poly parts interpenetrate sort differently from the PS1 (2026-12-05). */
-static int s_char_depth = 0;
+ * 20 Hz). Night vision's flat-coloured layers keep painter order (after_c). Default on since 2026-12-06 (the
+ * user's call): only a few chin/collar pixels where low-poly parts interpenetrate sort differently from the PS1. */
+static int s_char_depth = 1;
 static float s_expand = 0.35f;
 static int32_t s_frac_x, s_frac_y; /* 16.16 fraction in [0,1) for the model being drawn */
 static uint32_t s_anchor_draws;
@@ -93,10 +98,11 @@ static void anchor(struct CPUState* cpu, uint32_t a) {
  * loop at 0x800119C8 gives such objects their own distance limit). With the depth test on, their triangles (one
  * RTPT each, SXY stored to s3+8/+0x14/+0x20, all stored at 0x80018FE8) are marked too, so the gun sorts against the
  * body holding it. Free objects (crates, doors, pickups) keep the PS1 order. Observed 2026-12-05 (fntrace, Kabul and
- * Mine savestates): Lian's pistol and each henchman's gun are drawn here after all characters, into their owner's
- * ordering-table entry (same a2 as the owner's FUN_800199d0 call), so the PS1 sorts a gun against the whole body as
- * one unit; a pistol is 10 triangles whose 30 vertices all carry GTE depth and get marked. Without this, the
- * character-only test could never move a gun behind a leg. */
+ * Mine savestates): Lian's pistol and each henchman's gun are built here after all characters, with the owner's
+ * ordering table (same a2 as the owner's FUN_800199d0 call); a pistol is 10 triangles whose 30 vertices all carry
+ * GTE depth and get marked. In the GPU's draw order (pgxp_tri_ring, Australia scientist, 2026-12-06) the gun's
+ * triangles land interleaved with the body's, i.e. sorted per triangle like the body, not as one unit. Without the
+ * marks the character-only test could not sort a gun against the body holding it. */
 static int s_obj_attached, s_obj_depth = 1; /* debug: mod_cmd sf3_char o0 / o1 */
 static uint32_t s_attached_draws, s_attached_marked; /* objects drawn / vertices marked */
 static void object_entry(struct CPUState* cpu, uint32_t a) { /* 0x80018D28 */
@@ -156,7 +162,7 @@ static void sf3_character_geometry_apply(void) {
     psx_mod_set_precise_expand(s_char_native == 2 ? s_expand : 0.0f);
     const char* d = getenv("SF3_CHAR_DEPTH");
     s_char_depth = d ? (*d && *d != '0')
-                     : (psx_mod_current_option_value("depth", v, sizeof v) && strcmp(v, "true") == 0);
+                     : (!psx_mod_current_option_value("depth", v, sizeof v) || strcmp(v, "false") != 0);
     psx_mod_set_selective_depth(s_char_depth);
     /* Weld on unless the option says otherwise. PSX_PGXP_WELD (the runtime applies it after activation) wins,
      * here too so a live option change does not undo it. */
