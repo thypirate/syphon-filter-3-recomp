@@ -93,6 +93,27 @@ scripts.
   in-game recomp-ui launcher. `shaders/`: the polish post shader named by game.toml `[video] post_shader`.
 - `inputs/`: pad schedules for input-locked runs.
 
+## Working alongside Claude (Codex)
+
+Codex builds the planned features; Claude writes a brief for each one, tests the result, reviews the diff and
+commits it after the owner has playtested and OK'd it.
+
+- **Your task**: `briefs/<item>.md` (local, not in git). Read it, then `CLAUDE.md` and the "Session handoff" in
+  `scratchpad.md`.
+- **Your own worktree and branch**: `git worktree add -b feat/<name> build-<name>-tree main` (add
+  `/build-<name>-tree/` to `.git/info/exclude`). Never edit the main checkout or another agent's worktree.
+  Framework (`psxrecomp`) or launcher (`recomp-ui`) changes go on a branch of that submodule inside your worktree.
+- **Your own debug ports and build dir**: Codex uses 4510-4519. Stop only processes you started, by PID, never by
+  image name (other sessions run the same exe).
+- **Muted, read-only test runs**: `SDL_AUDIO_DRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, `PSX_REPLAY_RECORD_BOOT=0`.
+  Copy savestates and memory cards into a scratch folder first; never write into `saves/` or the originals.
+- **Files**: the brief lists the files you may change. Ask (through the owner) before touching others, above all
+  `src/sf3_scene.c`, `src/sf3_near_clip.c` and `src/sf3_widescreen.c`.
+- **Do not commit, merge or push.** Leave the changes uncommitted on your branch and deliver: a test zip from
+  `scripts/package_windows.sh`, before/after numbers where the brief asks, and a short report (what changed and
+  why, how the owner should test it, risks, what is left).
+- Never put disc data, BIOS files, `generated/`, savestates or memory cards in git or in a zip.
+
 ## Conventions
 
 - Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds,
