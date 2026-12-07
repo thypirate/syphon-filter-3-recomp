@@ -102,5 +102,6 @@ starvation_dump.jsonl
 # Local playtest material (recordings, notes): never commit
 /gameplay-recording/
 /live-tests.md
+/docs/HOW-TO-HELP.md
 /why.md
 *.mp4
