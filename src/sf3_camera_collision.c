@@ -553,7 +553,13 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
          * while it does, and when going back out move at least as fast as it
          * does, plus a catch-up. */
         target = wall;
-        if (ahead_hit < wall && grow < OUT_RATE)
+        /* The look-ahead wall is also pacing's plan 4 updates ahead (pred[LOOKAHEAD2]), which moves in by even
+         * steps that reach it when it is due. Easing towards it here at EASE_IN2 per update reached it about four
+         * updates early and then sat there, nearer than any wall: Tokyo slot 8 turning left, 337 -> 119 while the
+         * wall was still 238 out and came at 97-100 four updates later; Kabul/Tokyo turns showed the same slow
+         * early pull-in with no wall near. So with pacing on, a predicted wall is pacing's job alone; without
+         * pacing (p0) the look-ahead still eases in as before. */
+        if (pace_rate <= 0 && ahead_hit < wall && grow < OUT_RATE)
             target = fmin(wall, fmax(ahead_hit, 0.5 * wall));
         if (shown < 0)
             shown = len;
@@ -634,6 +640,17 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
             step = fmax(step, (before - plans[i].wall) / (m + 1)); /* even steps: now and the m to come */
         }
         pace = fmax(bound, before - step);
+        /* A predicted wall that never comes must not park the view at the player's head: pacing pulls in at most
+         * to half the wall limit of this update (the anticipation's own floor). Tokyo hotel corridor, turning at
+         * the painting wall: predictions of 49-83 pulled the view 343 -> 130 while the wall stayed 330+ out. */
+        pace = fmax(pace, 0.5 * wall);
+        /* And not against the game's own camera: while it moves out (more than its walk bob), pacing holds the
+         * view instead of pulling it in for a predicted wall. Moving out and then in on the next update is the
+         * pull-away flicker with Smooth Motion (men's room turning right: 236 -> 251 out with the game, then 218,
+         * 178 in while the game's eye kept going out to 267). A wall that really limits the ray still clamps at
+         * once above, so this never puts the view behind a wall. */
+        if (grow > OUT_RATE && pace < before)
+            pace = before;
         shown = fmin(shown, pace);
     } else
         plan_count = plan_misses = 0;
