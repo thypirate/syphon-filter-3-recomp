@@ -10,7 +10,7 @@ Until the first release, older changes are grouped by the date they landed, newe
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
-## [Unreleased]
+## [0.4.8] - 2026-12-07
 
 ### Added
 
