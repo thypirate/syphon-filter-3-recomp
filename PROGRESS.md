@@ -1,6 +1,6 @@
 # Progress
 
-Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-03.
+Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-07.
 
 This project is a **static recompilation**, not a source decompilation: [PSXRecomp](psxrecomp/) translates
 the game's MIPS code into C automatically, so the game runs natively without the original code being
@@ -16,13 +16,13 @@ rewritten by hand. "Decomp" progress below therefore tracks two things:
 |---|---|
 | Boots to title, menus, briefings, movies | ✅ |
 | Gameplay | ✅ Every mission played start to finish on Windows, game beaten with no crashes |
-| Code compiled ahead of time | ✅ 10 682 native entries across the boot executable and 9 overlay images |
+| Code compiled ahead of time | ✅ 10 775 native entries across the boot executable and 11 overlay images |
 | Code still interpreted in gameplay | ✅ Negligible: the game's object stubs only (~118 calls / 2 min) |
-| Level overlays covered | 🟡 GENERIC, JUNGLE3, ARENA1 done; AFRICA1 and AFRICA2 entry points still compiled at run time |
+| Level overlays covered | ✅ All five: GENERIC, JUNGLE3, AFRICA1, AFRICA2 and ARENA1 (all 20 arenas) |
 | Functions identified and documented | 🟡 ~50 key routines (renderers, camera, loaders, frame loop) |
 | Symbol map (`symbols.toml`) | 🟡 46 routines named (`emit = false`); `psx_symbols.h` regenerated |
 | File formats | 🟡 `.FOG` and overlay headers decoded; `.HOG` and `.RFF` not yet |
-| Frame rate | 🟡 Original 20 fps; the game logic is fixed-step, so 60 fps needs geometry interpolation (not started) |
+| Frame rate | ✅ Smooth Motion: 60 fps from two in-between frames per 20 fps game frame (on by default, OpenGL); game logic unchanged |
 
 ✅ done · 🟡 partial · 🔴 not started
 
@@ -40,15 +40,17 @@ Ahead-of-time (AOT) native code per image, from `generated/AOT_STATIC_AUDIT.json
 | `BIN/MOVIE.OVL` | 944 |
 | Self-patched world renderer (`SCUS_946.40` at `0x8001E07C`, patched variant) | 318 |
 | `FOG2/ARENA01.FOG` level overlay | 185 |
+| `FOG/AFRICA2.FOG` level overlay | 89 |
 | `FOG/JUNGLE3.FOG` level overlay | 85 |
+| `FOG/AFRICA1.FOG` level overlay | 4 |
 | BIOS resident helpers | 7 |
 | `FOG/TOKYO.FOG` (GENERIC level overlay) | 1 |
-| **Total** | **10 682** |
+| **Total** | **10 775** |
 
 The boot executable itself (`SCUS_946.40`) is recompiled in full: 13 373 functions in
 `generated/SCUS_946.40_full.ranges`.
 
-**Measured in Tokyo gameplay (2 minutes):**
+**Measured in Tokyo gameplay (2 minutes, 2026-12-03):**
 
 - **Native:** about 82 000 dispatches.
 - **Interpreted:** about 118 dispatches. These are the object-registry stubs (`jalr a1,t0` fragments), which the
@@ -56,10 +58,9 @@ The boot executable itself (`SCUS_946.40`) is recompiled in full: 13 373 functio
 - **Self-modifying code:** the game patches its own world renderer (`0x8001E0D0`) during gameplay. Its patched
   form is now compiled as a separate guarded variant, so it no longer runs in the interpreter.
 
-**Still open:**
-
-- AFRICA1 and AFRICA2 level-overlay entry points. Their missions need to be played or traced to find them.
-  Until then they are compiled at run time, which is correct but slower on first use.
+**Level overlays:** the entry points of all five level overlays are declared, so every mission runs its level
+code natively (AFRICA2 went from about 501 000 interpreted instructions to none). No level overlay is compiled at
+run time any more.
 
 ## Understanding the game
 
@@ -133,18 +134,24 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Near-plane clipping (no polygons vanishing near the camera) | ✅ |
 | Fast mission loading | ✅ |
 | Analog controller, two players | ✅ |
-| Launcher settings instead of `.cmd` files | 🟡 done; needs the `recomp-ui` submodule |
-| Release builds for Windows, Linux and macOS | 🟡 in progress |
+| Launcher settings instead of `.cmd` files | ✅ the `recomp-ui` launcher is built in |
+| Releases | ✅ Windows zip (v0.4.8, v0.4.10), a Test build after every push, build-from-disc kits for Linux, Windows and macOS |
 | Higher draw distance | 🟡 experimental option (fog start moved out, cell limit raised) |
+| Character depth test (held guns stay in front of the leg) | ✅ default |
 | Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |
-| 60 fps (Smooth Motion) | 🟡 experimental option: in-between frames for world, characters, objects, HUD; 4:3 and 16:9 |
+| 60 fps (Smooth Motion) | 🟡 experimental, on by default: in-between frames for world, characters, objects, fire and particles, HUD and screen fades; 4:3 and 16:9; OpenGL only |
+| SMAA and FXAA anti-aliasing | ✅ SMAA in the best picture preset |
+| Colour presets (Polish, Vivid, Cinematic, Crisp) | ✅ 3D world only; HUD, text and movies keep their pixels |
+| Smoother movies (bicubic filter) | ✅ default |
 
 ## Next steps
 
-1. Character-only depth test (guns clipping through legs) and a slightly longer draw distance.
+1. Recheck two playtest reports on the current build: joystick input lag, and the shoot button sometimes not
+   responding.
 2. Keep `symbols.toml` in step with new findings; promote entries to `emit = true` only where a host hook needs them.
-3. Find the AFRICA1/AFRICA2 overlay entry points.
-4. Decode `.HOG` and `.RFF`.
+3. Decode `.HOG` and `.RFF`.
+4. After the bug fixes: right-stick camera, ultrawide 21:9, controller and keyboard remapping, a movie
+   upscaler, and a Vulkan renderer option.
 
 ## Updating this file
 
