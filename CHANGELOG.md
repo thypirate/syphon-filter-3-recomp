@@ -88,6 +88,19 @@ launcher.
 
 ### Fixed
 
+- **No more dark strip or dark slabs on walls next to the camera in 16:9.** Backing into a wall in the Tokyo
+  corridor left a black strip at the right edge of the screen, and walking along the painting in the Tokyo hotel
+  corridor made dark slabs flicker on the wall and baseboard beside it. A wall piece with a corner behind the
+  camera has that corner pinned to the screen edge, so the game's checks read it as facing away or too big and
+  dropped it. At 4:3 those pieces are off screen; the wider view showed the hole. The checks now use the piece's
+  real corners, and the size check allows the wider screen. 4:3 is unchanged.
+- **The wall beside the hotel painting no longer flickers at 60 fps.** The game cuts walls near the camera into
+  pieces again every frame, and Smooth Motion's in-between frames had no earlier position for the new corners.
+  They now get one from the corners they were cut from.
+- **Less wall shaking when the camera hits a wall at 60 fps.** With camera collision on, a wall the camera
+  expected pulled the view in early; when it stopped expecting it, the view backed out and was then pulled in
+  again, so the wall jumped towards and away from the camera. The view now holds its distance while the game's
+  own camera is still moving in. Some flicker remains as the camera pulls away from a wall.
 - **Helicopter rotor blades look right at 60 fps.** A rotor turns about 60 degrees between two game frames, and
   Smooth Motion's in-between frames moved each blade corner in a straight line instead of along its circle: the
   blades cut across the rotor disc and a blade passing near the camera became a grey slab across the screen. The
