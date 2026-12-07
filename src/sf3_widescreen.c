@@ -33,6 +33,20 @@ static void sf3_widen_cell_bound(struct CPUState* cpu, uint32_t address) {
 #define SF3_ORIGIN_TEST_WORD 0x01455022u   /* sub $t2, $t2, $a1 */
 static const uint32_t sf3_origin_test_pcs[] = { 0x8001AE1Cu, 0x80018D08u, 0x8009C730u };
 
+/* FUN_8001fb90, the size test of a big polygon (world renderer 0x8001F318, subdivider 0x80020DD4): t6 = min SX - 192
+ * (bgtz at 0x8001FCF8) or max SX + 192 (bltz at 0x8001FD00) takes a polygon entirely beyond the 4:3 edge as off
+ * screen and leaves it whole. In the revealed margin that polygon is on screen, and left whole a near wall piece
+ * there flashed as a black wedge at the 16:9 edge (Tokyo hotel, turning beside the painting). Move both bounds out by
+ * the margin, so it is subdivided as it would be on the 4:3 screen. */
+static void sf3_widen_size_right(struct CPUState* cpu, uint32_t address) {
+    (void)address;
+    cpu->gpr[14] -= (uint32_t)psx_ws_x_margin();
+}
+static void sf3_widen_size_left(struct CPUState* cpu, uint32_t address) {
+    (void)address;
+    cpu->gpr[14] += (uint32_t)psx_ws_x_margin();
+}
+
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
@@ -60,6 +74,8 @@ PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {
     (void)psx_mod_register_activation_plugin("sf3.widescreen", sf3_widescreen_activate);
     (void)psx_mod_register_instruction_plugin("sf3.widescreen", SF3_CELL_BOUND_PC, SF3_CELL_BOUND_WORD,
                                               sf3_widen_cell_bound);
+    (void)psx_mod_register_instruction_plugin("sf3.widescreen", 0x8001FCF8u, 0x1DC00009u, sf3_widen_size_right);
+    (void)psx_mod_register_instruction_plugin("sf3.widescreen", 0x8001FD00u, 0x05C00007u, sf3_widen_size_left);
     for (unsigned i = 0; i < sizeof sf3_origin_test_pcs / sizeof sf3_origin_test_pcs[0]; i++)
         (void)psx_mod_register_instruction_plugin("sf3.widescreen", sf3_origin_test_pcs[i], SF3_ORIGIN_TEST_WORD,
                                                   sf3_widen_cell_bound);

@@ -1788,6 +1788,33 @@ static int old_derived(const Rec* old, const Rec* nw, uint64_t tok, int depth, P
     return 1;
 }
 static struct { uint64_t tried, rebuilt; } s_der;
+/* The older frame's drawn position of a subdivision corner that frame did not have (the game re-subdivides every
+ * frame by size): the game builds a new corner at the screen mix of its parents' words, so it would have drawn it at
+ * that mix of where the older frame drew them. For render_pair's far path, which moves drawn positions: drawn at its
+ * newer position instead, the piece's corner jumped ahead of its neighbours, a dark slab on the wall below the long
+ * painting in the Tokyo hotel corridor for one in-between. */
+static int old_drawn_derived(const Rec* old, const Rec* nw, uint64_t tok, int depth, float* x, float* y) {
+    const uint32_t hh = map_find(old, tok);
+    if (hh != MAP_SIZE && old->key[hh] == tok) {
+        if (old->amb[hh] == 1 || isnan(old->gx[hh])) return 0;
+        *x = old->gx[hh];
+        *y = old->gy[hh];
+        return 1;
+    }
+    const Deriv* d = depth < 8 ? deriv_find(nw, tok) : NULL;
+    if (!d) return 0;
+    float sx = 0, sy = 0;
+    for (int j = 0; j < 4; j++) {
+        if (d->w[j] <= 0) continue;
+        float px, py;
+        if (!old_drawn_derived(old, nw, d->par[j], depth + 1, &px, &py)) return 0;
+        sx += d->w[j] * px;
+        sy += d->w[j] * py;
+    }
+    *x = sx;
+    *y = sy;
+    return 1;
+}
 
 /* Level geometry the older frame never transformed (turning brings it in at the screen edge): its older position
  * follows from the camera's motion. The projection records are linear in view space (gte.cpp: x*z.. = OFX*z +
@@ -3193,7 +3220,27 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 PsxPresentationDrawVertex* v = &o->vertices[k];
                 float x = t->gx[k], yy = t->gy[k], z = t->p[k].z;
                 hw[k] = 'T';
-                const Tri* ot = t->tok[k] ? otri_find(old, t) : NULL; /* the same triangle in the older frame */
+                /* A corner the GPU draws at its projection moves as the main path below moves it (the homogeneous
+                 * lerp), which draws the other polygons that share it. Moved in screen space it parted from them
+                 * by pixels when its depth changed fast beside the camera: a dark or bright bar along the wall
+                 * piece's edge for one in-between (Tokyo hotel corridor, walking along the painting). */
+                if (!(t->far >> k & 1) && (t->proj >> k & 1) && t->tok[k]) {
+                    P3 q, m;
+                    if (has_old(old_vertex(old, nw, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &q)) && q.z > 1.0f) {
+                        lerp_p(nw, t, k, &q, &t->p[k], alpha, &m);
+                        if (m.z > 1.0f) {
+                            ogx[k] = q.x / q.z;
+                            ogy[k] = q.y / q.z;
+                            x = m.x / m.z;
+                            yy = m.y / m.z;
+                            z = m.z;
+                            hw[k] = 'L';
+                            lerped++;
+                            tokened++;
+                        }
+                    }
+                }
+                const Tri* ot = hw[k] == 'T' && t->tok[k] ? otri_find(old, t) : NULL; /* the same triangle in the older frame */
                 int oj = -1;
                 for (int j = 0; ot && j < 3; j++)
                     if (ot->tok[j] == t->tok[k] && (ot->drawn >> j & 1)) oj = j;
@@ -3206,7 +3253,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     hw[k] = 'L';
                     lerped++;
                     tokened++;
-                } else if (t->tok[k]) {
+                } else if (hw[k] == 'T' && t->tok[k]) {
                     const uint32_t hh = map_find(old, t->tok[k]);
                     if (hh != MAP_SIZE && old->key[hh] == t->tok[k] && old->amb[hh] != 1 && !isnan(old->gx[hh])) {
                         float odx, ody;
@@ -3218,10 +3265,18 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                         z = (float)(old->val[hh].z + (z - old->val[hh].z) * alpha);
                         hw[k] = 'L';
                         lerped++;
+                    } else if ((t->world >> k & 1) && deriv_find(nw, t->tok[k]) &&
+                               old_drawn_derived(old, nw, t->tok[k], 0, &ogx[k], &ogy[k])) {
+                        P3 q;
+                        x = (float)(ogx[k] + (x - ogx[k]) * alpha);
+                        yy = (float)(ogy[k] + (yy - ogy[k]) * alpha);
+                        if (old_derived(old, nw, t->tok[k], 0, &q)) z = (float)(q.z + (z - q.z) * alpha);
+                        hw[k] = 'D';
+                        lerped++;
                     }
                     tokened++;
                 }
-                if (hw[k] != 'L') fix |= (uint8_t)(1u << k);
+                if (hw[k] != 'L' && hw[k] != 'D') fix |= (uint8_t)(1u << k);
                 s_how[how_index(hw[k])]++;
                 v->x = x + t->dx + ox;
                 v->y = yy + t->dy + y;

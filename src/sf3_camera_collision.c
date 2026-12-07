@@ -637,6 +637,15 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
         shown = fmin(shown, pace);
     } else
         plan_count = plan_misses = 0;
+    /* Never back out while the game's own camera is moving in. Pacing pulls the view in for a predicted wall; when
+     * the predictions lapse the view eases out (EASE_OUT per update), and the next prediction pulls it in again:
+     * turning at the Tokyo hotel corridor's painting wall the view went 343 -> 130 (paced), 154, 178 (easing out
+     * while the game's eye came in 312 -> 257), then 138, 115, 69 as the wall really arrived. With Smooth Motion
+     * that in-out-in over three game frames reads as the wall flickering towards and away from the camera (user
+     * recording, 2026-12-07). Holding is always safe: the view stays nearer than a position that was within every
+     * limit above, and it follows the game's eye in once that comes nearer. The walk bob (+-5) does not count. */
+    if (before >= 0 && shown > before && grow < -OUT_RATE)
+        shown = before;
     fraction = steady ? shown / len : fmin(1, shown / len);
     trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown, (int)fmin(smoothing ? ahead_hit : ahead, 9999),
                                      {(int)pred[1], (int)pred[2], (int)pred[3], (int)pred[4], (int)pred[5], (int)pred[6]},

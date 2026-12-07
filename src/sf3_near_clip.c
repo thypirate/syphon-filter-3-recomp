@@ -151,6 +151,57 @@ static void size_test(struct CPUState* cpu, uint32_t pc) {
     pend_n = 0;
 }
 
+/* A polygon with a saturated vertex (behind the camera, or in front of it but far past the screen edge): the game's
+ * own projection of that vertex is clamped, so every screen-space test on the polygon reads the wrong shape. At 4:3
+ * the near pieces of a wall running past the camera stay off screen; the 16:9 margin shows them, and these tests
+ * dropped them (Tokyo corridor, backing into the wall: a black strip at the right edge; Tokyo hotel, walking along
+ * the painting: dark slabs flickering on the wall and baseboard beside it). The homogeneous projections give the
+ * true answers: det(x, y, z) is z0 z1 z2 * NCLIP's MAC0 while every vertex is in front, and has the sign of the 3D
+ * winding otherwise. */
+static uint32_t refaced, halved, unsplit;
+static double det3(const Proj* a, const Proj* b, const Proj* c) {
+    return a->x * (b->y * c->z - b->z * c->y) - a->y * (b->x * c->z - b->z * c->x) + a->z * (b->x * c->y - b->y * c->x);
+}
+/* 8001EDC8: t7 is NCLIP's MAC0 (mfc2 at 8001EDC0); bltz t7 at 8001EDCC sends a back-facing polygon down the other
+ * path (8001F82C), past the tests below, so a front face whose clamped vertex flipped the winding never got them. */
+static void facing(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled || pend_n < 3 || !pend_near)
+        return;
+    const double d = det3(&pend[0], &pend[1], &pend[2]);
+    const int32_t mac0 = (int32_t)cpu->gpr[15];
+    if (d > 0 && mac0 < 0)
+        cpu->gpr[15] = 1, refaced++;
+    else if (d < 0 && mac0 >= 0)
+        cpu->gpr[15] = (uint32_t)-1, refaced++;
+}
+/* 8001F288, a linked quad's halves: a3 is NCLIP's MAC0 for (v0, v1, v2) (8001F278), t0 its MAC0 for (v2, v1, v3)
+ * (8001F280..F284). One half facing away drops a vertex (8001F29C, 8001F2D4); both empty the packet (8001EF1C). */
+static void halves(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (!enabled || poly_n != 4 || !pend_near)
+        return;
+    Proj p[4];
+    for (unsigned i = 0; i < 4; i++)
+        p[i] = project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));
+    const double d0 = det3(&p[0], &p[1], &p[2]), d1 = det3(&p[2], &p[1], &p[3]);
+    if (d0 != 0)
+        cpu->gpr[7] = d0 > 0 ? 1u : (uint32_t)-1;
+    if (d1 != 0)
+        cpu->gpr[8] = d1 > 0 ? 1u : (uint32_t)-1;
+    halved++;
+}
+/* 8001F320 / 8001F348 (beq v0,zero): v0 = 0 keeps the linked packet (8001EF08); otherwise the size tests
+ * (8001FB90, 8001F9BC) queue it for subdivision (8001F354), which empties it and builds the pieces from the clamped
+ * midpoints, far from the wall, and the GPU's near clip has nothing true to clip. Keep a polygon with a vertex behind
+ * the camera whole: the GPU draws it from the records link() attached and clips it at the camera plane. One that is
+ * only far past the screen edge is still split: whole, the long painting in the Tokyo hotel corridor flashed dark. */
+static void no_split(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    if (enabled && poly_n && pend_near == 2 && cpu->gpr[2])
+        cpu->gpr[2] = 0, unsplit++;
+}
+
 /* Second renderer (8001xxxx object/section path): RTPT at 80018EA4, SXY0-2
  * stored to s3+8, +0x14, +0x20 by 80018FDC..80018FE4; V0-V2 are still in the
  * GTE data registers 0-5 at 80018FE8. */
@@ -350,8 +401,8 @@ static int command(const char* args, char* reply, int cap) {
     if (args && args[0] == 'm' && args[1] >= '0' && args[1] <= '9')
         place_max = atoi(args + 1);
     return snprintf(reply, (size_t)cap,
-                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, attached, attached_obj, checked, mismatched, kx);
+                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"refaced\":%u,\"halved\":%u,\"unsplit\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, refaced, halved, unsplit, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
@@ -374,6 +425,10 @@ PSX_MOD_CONSTRUCTOR(sf3_register_near_clip) {
         (void)psx_mod_register_instruction_plugin(ID, links[i], 0xAD130000u, link);
     (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_tri);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001F318u, 0x0C007EE4u, size_test);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001EDC8u, 0x00000013u, facing);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001F288u, 0x00000000u, halves);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001F320u, 0x10400003u, no_split);
+    (void)psx_mod_register_instruction_plugin(ID, 0x8001F348u, 0x1040FEEFu, no_split);
     (void)psx_mod_register_instruction_plugin(ID, 0x80020B3Cu, 0xACB30000u, sub_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x80020BE8u, 0xACB30000u, sub_quad);
     (void)psx_mod_register_instruction_plugin(ID, 0x80020C94u, 0xACB30000u, sub_quad);
