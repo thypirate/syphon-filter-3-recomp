@@ -88,6 +88,14 @@ pgxp_depth_buffer = false
 texture_filtering = "stable"
 dithering = "fine"
 post_shader = "shaders/polish.pfx"
+# Movies (24-bit MDEC, 512x240 letterboxed to 160 lines) are stretched 2.81x across and 4.5x down at 16:9, so
+# nearest pixels come out uneven (2/3-px columns). Bicubic (Catmull-Rom; needs smooth scaling, on by default) cuts
+# the staircase by ~73% and keeps nearest's sharpness; bilinear loses ~10% sharpness, sharp-bilinear cuts only 26%.
+# Chroma smoothing helps only nearest/sharp: with bicubic it puts per-pixel colour steps back (0.007% -> 0.036%).
+# Measured 2026-12-07 on 6 frames of the intro and the first cutscene: analysis/fmvfilter/ (compare.png, metrics.json).
+# Players can change both on the launcher's Display page.
+fmv_filter = "bicubic"
+fmv_chroma_smoothing = false
 
 [controller]
 # Analog, locked: Syphon Filter 3 reads the DualShock's left stick for movement (checked 2026-11-29: with the pad
