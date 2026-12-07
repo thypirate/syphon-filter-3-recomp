@@ -96,6 +96,12 @@ post_shader = "shaders/polish.pfx"
 # Players can change both on the launcher's Display page.
 fmv_filter = "bicubic"
 fmv_chroma_smoothing = false
+# Texture mipmaps + anisotropic filtering stay off (measured 2026-12-07, analysis/aniso/, 1440p Smooth): at 6x SF3's
+# textures are magnified almost everywhere, so the mipmap path touches ~1-2% of pixels, and there it replaces the
+# stable filter's blended taps with single texels: blockier far floors, flicker +0.1..1.4%. Smooth Motion's
+# in-betweens never get it (on/off at 20 Hz); aniso 4 = 8 = 16. Players can still turn it on on the Display page.
+texture_lod = "off"
+anisotropic_filtering = 1
 
 [controller]
 # Analog, locked: Syphon Filter 3 reads the DualShock's left stick for movement (checked 2026-11-29: with the pad
