@@ -20,6 +20,16 @@ launcher.
   Movie filter and colour smoothing can be changed on the launcher's Display page.
 - **Smoother title-screen background.** The title menu's moving background, and the "Searching..." boot screen,
   use the same bicubic movie filter. The menu text and logo drawn over it stay sharp.
+- **Colour presets in the launcher.** The Display page has a "Post-effect preset" list: Off (the original
+  picture), Polish (the default), Vivid, Cinematic and Crisp. Every preset changes only the 3D world: the HUD,
+  menus, subtitles, text and movies keep the game's exact pixels. You can add your own preset by putting a
+  `.pfx` file in the `shaders` folder. The Best picture preset no longer turns your colour preset or bloom off.
+
+### Fixed
+
+- **Polish no longer changes the HUD.** The Polish preset used to sharpen and recolour the ARMOR text, the ammo
+  count and the mission briefing text, because the game draws them as see-through additive sprites. It now
+  changes only the 3D world, as it was meant to.
 
 ## [0.4.10] - 2026-12-07
 

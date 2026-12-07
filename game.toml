@@ -88,6 +88,11 @@ pgxp_depth_buffer = false
 texture_filtering = "stable"
 dithering = "fine"
 post_shader = "shaders/polish.pfx"
+# The launcher's Display page lists every shaders/*.pfx by its "# name:" line: Polish (default), Vivid, Cinematic,
+# Crisp and "Off (original picture)". Each reads the `mask3d` input, so only 3D pixels change and the HUD, menus,
+# subtitles and movies keep the game's exact pixels. Bloom stays 0 (off): at 0.5-1.0 it adds only 0.7-7.7 of 255
+# to bright pixels (lamps, fire, headlights; under 1 level over the whole frame), yet it changes the additive HUD
+# and briefing text (231k pixels of the briefing panel at 0.5). Measured 2026-12-07: analysis/looks/.
 # Movies (24-bit MDEC, 512x240 letterboxed to 160 lines) are stretched 2.81x across and 4.5x down at 16:9, so
 # nearest pixels come out uneven (2/3-px columns). Bicubic (Catmull-Rom; needs smooth scaling, on by default) cuts
 # the staircase by ~73% and keeps nearest's sharpness; bilinear loses ~10% sharpness, sharp-bilinear cuts only 26%.

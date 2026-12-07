@@ -1,5 +1,5 @@
 // Contrast-adaptive sharpening (after AMD FidelityFX CAS, simplified), mild local contrast against a
-// quarter-size blur, and mild saturation; mixed in only where the mask says a 3D primitive was drawn last.
+// quarter-size blur, and mild saturation; mixed in only where mask3d says a 3D surface is on top.
 uniform float u_sharp;    // 0 = off .. 1 = strongest
 uniform float u_clarity;  // local-contrast gain, 0 = none
 uniform float u_sat;      // added saturation, 0 = none
