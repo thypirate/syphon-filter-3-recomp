@@ -10,6 +10,24 @@ Until the first release, older changes are grouped by the date they landed, newe
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
+## [Unreleased]
+
+### Fixed
+
+- **Wall beside the hotel painting no longer flickers at 60 fps.** In the Tokyo hotel corridor, the wall left
+  of the painting pulsed bright and dark 20 times a second, even standing still. Its triangle has a corner
+  behind the camera, and Smooth Motion's in-between frames spread that corner's brighter colour from a point far
+  off screen, so the visible wall came out darker than in the game frames. The in-betweens now cut it at the
+  screen edges like the game frames do. Other walls right beside the camera are steadier too. `SF3_CLIP_BOX=0`
+  turns it off for a test run.
+- **No black wedge under the ledge by the hotel painting.** Walking up the same corridor, a black wedge opened
+  under the ledge for a moment. A wall corner at exactly the PS1's closest drawable distance was treated as in
+  front of the camera, so the wall was cut into pieces that did not meet. It is now drawn whole.
+- **Camera collision no longer pulls in early.** The camera moved towards a predicted wall long before reaching
+  it, waited there, and eased out slowly; sometimes it moved out and straight back in while the game's own
+  camera was moving out. It now moves in by even steps that arrive with the wall, never past half the distance
+  to the current wall, and holds still while the game's camera moves out.
+
 ## [0.4.8] - 2026-12-07
 
 ### Added
