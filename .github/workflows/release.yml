@@ -19,7 +19,8 @@
 # Jobs:
 #   prepare  resolve the version and tag
 #   kits     assemble the three kits on Linux (scripts/package_source_kit.sh; it refuses disc/BIOS/card/generated)
-#   verify   on each OS, unpack the kit exactly as a player would and run its toolchain path without a disc:
+#   verify   on Linux x64, Windows x64 and macOS arm64 (the universal kit is not run on Intel macOS: slowest
+#            runner, fewest players), unpack the kit exactly as a player would and run its toolchain path without a disc:
 #            build the emitters, run the player script up to the disc check, compile the runtime and title
 #            sources in setup-host mode with dependency downloads forbidden
 #   release  publish the kits + .sha256 files; notes from CHANGELOG.md (or RELEASE_NOTES.md)
@@ -38,15 +39,15 @@ on:
         type: string
         default: ''
       publish:
-        description: 'Create a DRAFT GitHub release for v<version> (otherwise artifacts only)'
+        description: 'Publish a GitHub release for v<version>, shown in the repo sidebar (otherwise artifacts only)'
         required: false
         type: boolean
         default: false
       prerelease:
-        description: 'Mark the release as a pre-release'
+        description: 'Mark the release as a pre-release (pre-releases never become Latest in the sidebar)'
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -95,7 +96,7 @@ jobs:
             PRERELEASE=true
             if [[ "${STABLE}" == true && "${RAW}" != *-* ]]; then PRERELEASE=false; fi
           else
-            RAW="${IN_VERSION:-${FILE_VERSION}}"; PUBLISH="${IN_PUBLISH}"; DRAFT=true; PRERELEASE="${IN_PRERELEASE}"
+            RAW="${IN_VERSION:-${FILE_VERSION}}"; PUBLISH="${IN_PUBLISH}"; DRAFT=false; PRERELEASE="${IN_PRERELEASE}"
           fi
           RAW="$(printf '%s' "${RAW}" | tr -d '[:space:]')"
           VERSION="${RAW#v}"
@@ -207,12 +208,6 @@ jobs:
             ext: zip
             toolchain: pack
             script: build_from_disc.sh
-          - name: macos x86_64 (system toolchain)
-            os: macos-15-intel
-            platform: macos-universal
-            ext: zip
-            toolchain: system
-            script: build_from_disc.sh
     defaults:
       run:
         shell: bash
@@ -236,10 +231,6 @@ jobs:
             libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
             libwayland-dev libasound2-dev libpulse-dev libudev-dev ccache
-
-      - name: macOS system toolchain (brew cmake + ninja)
-        if: runner.os == 'macOS' && matrix.toolchain == 'system'
-        run: brew install cmake ninja ccache || brew upgrade cmake ninja ccache
 
       - name: ccache
         if: matrix.toolchain == 'system'
@@ -487,6 +478,7 @@ jobs:
             args+=(--target "${GITHUB_SHA}")
           fi
           [[ "${DRAFT}" == true ]] && args+=(--draft)
-          [[ "${PRERELEASE}" == true ]] && args+=(--prerelease)
+          # A published full release becomes Latest: the one the repository sidebar shows under Releases.
+          if [[ "${PRERELEASE}" == true ]]; then args+=(--prerelease); elif [[ "${DRAFT}" != true ]]; then args+=(--latest); fi
           [[ "${GENERATE_NOTES}" == true ]] && args+=(--generate-notes)
           gh release create "${args[@]}"
