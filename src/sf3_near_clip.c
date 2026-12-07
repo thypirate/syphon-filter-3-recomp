@@ -85,9 +85,13 @@ static void polygon(struct CPUState* cpu, uint32_t pc) {
     if (!pend_near)
         return;
     const double h = (uint16_t)cpu->gte_ctrl[26];
+    /* The GTE's divide overflows when H >= 2 * SZ (RTPS/RTPT, FLAG bit 17): a vertex at exactly z = H/2 is clamped
+     * like one behind it. With '<' that vertex was "only far past the screen edge", so the polygon was split from the
+     * clamped midpoints, and the pieces did not meet: a black wedge under the ledge left of the Tokyo hotel corridor
+     * painting for one game frame, its near corner at z = H/2 exactly. */
     for (unsigned i = 0; i < n; i++) {
         pend[i] = project(cpu, s2 + (ptr[i] - v1));
-        if (pend[i].z < h / 2)
+        if (pend[i].z <= h / 2)
             pend_near = 2;
     }
     pend_n = n;
