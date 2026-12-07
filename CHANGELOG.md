@@ -10,6 +10,14 @@ Until the first release, older changes are grouped by the date they landed, newe
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
+## [0.4.9] - 2026-12-07
+
+### Fixed
+
+- **Countdown clock digits no longer overlap at 60 fps.** The mission clock above the radar could show a digit
+  between two slots, over its neighbours ("09:313 7"). When a digit changed, Smooth Motion's in-between frames
+  slid the new digit in from a matching digit elsewhere in the clock. A digit that changes now just switches.
+
 ## [0.4.8] - 2026-12-07
 
 ### Added
