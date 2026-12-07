@@ -1,23 +1,17 @@
 # Syphon Filter 3 Recompiled 
+Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
+[psxrecomp](https://github.com/mstan/psxrecomp), using the fork
+[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
 > [!WARNING]
 > **Experimental.** This is an unofficial port. The whole game has been played through on Windows: every
 > mission, start to finish, with no crashes. Expect rough edges and changes between builds.
 > You need your own copy of the game and an SCPH-1001 BIOS dump; neither is included.
 
-Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
-[psxrecomp](https://github.com/mstan/psxrecomp), using the fork
-[thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
-
-Status: the whole game can be beaten: it boots with the real BIOS, and every mission has been played start to
-finish with no crashes. It renders at 720p to 4K with an optional "Smooth" mode (sub-pixel geometry,
-perspective-correct textures) and supports an analog controller.
-Known open issues: occasional input delay when shooting or interacting.
-See [PROGRESS.md](PROGRESS.md) for coverage, identified game routines and feature status.
 
 <p align="center">
   <img src="assets/syphon-filter3_front.jpg" alt="Syphon Filter 3 cover art" width="512"><br>
-  <sub>COVER ART © SONY INTERACTIVE ENTERTAINMENT LLC, SHOWN ONLY TO IDENTIFY THE GAME THIS UNOFFICIAL PORT RUNS.</sub>
+  <sub>COVER ART © SONY INTERACTIVE ENTERTAINMENT LLC.</sub>
 </p>
 
 # Features
@@ -65,7 +59,6 @@ You need:
 
 Downloads are on the [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) page.
 
-## Windows (ready-made build)
 
 1. Download `SyphonFilter3-vX.Y.Z-windows-x64.zip` and extract it to a short path such as `C:\SF3`.
 2. Double-click **`SyphonFilter3_Recompiled.exe`**. The launcher opens.
@@ -75,64 +68,8 @@ Downloads are on the [Releases](https://github.com/thypirate/syphon-filter-3-rec
 The defaults are 1440p, 16:9 and Smooth Motion at 60 fps. Every option is in the launcher's Settings and Mods
 pages; `HOW_TO_RUN.txt` in the zip describes them.
 
-## Build it yourself
 
-Linux and macOS have no ready-made build yet: build the game from source with your own disc (see
-[Quick start (dev)](#quick-start-dev)).
-
-## Saves
-
-- **Memory card saves** always carry over to a newer build.
-- **Save states** carry over too, unless an update changes what a save state contains; then the newer build
-  refuses older ones. Save to the memory card at a checkpoint before you update, to be safe.
-
-## Controller
-
-The pad is a DualShock locked in analog mode. The left stick moves your character, with a 20% deadzone so a worn stick
-doesn't walk on its own. Up to two players.
-
-Scaffolded with the New Project Layout. See
-`psxrecomp/docs/GAME_PROJECT_SETUP.md` for the full flow.
-
-<!-- retcomm-readme-launcher -->
-
-## Retro Launcher
-
-You can run this title **standalone** (download the release zip, point it at
-your disc, play), or manage installs, updates, and disc/BIOS wiring with
-**[Retro Launcher](https://github.com/RetroPortingToolKit/Retro-Launcher)** —
-the Retro Compilation Manager hub for self-compiling recomps.
-
-[Downloads](https://github.com/RetroPortingToolKit/Retro-Launcher/releases) ·
-[Full README & features](https://github.com/RetroPortingToolKit/Retro-Launcher#readme)
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/hub-and-game-launcher.png" alt="Retro hub with a background build, next to a title’s recomp-ui launcher" width="720">
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/queue-and-background-build.png" alt="Background cmake build with titles queued" width="720">
-</p>
-
-Retro checks for updates, installs the prebuilt release zips, and automates
-BIOS/ROM/save plumbing so you are not stuck repeating each game’s first run by hand.
-
-<!-- /retcomm-readme-launcher -->
-
-## Legal
-
-This port's own code (everything outside `psxrecomp/`) is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE), the same license as the
-[PSXRecomp](psxrecomp/LICENSE) framework it is built on; PSXRecomp's
-[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary
-donations) apply to it. Releases must be free to download and play. Syphon Filter 3
-and its artwork are © Sony Interactive Entertainment; no game data is included.
-
-You must own the original game. Disc images under `disc/` are gitignored and
-must never be committed. Retail BIOS dumps are not redistributed and no C
-derived from one may be committed; releases run on the bundled MIT OpenBIOS.
-
-## Quick start (dev)
+## Quick start 
 
 ```bash
 git submodule update --init --recursive
@@ -154,29 +91,6 @@ framework pins, then run:
 scripts/package_release.sh --channel public
 # Use --channel playtest for a non-public package; --platform selects Windows/Linux.
 ```
-
-On Windows PowerShell, use
-`psxrecomp/tools/package_title_release.ps1 --channel public`. The generated
-`packaging/release.toml` and player instructions define the title payload.
-The shared builder owns regeneration, qualified build defaults, fresh private
-PGO boot training on supported native toolchains, staging and verification.
-Boot training is a build step, not gameplay qualification or a performance
-claim. See `psxrecomp/docs/RELEASING_A_TITLE.md`.
-
-Releases are the Windows zip. `scripts/release_zip.sh` builds it on the machine with the disc, runs the boot smoke
-test, checks the zip holds no disc or BIOS files, and with `--publish` creates the GitHub pre-release with the zip
-and its checksum (notes from `CHANGELOG.md`). GitHub Actions then checks the published zip
-(`.github/workflows/check-release.yml`). CI can't build the zip itself: it never has the disc, and code generated
-from it is never committed. Each push to `main` also publishes a rolling **Test build** pre-release from a clean
-checkout (`.githooks/pre-push`, `scripts/publish_test_build.sh`). Versions follow Semantic Versioning, worked out
-from the `feat:`/`fix:` commit subjects (`scripts/version.sh`). Step by step: [docs/RELEASING.md](docs/RELEASING.md).
-
-Studio's current Export action still uses the old prebuilt argument contract;
-use the shared command above for optimized releases until Studio adopts the
-recipe/channel interface. Its packager detection and `packaging/` warning also
-need that adoption; the generated recipe is maintained configuration, not a
-forked packager.
-
 # Folder structure
 
 ```text
@@ -209,15 +123,49 @@ Created locally and never committed (gitignored): `disc/` and `bios/` (your dump
 recompiled from your disc), `build*/` (build trees), `analysis/` (files extracted from the disc, test output) and
 `evidence/` (reverse-engineering exports).
 
-# Disclaimer
+<!-- retcomm-readme-launcher -->
 
-This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds to make sure the game runs 100% with no issues.
+## Retro Launcher
+
+You can run this title **standalone** (download the release zip, point it at
+your disc, play), or manage installs, updates, and disc/BIOS wiring with
+**[Retro Launcher](https://github.com/RetroPortingToolKit/Retro-Launcher)** —
+the Retro Compilation Manager hub for self-compiling recomps.
+
+[Downloads](https://github.com/RetroPortingToolKit/Retro-Launcher/releases) ·
+[Full README & features](https://github.com/RetroPortingToolKit/Retro-Launcher#readme)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/hub-and-game-launcher.png" alt="Retro hub with a background build, next to a title’s recomp-ui launcher" width="720">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/queue-and-background-build.png" alt="Background cmake build with titles queued" width="720">
+</p>
+
+Retro checks for updates, installs the prebuilt release zips, and automates
+BIOS/ROM/save plumbing so you are not stuck repeating each game’s first run by hand.
+
+<!-- /retcomm-readme-launcher -->
+
+# Legal
+
+This port's own code (everything outside `psxrecomp/`) is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE), the same license as the
+[PSXRecomp](psxrecomp/LICENSE) framework it is built on; PSXRecomp's
+[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary
+donations) apply to it. Releases must be free to download and play. Syphon Filter 3
+and its artwork are © Sony Interactive Entertainment; no game data is included.
+
+You must own the original game. Disc images under `disc/` are gitignored and
+must never be committed. Retail BIOS dumps are not redistributed and no C
+derived from one may be committed; releases run on the bundled MIT OpenBIOS.
+
 
 # Credits
 
 - **Syphon Filter 3**: developed by Bend Studio (then Eidetic) and published by 989 Studios.
   © Sony Interactive Entertainment. No game data is included in this project.
-- **Port**: [thypirate](https://github.com/thypirate), built with [Claude Code](https://claude.com/claude-code)
   (see the disclaimer below).
 - **[PSXRecomp](https://github.com/mstan/psxrecomp)** by mstan: the static recompilation framework this port is
   built on. This game's framework fixes live in the [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp)
@@ -242,3 +190,9 @@ Other Syphon Filter 3 PC ports worth checking out. I think they've done an amazi
   a static recompilation of Syphon Filter 3.
 - [Syphon-Filter-3-pc-port](https://github.com/astromen2009/Syphon-Filter-3-pc-port) by astromen2009: a PC port
   for Windows.
+
+
+# Disclaimer
+
+This is a ai-assisted human-led project, meaning the code, framework fixes and reverse engineering analysis are largely ai-written but i always test the builds and features to make sure the game runs 100% with no issues.
+
