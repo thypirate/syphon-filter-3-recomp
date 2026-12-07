@@ -91,9 +91,50 @@ again. If it fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`)
 from the Actions tab for the Test build (the default) or a release tag; a version tag without a release (such as
 `v0.1.0`, which only marks where the versions start) has nothing to check.
 
+## Releasing fixes without what came after them (release branch)
+
+When `main` has moved past the commits a release should hold (for example fixes are ready but a newer `feat:` is
+not), release from a branch instead. v0.4.10 was made this way: the countdown clock fix plus three camera and wall
+fixes, without the two movie upscale features already on `main`.
+
+1. Branch from the last commit to ship: `git worktree add -b release/X.Y.Z build-release-tree <commit>` (add
+   `/build-release-tree/` to `.git/info/exclude`; it is not in `.gitignore`). Work in the worktree **on the branch**,
+   not on a detached HEAD, or the commits never reach the branch.
+2. Cherry-pick the fixes from `main`. Each `fix:` bumps the patch, so to land on a chosen version squash them into
+   one `fix:` commit on the branch (`git reset --soft <base>` then one commit listing the `main` commits); `main`
+   keeps them separate.
+3. Add the `## [X.Y.Z] - YYYY-MM-DD` CHANGELOG section in a `chore: release X.Y.Z` commit, check
+   `scripts/version.sh release/X.Y.Z`, and push the branch (`SF3_NO_TEST_BUILD=1`; the hook only builds `main`).
+4. Build it like a test build, in the worktree: `scripts/publish_test_build.sh` with `WT` set to
+   `build-release-tree`, `SHA` to the branch, and `release_zip.sh --root "$WT" --build-dir "$BUILD"` without
+   `--publish` at the end. `release_zip.sh --publish` refuses a HEAD that is not on `origin/main`, so publish by hand
+   once the smoke test passes:
+
+   ```bash
+   gh release create vX.Y.Z dist/SyphonFilter3-vX.Y.Z-windows-x64.zip{,.sha256} --target <branch sha> --latest        --title "Syphon Filter 3 Recompiled vX.Y.Z" --notes-file notes.md
+   ```
+
+   with `notes.md` = the CHANGELOG section plus the same "Download" paragraph `release_zip.sh` appends.
+5. Run the source kit workflow on the branch (below) with the same version.
+6. Bring the CHANGELOG section into `main` as a `chore:` commit: replace the `[Unreleased]` entries it covers with
+   the `[X.Y.Z]` section. Do not merge the branch: the tag would then become `main`'s version base and reset its
+   numbering. The tag stays off `main`, so `main` keeps counting from the previous one.
+7. Once the kit workflow has passed, delete the branch (`git push origin --delete release/X.Y.Z`,
+   `git branch -D release/X.Y.Z`) and the worktree (`git worktree remove build-release-tree`). The tag keeps the
+   commits.
+
 ## Source kits (optional)
 
 `.github/workflows/release.yml` ("Build playable zip kit") builds a Windows, Linux and macOS kit: the sources plus a
 script that builds the playable game on the player's computer from their own disc (GitHub never has the disc, so it
-cannot build the game itself). It no longer runs on tags. Start it from the Actions tab (Run workflow) to test the
-kits or attach them to a release; its version defaults to the commit's (`scripts/version.sh`).
+cannot build the game itself). It no longer runs on tags. Start it from the Actions tab (Run workflow) or with
+
+```bash
+gh workflow run release.yml --ref <branch> -f version=X.Y.Z -f publish=true -f prerelease=false
+```
+
+Run it on the ref the release was built from (`main`, or the release branch): the kits hold that ref's sources.
+Its version defaults to the commit's (`scripts/version.sh`). Each kit is checked on Linux x64, Windows x64 and
+macOS arm64 (the universal macOS kit is not run on Intel). With `publish`, an existing release just gets the kits
+added (its notes, zip and "Latest" mark stay); otherwise it creates a published release, marked "Latest" unless
+`prerelease` is ticked, so it shows in the repository sidebar.
