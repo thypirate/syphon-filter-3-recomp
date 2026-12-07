@@ -57,6 +57,11 @@ Settings (in the launcher)
                                   each game frame, so the world, characters,
                                   objects and HUD move at 60 fps. The game
                                   still runs at 20 fps (no added input lag).
+    Smooth Motion > Screen fades  Auto (default): the night vision and
+                                  cutscene fades move at 60 fps with the
+                                  Smooth picture and keep the PS1's 20 fps
+                                  steps in Classic. Smooth or Original force
+                                  either.
 
 What "Smooth" is: same models and textures as the PS1, steadier picture.
 Vertices keep their exact sub-pixel position where the game's data allows

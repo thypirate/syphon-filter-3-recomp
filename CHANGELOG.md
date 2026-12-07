@@ -24,6 +24,13 @@ launcher.
   picture), Polish (the default), Vivid, Cinematic and Crisp. Every preset changes only the 3D world: the HUD,
   menus, subtitles, text and movies keep the game's exact pixels. You can add your own preset by putting a
   `.pfx` file in the `shaders` folder. The Best picture preset no longer turns your colour preset or bloom off.
+- **Smooth screen fades at 60 fps.** When you switch night vision or infrared on, and when an in-game cutscene
+  fades to black and back, the game darkens the whole picture with a grey overlay that changes once per game
+  frame (20 times a second), so the fade came in visible steps. Smooth Motion's in-between frames now blend the
+  overlay between two game frames, so the fade moves at 60 fps. Game frames are unchanged. Mods > Smooth Motion >
+  Screen fades: Auto (the default) is smooth with the Smooth picture and keeps the original steps in Classic
+  (PGXP vertex correction off); Smooth and Original force either. `SF3_SMOOTH_FADES=1` (or `0`) does the same for
+  a test run. Needs Smooth Motion at 60 fps.
 
 ### Fixed
 

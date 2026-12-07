@@ -34,6 +34,27 @@ label = "Original 20 fps"
 value = "smooth"
 label = "Smooth 60 fps (default)"
 
+[[option]]
+feature = "smooth-motion"
+id = "fades"
+label = "Screen fades"
+description = "How the game's full-screen fades (switching night vision or infrared on) move at 60 fps. The game steps the fade at 20 fps; Smooth blends each step over the two in-between frames. Auto is Smooth with the Smooth picture and keeps the original steps in Classic (PGXP vertex correction off). Needs Smooth 60 fps. SF3_SMOOTH_FADES=1 (or 0) overrides the choice for a test run."
+group = "Video"
+type = "choice"
+default = "auto"
+
+[[option.choice]]
+value = "auto"
+label = "Auto: smooth, original in Classic (default)"
+
+[[option.choice]]
+value = "smooth"
+label = "Smooth 60 fps"
+
+[[option.choice]]
+value = "original"
+label = "Original 20 fps steps"
+
 [[plugin]]
 feature = "smooth-motion"
 id = "sf3.scene"

@@ -33,7 +33,7 @@
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
  * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | u0/u1 underlay | lists | untagged L | copies |
- * c0/c1 copy-aware textures |
+ * c0/c1 copy-aware textures | fade0/fade1/fade screen fades (forced off / on, counters) |
  * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites |
  * spin0/spin1/spinf0/spinf1/spinu0/spinu1/spind0/spind1/spinw0/spinw1/spin spinning parts (spin_fit), spindump GRP PATH, spinwatch GRP PATH]. */
 #include <math.h>
@@ -3148,6 +3148,69 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     return n + 1;
 }
 
+/* Screen fades. Switching night vision on (Select; 0x80121A80 0 -> 3) fades the picture in with a full-screen flat
+ * untextured subtractive quad (semi mode 2, list 4, display 0..384 x 0..240 at the draw offset) whose grey falls by
+ * about 0x15 per game frame: EA D5 C0 AA 95 80 6A 55 40 2A 15 00 (observed with sf3_scene "at 300 20", user savestate
+ * cards_e). In-engine cutscenes fade to black and back with the same quad, the grey rising 00 15 2A .. EA, then an
+ * opaque black quad, then falling again. The ramp is linear; the uneven steps on screen are the subtraction clipping a
+ * dark scene at black. The in-betweens drew the newer frame's grey, so the picture moved in 20 Hz steps. With smooth
+ * fades on, such an
+ * overlay present in both game frames at the same place takes the grey between the two, so the fade moves at 60 fps.
+ * An overlay is a flat untextured semi-transparent quad or rectangle without projection that covers at least half of
+ * the display; it pairs with the older frame's overlay of the same list, kind, blend mode and screen corners. One the
+ * older frame lacks (the first frame of a fade, a one-frame flash) is drawn as the newer frame has it, as before.
+ * Launcher: Mods > Smooth Motion > Screen fades (auto: smooth, but the original steps when vertex correction is off,
+ * the Classic picture); SF3_SMOOTH_FADES=1 / 0 overrides it; mod_cmd sf3_scene fade0 / fade1 / fade. */
+enum { FADES_AUTO, FADES_SMOOTH, FADES_ORIGINAL };
+static int s_fades = FADES_AUTO;
+static int s_fade_dbg = -1; /* debug fade0 / fade1: forces off / on (-1: the option) */
+static struct { uint64_t overlays, blended, unpaired; uint32_t last_old, last_new; } s_fade;
+static int fades_on(void) {
+    if (s_fade_dbg >= 0) return s_fade_dbg;
+    if (s_fades == FADES_AUTO) return gte_geometry_correction_enabled();
+    return s_fades == FADES_SMOOTH;
+}
+static int fade_overlay(const Tri* t) {
+    if (t->textured || t->proj || t->m.semi < 0 || (t->kind != 1 && t->kind != 2)) return 0;
+    if (t->rgb[0] != t->rgb[1] || t->rgb[0] != t->rgb[2]) return 0;
+    int lx = t->sx[0], hx = t->sx[0], ly = t->sy[0], hy = t->sy[0];
+    for (int k = 1; k < 3; k++) {
+        lx = t->sx[k] < lx ? t->sx[k] : lx; hx = t->sx[k] > hx ? t->sx[k] : hx;
+        ly = t->sy[k] < ly ? t->sy[k] : ly; hy = t->sy[k] > hy ? t->sy[k] : hy;
+    }
+    /* Its quad (two triangles, each half of the bounding box): the box against the display (the draw area's clip). */
+    const int dw = t->m.clip[2] - t->m.clip[0] + 1, dh = t->m.clip[3] - t->m.clip[1] + 1;
+    return dw > 0 && dh > 0 && (hx - lx) * 2 >= dw && (hy - ly) * 2 >= dh;
+}
+static int fade_same(const Tri* a, const Tri* b) {
+    return a->list == b->list && a->kind == b->kind && a->m.semi == b->m.semi && fade_overlay(a) && same_place(a, b);
+}
+static void fade_color(const Rec* old, const Rec* nw, uint32_t ti, double alpha, PsxPresentationTriangle* o) {
+    s_fade.overlays++;
+    const Tri* t = &nw->tris[ti];
+    /* The k-th such overlay of the newer frame pairs with the k-th of the older one: the game can draw several at one
+     * place (night vision's green additive rectangle over the level's own), each with its own colour. */
+    uint32_t rank = 0;
+    for (uint32_t i = 0; i < ti; i++)
+        if (nw->tris[i].ax == nw->ax && nw->tris[i].ay == nw->ay && fade_same(&nw->tris[i], t)) rank++;
+    const Tri* q = NULL;
+    for (uint32_t i = 0; i < old->ntris && !q; i++) {
+        const Tri* c = &old->tris[i];
+        if (c->ax == old->ax && c->ay == old->ay && fade_same(c, t) && !rank--) q = c;
+    }
+    if (!q) { s_fade.unpaired++; return; }
+    if (q->rgb[0] == t->rgb[0]) return;
+    float c0[3];
+    vertex_color(q, 0, c0);
+    for (int k = 0; k < 3; k++) {
+        float* c = o->vertices[k].color;
+        for (int i = 0; i < 3; i++) c[i] = (float)(c0[i] + (c[i] - c0[i]) * alpha);
+    }
+    s_fade.blended++;
+    s_fade.last_old = q->rgb[0];
+    s_fade.last_new = t->rgb[0];
+}
+
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
 static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x, int y, int w, int h, int wide_w,
@@ -3193,6 +3256,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     /* Character depth test: marked triangles are depth tested in between as on the game frames (presentation_gpu.h
      * PSX_PRESENTATION_DEPTH, the GPU's selective depth); a fill clears that depth, as the GPU's does. */
     const int depth_on = psx_mod_selective_depth_enabled();
+    const int fades = fades_on();
     uint32_t clear_at = UINT32_MAX; /* a fill was seen: the next drawn triangle clears the depth first */
     s_dbg_geo[0] = x; s_dbg_geo[1] = y; s_dbg_geo[2] = w; s_dbg_geo[3] = h; s_dbg_geo[4] = wide_w; s_dbg_geo[5] = ox;
     for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
@@ -3569,6 +3633,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     }
             }
         }
+        if (fades && fade_overlay(t)) fade_color(old, nw, i, frame_alpha, o); /* screen fades at 60 fps */
         /* The GPU rejected it in the newer frame (too wide or tall: one vertex by the camera). If it fitted in the
          * older frame, which drew it, keep it in between: otherwise the surface it covered opens up for 2 vblanks. */
         if (t->skip) {
@@ -3758,6 +3823,7 @@ static int command(const char* args, char* reply, int cap) {
         memset(&s_cap, 0, sizeof s_cap);
         memset(&s_walk, 0, sizeof s_walk);
         memset(&s_tag, 0, sizeof s_tag);
+        memset(&s_fade, 0, sizeof s_fade);
     }
     if (args && !strncmp(args, "untagged", 8)) { /* list L's triangles that are not fully tagged */
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
@@ -3912,6 +3978,13 @@ static int command(const char* args, char* reply, int cap) {
                           kinds[4], p7, pp, p0, tok, tex, semi, other, ax, ay);
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
+    }
+    if (args && (!strcmp(args, "fade0") || !strcmp(args, "fade1") || !strcmp(args, "fade"))) { /* screen fades */
+        if (args[4]) s_fade_dbg = args[4] == '1';
+        return snprintf(reply, (size_t)cap, "{\"option\":%d,\"forced\":%d,\"on\":%d,\"overlays\":%llu,\"blended\":%llu,"
+                        "\"unpaired\":%llu,\"last\":\"%06X->%06X\"}", s_fades, s_fade_dbg, fades_on(),
+                        (unsigned long long)s_fade.overlays, (unsigned long long)s_fade.blended,
+                        (unsigned long long)s_fade.unpaired, s_fade.last_old, s_fade.last_new);
     }
     if (args && (!strcmp(args, "mark0") || !strcmp(args, "mark1"))) {
         s_mark = args[4] == '1';
@@ -4148,8 +4221,24 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(s_pv.max_ns / 1000));
 }
 
+static void read_fades(void) {
+    char v[32];
+    s_fades = FADES_AUTO;
+    if (psx_mod_current_option_value("fades", v, sizeof v))
+        s_fades = !strcmp(v, "smooth") ? FADES_SMOOTH : !strcmp(v, "original") ? FADES_ORIGINAL : FADES_AUTO;
+    const char* e = getenv("SF3_SMOOTH_FADES"); /* 1 / 0 overrides the launcher for a test run */
+    if (e && *e) s_fades = *e == '0' ? FADES_ORIGINAL : FADES_SMOOTH;
+}
+static int option_changed(const char* option_id, const char* value) {
+    (void)value;
+    if (!option_id || strcmp(option_id, "fades")) return 0; /* the frame rate takes effect at the next start */
+    read_fades();
+    return 1;
+}
+
 static void activate(void) {
     char v[32];
+    read_fades();
     s_on = psx_mod_current_option_value("frame_rate", v, sizeof v) && !strcmp(v, "smooth");
     const char* e = getenv("SF3_60FPS");
     if (e && *e) s_on = *e == '1';
@@ -4177,6 +4266,7 @@ static void activate(void) {
 PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
     (void)psx_mod_register_command("sf3_scene", command);
     (void)psx_mod_register_activation_plugin(ID, activate);
+    (void)psx_mod_register_option_changed_plugin(ID, option_changed);
     {
         static const uint32_t gs_sort_sprite[1] = {0x27BDFF50u}; /* addiu sp,sp,-176 */
         (void)psx_mod_register_function_override(ID ":sprites", 0x800F70D0u, sprite_sort, gs_sort_sprite, 1,
