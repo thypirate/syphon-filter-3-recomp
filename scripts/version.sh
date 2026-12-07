@@ -12,6 +12,9 @@
 #   fix: ...                                              patch
 #   chore: ... and anything else                          no change (same version, different build)
 # Example: v0.1.0, then fix → 0.1.1, feat → 0.2.0, chore → 0.2.0, fix → 0.2.1.
+# A "Version-Set: X.Y.Z" line in a commit's body sets that commit's version to X.Y.Z instead, and later commits count
+# on from it. A release made on a release branch leaves its tag off main, so a commit on main uses this to make main
+# follow that release (docs/RELEASING.md, "release branch").
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FULL=0
@@ -36,7 +39,11 @@ if [[ -n "$RANGE" ]]; then
     while IFS= read -r -d '' rec; do
         rec="${rec#$'\n'}"   # git ends each record with a newline, so the next one starts with it
         subject="${rec%%$'\n'*}"
-        if [[ "$subject" =~ ^[a-z]+(\([^\)]*\))?!: ]] || grep -qE '^BREAKING[ -]CHANGE:' <<<"$rec"; then
+        set_line="$(grep -E '^Version-Set: *[0-9]+\.[0-9]+\.[0-9]+ *$' <<<"$rec" | tail -n 1 || true)"
+        if [[ -n "$set_line" ]]; then
+            [[ "$set_line" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]
+            MAJ=${BASH_REMATCH[1]} MIN=${BASH_REMATCH[2]} PAT=${BASH_REMATCH[3]}
+        elif [[ "$subject" =~ ^[a-z]+(\([^\)]*\))?!: ]] || grep -qE '^BREAKING[ -]CHANGE:' <<<"$rec"; then
             if (( MAJ == 0 )); then MIN=$((MIN + 1)); else MAJ=$((MAJ + 1)); MIN=0; fi
             PAT=0
         elif [[ "$subject" =~ ^feat(\([^\)]*\))?: ]]; then

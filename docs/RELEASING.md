@@ -17,6 +17,9 @@ newest `vX.Y.Z` tag (`v0.1.0` marks where the scheme began) and walks the commit
 | `feat!: ...`, `fix!: ...`, or a `BREAKING CHANGE:` line in the body | major (minor while still 0.x) | 0.3.0 → 0.4.0, 1.2.3 → 2.0.0 |
 | `chore: ...` and anything else | none | 0.3.0 → 0.3.0 |
 
+A `Version-Set: X.Y.Z` line in a commit's body sets that commit's version to X.Y.Z, and later commits count on from
+it. It keeps `main` in step with a release made on a release branch (see below).
+
 The build carries its version: the runtime's `PSX_GAME_VERSION` and the first line of the zip's `VERSION.txt`
 (with the commit). The `VERSION` file is only the fallback base for a checkout with no version tag.
 
@@ -117,8 +120,11 @@ fixes, without the two movie upscale features already on `main`.
    with `notes.md` = the CHANGELOG section plus the same "Download" paragraph `release_zip.sh` appends.
 5. Run the source kit workflow on the branch (below) with the same version.
 6. Bring the CHANGELOG section into `main` as a `chore:` commit: replace the `[Unreleased]` entries it covers with
-   the `[X.Y.Z]` section. Do not merge the branch: the tag would then become `main`'s version base and reset its
-   numbering. The tag stays off `main`, so `main` keeps counting from the previous one.
+   the `[X.Y.Z]` section. Do not merge the branch. The tag stays off `main`, so `main` would keep counting from the
+   previous tag (after v0.4.10 it reached 0.7.0). Put a `Version-Set:` line in that commit's body so `main` follows
+   the release: `Version-Set: X.Y.Z` if everything on `main` up to it shipped, otherwise the version it now has as
+   counted from the release (one minor more if unreleased `feat:`s remain, one patch more if only `fix:`es). Check
+   with `scripts/version.sh`.
 7. Once the kit workflow has passed, delete the branch (`git push origin --delete release/X.Y.Z`,
    `git branch -D release/X.Y.Z`) and the worktree (`git worktree remove build-release-tree`). The tag keeps the
    commits.
