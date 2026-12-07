@@ -24,7 +24,7 @@ build-serialisation rules apply to their machine, not this one. The framework's 
 
 - **Never commit disc-derived or proprietary data.** That covers disc images, the BIOS, files extracted from the
   disc, runtime dumps, `generated/` (recompiled game C), `evidence/` (decompiled code), `analysis/`, build trees,
-  the Windows zip, `gameplay-recording/` and `live-tests.md`. All of them are gitignored; keep it that way.
+  the Windows zip, `gameplay-recording/` and `plan.md`. All of them are gitignored; keep it that way.
   Players bring their own disc and BIOS.
 - **Never commit `scratchpad.md`.** It is the local running log and was purged from history on 2026-11-29.
 - **Never hand-edit `generated/`.** If a generated file is wrong, fix the recompiler or the config.

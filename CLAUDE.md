@@ -197,7 +197,7 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 - **Never commit** disc images, the BIOS, files extracted from the disc, or runtime dumps. The `.gitignore`
   from the scaffold covers `/disc/ /bios/ /analysis/ *.bin *.cue SCPH*.BIN`; keep it that way. Paths in
   committed files are repo-relative (`disc/...`), never `/Users/...`. Also local only: `generated/`, `evidence/`,
-  `scratchpad.md`, `gameplay-recording/`, `live-tests.md`, build trees and the Windows zip (all gitignored).
+  `scratchpad.md`, `gameplay-recording/`, `plan.md`, build trees and the Windows zip (all gitignored).
 - **Never modify generated code.** A wrong `generated/` file means fixing the recompiler or config.
 - **Framework rules apply.** `psxrecomp/CLAUDE.md` is the framework's constitution: faithful core over
   per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing

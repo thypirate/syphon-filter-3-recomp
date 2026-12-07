@@ -92,7 +92,7 @@ done
 
 # --- Gate 1: nothing disc-derived or proprietary may be COMMITTED in the title repo. ---
 TRACKED_BAD="$(git ls-files | grep -iE \
-  '^(generated|disc|bios|isos|prepared_disc|saves|evidence|analysis|gameplay-recording|build[^/]*|dist|release-stage)/|^scratchpad\.md$|^live-tests\.md$|\.(bin|cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|zip)$|(^|/)SCPH[^/]*$' \
+  '^(generated|disc|bios|isos|prepared_disc|saves|evidence|analysis|gameplay-recording|build[^/]*|dist|release-stage)/|^scratchpad\.md$|^plan\.md$|\.(bin|cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|zip)$|(^|/)SCPH[^/]*$' \
   || true)"
 [[ -z "${TRACKED_BAD}" ]] || die "refusing: disc-derived/private files are tracked in this repo:
 ${TRACKED_BAD}"
