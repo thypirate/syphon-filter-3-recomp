@@ -2460,6 +2460,47 @@ static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
     }
     return n;
 }
+/* The native frame cuts such a polygon at the draw area's edges too, in the same homogeneous space
+ * (gpu_projective_clip.h, from gl_renderer_draw_projected_triangle), so the colour and texture coordinates it
+ * interpolates across the screen start from their true values at the screen edge. Cut at the near plane alone, an
+ * in-between interpolated them on screen from a corner far off it: a wall beside the camera whose corner behind it
+ * is lit differently came out darker in between than in the game frames, a 20 Hz flicker while standing still
+ * (Tokyo hotel corridor, wall left of the painting, user savestate slot 4). dx, dy: the screen offset of
+ * (x / z, y / z); x0..y1: the box, in output pixels. */
+static int clip_box(ClipV* poly, int n, double dx, double dy, double x0, double x1, double y0, double y1) {
+    ClipV tmp[12];
+    for (int plane = 0; plane < 4 && n; plane++) {
+        int m = 0;
+        for (int k = 0; k < n && m < 11; k++) {
+            const ClipV* a = &poly[(k + n - 1) % n];
+            const ClipV* b = &poly[k];
+            double d[2];
+            for (int s = 0; s < 2; s++) {
+                const P3* p = s ? &b->p : &a->p;
+                d[s] = plane == 0 ? p->x + (dx - x0) * p->z
+                     : plane == 1 ? (x1 - dx) * p->z - p->x
+                     : plane == 2 ? p->y + (dy - y0) * p->z
+                                  : (y1 - dy) * p->z - p->y;
+            }
+            if ((d[0] >= 0) != (d[1] >= 0)) {
+                const float f = (float)(d[0] / (d[0] - d[1]));
+                ClipV* c = &tmp[m++];
+                c->p.x = a->p.x + (b->p.x - a->p.x) * f;
+                c->p.y = a->p.y + (b->p.y - a->p.y) * f;
+                c->p.z = a->p.z + (b->p.z - a->p.z) * f;
+                c->u = a->u + (b->u - a->u) * f;
+                c->v = a->v + (b->v - a->v) * f;
+                for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
+                c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
+            }
+            if (d[1] >= 0) tmp[m++] = *b;
+        }
+        memcpy(poly, tmp, (size_t)m * sizeof *tmp);
+        n = m;
+    }
+    return n;
+}
+static int s_clip_box = 1; /* A/B: SF3_CLIP_BOX=0 cuts at the near plane only */
 static struct { uint64_t tris, out; } s_clip;
 static uint64_t s_scr_near; /* in-between triangles drawn at the GPU's positions beside the camera */
 
@@ -3337,7 +3378,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
             if (!(t->proj >> k & 1) && !spin_word(sg, t, k, &sw[k])) sg = NULL;
         if (sg) s_spins.words++;
         if ((t->proj == 7 || sg) && t->near_z > 0) {
-            ClipV cv[3], co[4];
+            ClipV cv[3], co[12];
             int behind = 0;
             for (int k = 0; k < 3; k++) {
                 if (t->proj >> k & 1) cv[k].how = lerp_vertex(old, nw, t, k, alpha, &cv[k].p);
@@ -3374,7 +3415,10 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 }
             }
             if ((behind && t->gpu_clip) || t->sat || spin_clip || sg) {
-                const int nv = clip_near(cv, t->near_z, co);
+                int nv = clip_near(cv, t->near_z, co);
+                if (s_clip_box)
+                    nv = clip_box(co, nv, t->dx + ox, t->dy + y, m.clip[0] - 1.0, m.clip[2] + 2.0, m.clip[1] - 1.0,
+                                  m.clip[3] + 2.0);
                 s_clip.tris++;
                 for (int k = 0; k < 3; k++) {
                     if (t->tok[k]) tokened++;
@@ -4109,6 +4153,8 @@ static void activate(void) {
     s_on = psx_mod_current_option_value("frame_rate", v, sizeof v) && !strcmp(v, "smooth");
     const char* e = getenv("SF3_60FPS");
     if (e && *e) s_on = *e == '1';
+    const char* cb = getenv("SF3_CLIP_BOX");
+    if (cb && *cb) s_clip_box = *cb != '0';
     if (!on()) return;
     if (!s_rec) {
         s_rec = (Rec*)calloc(SLOTS, sizeof(Rec));
