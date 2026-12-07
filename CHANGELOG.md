@@ -10,10 +10,19 @@ Until the first release, older changes are grouped by the date they landed, newe
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
-## [0.4.9] - 2026-12-07
+## [0.4.10] - 2026-12-07
 
 ### Fixed
 
+- **Camera collision no longer moves in early.** The camera moved in towards a wall well before reaching it and
+  waited there, and sometimes went out and straight back in while the game's own camera was moving out. It now
+  moves in by even steps that arrive with the wall, and holds still while the game camera moves out.
+- **No black wedge in the Tokyo hotel corridor.** Walking up the corridor, a black wedge opened for a moment
+  under the ledge left of the painting. A wall corner very close to the camera is now clipped properly, so the
+  wall is drawn whole.
+- **Walls near the camera keep their brightness at 60 fps.** A wall partly behind the camera (left of the same
+  painting) flickered darker in Smooth Motion's in-between frames, even standing still. The in-between frames
+  now shade it like the game frames. `SF3_CLIP_BOX=0` turns this off for a test run.
 - **Countdown clock digits no longer overlap at 60 fps.** The mission clock above the radar could show a digit
   between two slots, over its neighbours ("09:313 7"). When a digit changed, Smooth Motion's in-between frames
   slid the new digit in from a matching digit elsewhere in the clock. A digit that changes now just switches.
