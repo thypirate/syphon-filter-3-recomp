@@ -1649,7 +1649,11 @@ static void field_at(float x, float y, float* dx, float* dy) {
  * camera) have no tag. Their own motion comes from the same primitive in the older frame: same list, kind,
  * texture page, palette, texture coordinates and blending, at the nearest position within FIELD_MAX on every vertex.
  * A static HUD element pairs with itself and stays put; one that changed (a digit, a new marker) has no pair and is
- * drawn as the newer frame has it. */
+ * drawn as the newer frame has it. A textured piece whose exact place the older frame filled with another image of
+ * the same texture page and palette replaced that image there (a digit of the mission clock that changed): it does
+ * not pair with the same image further along. Paired with the nearest, the clock's new "3" slid in from the minutes'
+ * "3" two slots away and sat between slots, over its neighbours, for both in-betweens (98-106 of 158 in-betweens at
+ * a countdown save; now 0). */
 #define PAIR_CANDIDATES 2048
 static uint32_t s_cand[PAIR_CANDIDATES], s_ncand;
 static int pairable(const Tri* t) { return !t->proj && t->kind != 4 && t->kind != 0; }
@@ -1668,12 +1672,23 @@ static int same_look(const Tri* a, const Tri* b) {
         if (a->u[k] != b->u[k] || a->v[k] != b->v[k]) return 0;
     return 1;
 }
+static int same_place(const Tri* a, const Tri* b) {
+    for (int k = 0; k < 3; k++)
+        if (a->sx[k] + a->dx != b->sx[k] + b->dx || a->sy[k] + a->dy != b->sy[k] + b->dy) return 0;
+    return 1;
+}
 static const Tri* pair_old(const Rec* old, const Tri* t) {
     const Tri* best = NULL;
-    int best_d = (int)FIELD_MAX + 1;
+    int best_d = (int)FIELD_MAX + 1, replaced = 0;
     for (uint32_t c = 0; c < s_ncand; c++) {
         const Tri* q = &old->tris[s_cand[c]];
-        if (!same_look(t, q)) continue;
+        if (!same_look(t, q)) {
+            if (t->textured && q->list == t->list && q->kind == t->kind && q->textured && q->m.semi == t->m.semi &&
+                q->m.texpage == t->m.texpage && q->m.clut_x == t->m.clut_x && q->m.clut_y == t->m.clut_y &&
+                same_place(t, q))
+                replaced = 1;
+            continue;
+        }
         int d = 0;
         for (int k = 0; k < 3 && d < best_d; k++) {
             const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx)), ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
@@ -1686,7 +1701,7 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
             if (!d) break;
         }
     }
-    return best;
+    return replaced && best_d ? NULL : best;
 }
 
 /* Lines pair as whole runs. The aiming reticle (lines in the scene list) is drawn in layers: the current reticle,
