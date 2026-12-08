@@ -9,7 +9,8 @@
 # licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
 # (HOW_TO_RUN.txt and config.ini with the save-state hotkeys; players start the exe, no scripts), writes VERSION.txt with the source revisions,
 # rebuilds the zip and checks that the exe imports only system DLLs. Refuses an exe that links a recompiled retail
-# BIOS, or a build whose bios/ holds anything but OpenBIOS.
+# BIOS, a build whose bios/ holds anything but OpenBIOS, and an exe that holds bytes of the disc or a retail BIOS
+# (scripts/audit_exe.py; needs disc/ and a python with numpy).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/${1:-build-windows}"
@@ -37,6 +38,26 @@ fi
 bad_bios=$(cd "$BUILD/bios" && find . -type f ! -name openbios.bin ! -name OpenBIOS.LICENSE | sed 's|^\./||')
 if [[ -n "$bad_bios" ]]; then
     echo "refusing to package: $BUILD/bios holds files other than OpenBIOS: ${bad_bios//$'\n'/ }" >&2
+    exit 1
+fi
+
+# The exe may carry the game only as code compiled from translated C, never as the disc's own bytes (a raw EXE or
+# overlay image, a table copied verbatim) nor a retail BIOS's. scripts/audit_exe.py compares every 32-byte run of
+# the exe with the disc's data sectors and the BIOS dumps in bios/ (about a minute). It needs numpy: the venv of
+# this checkout, or of the main checkout when this is a worktree (publish_test_build.sh), or a python that has it.
+DISC_BIN="${SF3_DISC_BIN:-$ROOT/disc/Syphon Filter 3 (USA).bin}"
+[[ -f "$DISC_BIN" ]] || { echo "refusing to package: no $DISC_BIN to audit the exe against (set SF3_DISC_BIN)" >&2; exit 1; }
+MAIN="$(cd "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+AUDIT_PY=""
+for py in "$ROOT/build-win-tools/venv/Scripts/python.exe" "$MAIN/build-win-tools/venv/Scripts/python.exe" python3 python; do
+    if "$py" -I -c "import numpy" >/dev/null 2>&1; then AUDIT_PY="$py"; break; fi
+done
+[[ -n "$AUDIT_PY" ]] || { echo "refusing to package: no python with numpy to audit the exe (see CLAUDE.md, build-win-tools/venv)" >&2; exit 1; }
+against=()
+while IFS= read -r -d '' f; do against+=(--against "$f"); done < <(
+    find "$ROOT/bios" -maxdepth 1 -type f ! -iname openbios.bin ! -iname '*.license' -print0 2>/dev/null)
+if ! "$AUDIT_PY" -I "$ROOT/scripts/audit_exe.py" "$EXE" --disc "$DISC_BIN" "${against[@]}"; then
+    echo "refusing to package: $EXE holds bytes of the disc or a retail BIOS (listed above)." >&2
     exit 1
 fi
 

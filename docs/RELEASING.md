@@ -81,8 +81,13 @@ refuses a zip that holds a disc image, memory card, save state, generated source
 bundled OpenBIOS. `package_windows.sh` also refuses an exe that links a recompiled retail BIOS: the framework links
 one (e.g. `SCPH1001_psx_bios_backend`) whenever its generated C sits in `psxrecomp/generated/`, as it does in a tree
 used for BIOS work, and v0.4.8 shipped that way. Move those files aside or build from a clean worktree; players'
-own BIOS is recompiled on their machine at first start. Play the zip before publishing. `--allow-dirty` builds a
-zip from uncommitted work. `--publish` is refused: the zip is never uploaded.
+own BIOS is recompiled on their machine at first start. It then runs `scripts/audit_exe.py`: every 32-byte run of
+the exe is compared with the disc's data sectors and the retail BIOS dumps in `bios/`, and any shared run (a raw
+EXE or overlay image, a table copied verbatim) stops the packaging with its exe offset and disc file. Runs any
+binary may share (fill, counting tables, digit strings) are ignored. It takes about a minute and needs numpy
+(`build-win-tools/venv`, or the main checkout's from a worktree); the disc image is `disc/Syphon Filter 3 (USA).bin`
+unless `SF3_DISC_BIN` names another. Play the zip before publishing. `--allow-dirty` builds a zip from uncommitted
+work. `--publish` is refused: the zip is never uploaded.
 
 The kits compile the same sources on the player's machine, so the zip is what you test.
 

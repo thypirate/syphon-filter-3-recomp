@@ -13,7 +13,7 @@
 #      (src/, mods/, packaging/, shaders/): a playtest zip names one commit (--allow-dirty for a local experiment)
 #   2. build, then the boot smoke test (scripts/smoke_boot.py; --no-smoke skips it)
 #   3. package with scripts/package_windows.sh into dist/SyphonFilter3-vX.Y.Z-windows-x64.zip (it refuses an exe
-#      that links a recompiled retail BIOS)
+#      that links a recompiled retail BIOS, or holds bytes of the disc or a retail BIOS: scripts/audit_exe.py)
 #   4. audit the zip: no disc image, memory card, save state or BIOS other than the bundled OpenBIOS
 #   5. write the .sha256
 # --test-build names the zip SyphonFilter3-vX.Y.Z-<sha>-windows-x64.zip (scripts/test_build.sh, after every push).

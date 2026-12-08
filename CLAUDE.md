@@ -90,7 +90,8 @@ build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the 
   `AOT_STATIC_AUDIT.json`, which record the overlay compiler (clang here); variant counts are identical (10682).
 - The fork's `runtime/runtime.cmake` defines `FMT_CONSTEVAL=` for the runtime: clang 22 otherwise rejects vendored
   fmt 9.1.0's consteval format checks (fork `fc57aa22`).
-- `package_windows.sh` zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
+- `package_windows.sh` audits the exe against the disc and `bios/` with `scripts/audit_exe.py` (numpy from
+  `build-win-tools/venv`, about a minute) and zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
 - Not yet set up on Windows: psx-beetle (so `beetle_*.py` comparisons) and REA/Ghidra. The recomp-ui launcher is built in (submodule `recomp-ui/`).
