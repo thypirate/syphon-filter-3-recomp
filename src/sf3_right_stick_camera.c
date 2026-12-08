@@ -95,6 +95,10 @@ static void release_to_stock(void) {
     reset_orbit();
 }
 
+uint32_t sf3_right_stick_camera_handoff(void) {
+    return stock_handoffs;
+}
+
 static void reset_session(void) {
     override = -1;
     configured = 0;

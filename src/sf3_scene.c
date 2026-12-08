@@ -49,6 +49,8 @@
 #include "pgxp.h"
 #include "presentation_gpu.h"
 
+extern uint32_t sf3_right_stick_camera_handoff(void);
+
 /* Decided at activation: the launcher's Frame rate option, or SF3_60FPS=1 / 0 for a test run. */
 static int s_on;
 static int on(void) { return s_on; }
@@ -515,6 +517,7 @@ typedef struct {
 typedef struct {
     _Atomic uint64_t seq;      /* frame number; changes when the slot is reused */
     uint32_t ntris, dropped, unsupported;
+    uint32_t camera_handoff;   /* orbit handoff generation at capture */
     int16_t ax, ay;            /* the frame's buffer: draw area holding most triangles */
     uint8_t main_list;         /* the list holding most projected triangles (the 3D scene; SF3: list 3) */
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
@@ -558,6 +561,8 @@ static Rec* rec_begin(void) {
     Rec* r = &s_rec[s_seq % SLOTS];
     atomic_store(&r->seq, 0); /* invalid while filling */
     r->ntris = r->dropped = r->unsupported = 0;
+    /* FrameEnd can seal this scene after input has selected the next camera. */
+    r->camera_handoff = sf3_right_stick_camera_handoff();
     r->tok_verts = r->proj_verts = r->ambiguous = 0;
     s_nvcopy = 0;
     s_vcopy_lost = 0;
@@ -1376,6 +1381,7 @@ static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 3, s_hold_count;
 static struct {
     uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, unsupported, render_failed, cut;
+    uint64_t handoff_cuts;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
     uint64_t depth; /* in-between triangles drawn with the selective depth test */
@@ -3781,6 +3787,12 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
     if (old->ax != x || old->ay != y || (nw->ax == x && nw->ay == y)) { s_pv.wrong_area++; return 0; }
     if (nw->unsupported || old->unsupported) { s_pv.unsupported++; return 0; }
     if (!s_render_on) return 0;
+    /* A new stock-camera view is a cut even when the scene still has matching triangles. */
+    if (nw->camera_handoff != old->camera_handoff) {
+        s_pv.cut++;
+        s_pv.handoff_cuts++;
+        return 0;
+    }
     const double alpha = s_alpha_override >= 0 ? s_alpha_override : (double)s_k / (double)s_hold;
     int wide_w = 0, wide_off = 0;
     if (!psx_presentation_gpu_wide_layout(&wide_w, &wide_off)) wide_w = wide_off = 0;
@@ -4122,10 +4134,12 @@ static int command(const char* args, char* reply, int cap) {
     }
     if (args && !strcmp(args, "pv"))
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"cut\":%llu,"
+                        "\"handoff_cuts\":%llu,"
                         "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu,"
                         "\"depth\":%llu}",
                         (unsigned long long)s_pv.calls, (unsigned long long)s_pv.repeated,
                         (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.cut,
+                        (unsigned long long)s_pv.handoff_cuts,
                         (unsigned long long)s_pv.render_failed, (unsigned long long)s_pv.screen2d,
                         (unsigned long long)(s_pv.build_ns / 1000), (unsigned long long)(s_pv.gpu_ns / 1000),
                         (unsigned long long)(s_pv.max_ns / 1000), (unsigned long long)s_pv.depth);
