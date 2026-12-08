@@ -87,6 +87,15 @@ the Costa Rica sky inside the plane.
 Controller: the pad is a DualShock locked in analog mode; the left stick moves
 Gabe with a 20% deadzone, so a worn stick should not walk on its own.
 
+To remap controls, choose Keyboard or your gamepad under Player 1 > Input,
+then open Configure. Select a PS1 binding and press the key or button you
+want to use. Yellow bindings show a shared input or runtime shortcut. Hover
+or focus the binding to see which controls share it. The game uses the new
+mapping when you press Play. Reset to Defaults restores the selected device.
+Esc cancels capture. With a controller, press the launcher Back button
+(B on Xbox or Circle on PlayStation) to cancel keyboard capture. Hold and
+release it to cancel a gamepad capture, or tap it to bind that button.
+
 VERSION.txt names the source revision this build was made from.
 
 ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
