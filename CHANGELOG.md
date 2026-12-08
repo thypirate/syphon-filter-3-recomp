@@ -12,6 +12,13 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Build kit works without a BIOS.** Building from disc without a BIOS dump stopped at "static overlay shard
+  build failed" with a Python error, although the BIOS is optional. The build now goes on and notes that it left
+  out the BIOS's own helper code, which the game compiles the first time it runs it. When a build step does fail,
+  it now says why in one line and names its log, instead of printing a Python traceback.
+
 ## [0.9.0] - 2026-12-08
 
 ### Changed
