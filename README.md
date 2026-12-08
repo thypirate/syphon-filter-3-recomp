@@ -14,6 +14,20 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   <sub>COVER ART © SONY INTERACTIVE ENTERTAINMENT LLC.</sub>
 </p>
 
+# Status
+
+- **Plays start to finish**: every mission has been played through on Windows, and the game beaten, with no
+  crashes.
+- **Boots** through a real SCPH-1001 BIOS or the bundled OpenBIOS, and plays the legal screens, the intro movie,
+  the title screen, the briefings and the cutscene movies.
+- **Native code**: the boot executable is recompiled in full, and 10 775 entries across the overlays run as native
+  code. In gameplay almost nothing is left to the interpreter.
+- **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
+  work.
+- **Releases**: Windows zips (latest v0.4.10) and a Test build after every push. Linux and macOS build from source
+  but have not been played through.
+- **Being checked**: two playtest reports, joystick input lag and the shoot button sometimes not responding.
+
 # Features
 
 Everything below is set in the game's launcher; the defaults are the recommended setup.
@@ -37,8 +51,6 @@ Everything below is set in the game's launcher; the defaults are the recommended
   shape is an option.
 - **Near wall drawing**: walls right next to the camera no longer vanish.
 - **Fast mission loads**: briefings load as fast as your PC allows.
-- **Controller**: DualShock analog mode with a deadzone, for one or two players.
-- Memory card saves and save states.
 
 |           |             |
 | --------- | ----------- |
@@ -119,34 +131,6 @@ syphon-filter-3-recomp/
 └── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)
 ```
 
-Created locally and never committed (gitignored): `disc/` and `bios/` (your dumps), `generated/` (game code
-recompiled from your disc), `build*/` (build trees), `analysis/` (files extracted from the disc, test output) and
-`evidence/` (reverse-engineering exports).
-
-<!-- retcomm-readme-launcher -->
-
-## Retro Launcher
-
-You can run this title **standalone** (download the release zip, point it at
-your disc, play), or manage installs, updates, and disc/BIOS wiring with
-**[Retro Launcher](https://github.com/RetroPortingToolKit/Retro-Launcher)** —
-the Retro Compilation Manager hub for self-compiling recomps.
-
-[Downloads](https://github.com/RetroPortingToolKit/Retro-Launcher/releases) ·
-[Full README & features](https://github.com/RetroPortingToolKit/Retro-Launcher#readme)
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/hub-and-game-launcher.png" alt="Retro hub with a background build, next to a title’s recomp-ui launcher" width="720">
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/RetroPortingToolKit/Retro-Launcher/main/docs/screenshots/queue-and-background-build.png" alt="Background cmake build with titles queued" width="720">
-</p>
-
-Retro checks for updates, installs the prebuilt release zips, and automates
-BIOS/ROM/save plumbing so you are not stuck repeating each game’s first run by hand.
-
-<!-- /retcomm-readme-launcher -->
 
 # Legal
 
