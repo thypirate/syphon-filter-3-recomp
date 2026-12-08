@@ -6,10 +6,15 @@ stops each run REL_FRAMES after game entry (0x800FB368), dumps the runtime's per
 guest cycle count) and reports the first frame where any run differs from run 0. The ring works in Release builds
 (PSX_DEBUG_TOOLS off) when PSX_DEBUG_SERVER=1.
 
+Each run gets a fresh, empty memory-card folder (--memcard-dir) and starts in its own folder, so runs can't affect
+each other and nothing is written next to the build. With the build folder's own card the replay never left the
+title: the card was full, the game asked "Continue anyway?", and Cross picked No.
+
 Runs stop a few frames apart (the stop is polled), so only the frames every run recorded are compared. Movie frames
 are "FMV quiet" (writes counted in the qc column, not hashed). Determinism is the precondition for the RAM
-equivalence gate (plan item 16): checked 2026-12-08 with entry_cross.txt to rel 5400, 3 sequential and 3 parallel
-runs, all identical.
+equivalence gate (plan item 16). Checked 2026-12-08 with entry_cross.txt to rel 5400: with fresh cards the replay
+reaches Tokyo gameplay (state 0x80121B88 = 0 from rel ~1746) and the runs are identical. The first check, with the
+build folder's card, only covered boot, the intro movie and the title.
 
   python -I scripts/determinism_probe.py --runs 3 --rel-frames 5400 --label seq
   python -I scripts/determinism_probe.py --runs 3 --rel-frames 5400 --parallel --label par
@@ -19,6 +24,7 @@ Output: analysis/determinism/<label>/run<N>/ (runtime.log, fp.json). Exit status
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -32,17 +38,22 @@ from smoke_boot import DISC, EXE, ROOT, Client  # noqa: E402
 MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
 ANCHOR = 0x800FB368  # game EXE entry; schedule frames count from its first hit
 COLS = ("wr", "pc", "wc", "ws", "mmio", "mc", "sp", "sc", "qc", "cyc")
+STALL_S = 60            # a run whose guest frame stops advancing this long has hung
+ANCHOR_BY_FRAME = 3000  # game entry is normally at frame ~986 with the SCPH-1001 BIOS
 
 
 def one_run(idx, exe, schedule, out, rel_frames, results):
     port = 4370 + 12 * (idx + 1)
-    out.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        shutil.rmtree(out)
+    cards = out / "cards"
+    cards.mkdir(parents=True)
     env = {**os.environ, **MUTED, "PSX_DEBUG_SERVER": "1", "PSX_BIOS_HLE": "0",
            "PSX_INPUT_SCHEDULE": str(schedule), "PSX_CYC_WATCH": f"0x{ANCHOR:08X}", "PSX_CYC_WATCH_N": "1"}
     cmd = [str(exe), "--headless", "--no-launcher", "--bios", str(ROOT / "bios" / "SCPH1001.BIN"),
-           "--disc", str(DISC), "--debug-port", str(port)]
+           "--disc", str(DISC), "--debug-port", str(port), "--memcard-dir", str(cards)]
     log = (out / "runtime.log").open("w")
-    proc = subprocess.Popen(cmd, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
+    proc = subprocess.Popen(cmd, cwd=out, stdout=log, stderr=subprocess.STDOUT, env=env)
     res = {"run": idx}
     try:
         client = None
@@ -58,9 +69,18 @@ def one_run(idx, exe, schedule, out, rel_frames, results):
         if not st.get("ok") or st.get("steps", 0) <= 0:
             raise RuntimeError(f"input schedule not loaded: {st}")
         t0 = time.time()
+        last_frame, last_move = -1, time.time()
         while True:
             st = client.call("input_schedule_status")
             f = st.get("rel_frame")
+            g = st.get("frame", 0)
+            if g != last_frame:
+                last_frame, last_move = g, time.time()
+            elif time.time() - last_move > STALL_S:
+                raise RuntimeError(f"guest frame stuck at {g} for {STALL_S} s")
+            if (f is None or f < 0) and g > ANCHOR_BY_FRAME:
+                raise RuntimeError(f"game entry {ANCHOR:08X} not reached by frame {g}: the build may lack "
+                                   f"PSX_CYC_WATCH / PSX_INPUT_SCHEDULE (fork feat/input-schedule)")
             if f is not None and f >= rel_frames:
                 # Same reply, same instant: the frame counter at relative frame 0.
                 res["anchor_frame"] = st["frame"] - st["rel_frame"]
