@@ -1,0 +1,5 @@
+# eq gate scenario: power-on, BIOS, intro movie and the title screen's attract mode, with no input.
+# rel-frames: 3000
+# Frames count from game EXE entry (0x800FB368). The one step below presses nothing (0xFFFF, all released); it
+# is there because the gate refuses an empty schedule.
+2990 0xFFFF 1
