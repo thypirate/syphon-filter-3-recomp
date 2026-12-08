@@ -17,7 +17,9 @@ launcher.
 
 - **Keyboard and controller remapping.** Open Player 1 > Configure to change or reset your PS1 controls,
   including keyboard stick directions. The launcher highlights bindings that share an input or a runtime shortcut.
-
+- **Optional right-stick camera.** In Smooth, enable it under Mods > Right Stick Camera to look around your
+  character. Release the stick to return to the follow view. The same panel has sensitivity, deadzone,
+  and vertical inversion settings.
 - **Smoother cutscene movies.** Movies are now upscaled with bicubic filtering by default. A movie frame is
   stretched about 2.8 times across and 4.5 times down, so with hard pixels some columns came out 2 pixels wide and
   some 3, and edges and captions looked jagged. Bicubic removes about 73% of the jaggies and stays as sharp.

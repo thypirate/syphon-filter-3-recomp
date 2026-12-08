@@ -1,0 +1,85 @@
+format_version = 5
+id = "sf3.enhancement.right-stick-camera"
+version = "1.0.0"
+name = "Right Stick Camera"
+author = "syphon-filter-3-recomp"
+description = "Orbit the follow camera with the right stick in single-player gameplay. Release the stick to return to the follow view."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "right-stick-camera"
+name = "Right Stick Camera"
+description = "Look around the player during normal gameplay."
+group = "Gameplay"
+default_enabled = true
+
+[[option]]
+feature = "right-stick-camera"
+id = "orbit"
+label = "Right Stick Camera"
+description = "Use the right stick to orbit the follow camera instead of steering the character. Classic keeps the original controls."
+type = "choice"
+default = "off"
+
+[[option.choice]]
+value = "off"
+label = "Original controls"
+
+[[option.choice]]
+value = "on"
+label = "Orbit in Smooth"
+
+[[option]]
+feature = "right-stick-camera"
+id = "invert_y"
+label = "Invert vertical axis"
+type = "boolean"
+default = false
+
+[[option]]
+feature = "right-stick-camera"
+id = "sensitivity"
+label = "Orbit sensitivity"
+description = "How quickly the camera turns and returns to centre."
+type = "choice"
+default = "normal"
+
+[[option.choice]]
+value = "slow"
+label = "Slow"
+
+[[option.choice]]
+value = "normal"
+label = "Normal"
+
+[[option.choice]]
+value = "fast"
+label = "Fast"
+
+[[option]]
+feature = "right-stick-camera"
+id = "deadzone"
+label = "Orbit deadzone"
+description = "How far the stick must move from centre before the camera responds."
+type = "choice"
+default = "normal"
+
+[[option.choice]]
+value = "small"
+label = "Small"
+
+[[option.choice]]
+value = "normal"
+label = "Normal"
+
+[[option.choice]]
+value = "large"
+label = "Large"
+
+[[plugin]]
+feature = "right-stick-camera"
+id = "sf3.right-stick-camera"

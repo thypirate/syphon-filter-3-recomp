@@ -32,6 +32,11 @@ Settings (in the launcher)
                                   4:3 and the HUD stays centred.
     Camera Wall Collision         on: the follow camera stays in front of
                                   walls. Off: the game's original camera.
+    Right Stick Camera            Original controls by default. Choose Orbit
+                                  in Smooth to look around the player.
+                                  Release the stick to return to the follow
+                                  view. Keyboard uses the existing rs_*
+                                  bindings in keybinds.ini.
     Character Geometry > Characters
                                   Corrected (default): characters are
                                   corrected like the world and move smoothly,
