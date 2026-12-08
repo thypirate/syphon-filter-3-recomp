@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
 ### Fixed
 
 - **Build kit works without a BIOS.** Building from disc without a BIOS dump stopped at "static overlay shard
