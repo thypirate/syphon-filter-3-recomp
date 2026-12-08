@@ -107,13 +107,15 @@ STAGE="${WORK}/${TOP_DIR}"
 rm -rf "${WORK}"
 mkdir -p "${STAGE}" "${OUT_DIR}"
 
-git archive --format=tar HEAD | tar -xf - -C "${STAGE}"
+# core.autocrlf=false: on Windows, git archive would otherwise write CRLF line endings into the kit (a CI kit,
+# made on Linux, has LF), and vendor_deps.sh then reads every URL with a trailing carriage return.
+git -c core.autocrlf=false archive --format=tar HEAD | tar -xf - -C "${STAGE}"
 for sm in "${SUBMODULES[@]}"; do
   parent="$(dirname "${sm}")"
   [[ "${parent}" == "." ]] && parent=""
   pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
   mkdir -p "${STAGE}/${sm}"
-  git -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
+  git -c core.autocrlf=false -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
 done
 
 # Not player inputs: this repo's CI, the framework's committed scratch cache, and the framework's synthetic
@@ -195,7 +197,15 @@ case "${ARCHIVE_KIND}" in
     ARCHIVE="${OUT_DIR}/${KIT_NAME}.zip"
     rm -f "${ARCHIVE}"
     # No -y: symlinks are stored as the files they point to (Windows extractors mishandle links).
-    (cd "${WORK}" && zip -qr -X "${ARCHIVE}" "${TOP_DIR}")
+    if command -v zip >/dev/null 2>&1; then
+      (cd "${WORK}" && zip -qr -X "${ARCHIVE}" "${TOP_DIR}")
+    else
+      # Git Bash on Windows has unzip but no zip: use 7-Zip there (a local kit for the owner's test).
+      SEVENZIP="$(command -v 7z || true)"
+      [[ -z "${SEVENZIP}" && -x "/c/Program Files/7-Zip/7z.exe" ]] && SEVENZIP="/c/Program Files/7-Zip/7z.exe"
+      [[ -n "${SEVENZIP}" ]] || die "no zip or 7z to build ${ARCHIVE}"
+      (cd "${WORK}" && "${SEVENZIP}" a -tzip -bso0 -bsp0 "${ARCHIVE}" "${TOP_DIR}")
+    fi
     unzip -tq "${ARCHIVE}" >/dev/null
     ;;
   tar.gz)
