@@ -1,0 +1,23 @@
+# A new runtime opens the campaign save written by card_campaign_save.
+# rel-frames: 2120
+# card-from: card_campaign_save
+# card-file: BASCUS-946401
+# card-read-from: 1700
+# The title is on New Game / Load Game around rel 1240. Choose Load Game,
+# then slot 1. SIO reads the saved block and the game enters Tokyo.
+# expect: 2055 level 0
+# expect: 2055 state 0
+900 FFF7 6
+906 FFFF 184
+1090 BFFF 6
+1096 FFFF 104
+1200 FFF7 6
+1206 FFFF 144
+1350 FFDF 6
+1356 FFFF 104
+1460 BFFF 6
+1466 FFFF 304
+1770 BFFF 6
+1776 FFFF 224
+2000 BFFF 6
+2006 FFFF 115

@@ -1,0 +1,14 @@
+# Montana bunker from copied SCPH-1001 fixture file slot 02.
+# card-fixture: bugs5/cards1
+# state-slot: 02
+# rel-frames: 1040
+# Input offsets count from restoration. The intro settles into the bunker corridor.
+# expect: 800 level 16
+# expect: 800 state 0
+# Up moves into the bunker. Triangle reloads the rifle (29/50 to 30/49).
+# Cross with Up crouch-walks, then Circle with Up rolls.
+770 FFEF 42
+840 EFFF 6
+875 BFEF 24
+920 DFEF 12
+955 FF7F 24

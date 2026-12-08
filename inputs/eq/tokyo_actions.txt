@@ -3,6 +3,8 @@
 # Frames count from game EXE entry (0x800FB368); lines are "<frame> <pad word, active low> [<hold frames>]".
 # With a fresh memory card: title left at rel ~911, gameplay state (0x80121B88 = 0) from rel ~1746, an in-engine
 # cutscene until rel ~2500, player control from about rel 2520.
+# expect: 2965 state 9
+# expect: 3135 state 0
 # Masks: Up FFEF, Right FFDF, Down FFBF, Left FF7F, Start FFF7, L1 FBFF, R1 F7FF, Triangle EFFF, Circle DFFF,
 # Cross BFFF, Square 7FFF.
 # Title, menus and briefing: Cross every 120 frames.

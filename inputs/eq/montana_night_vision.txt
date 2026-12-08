@@ -1,0 +1,13 @@
+# Montana night vision from copied SCPH-1001 fixture file slot 05.
+# card-fixture: bugs5/cards1
+# state-slot: 05
+# rel-frames: 490
+# Input offsets count from restoration. Night vision is already active in the save.
+# expect: 45 level 16
+# expect: 45 night_vision 3
+# Select switches night vision. Move while the effect fades, then switch again.
+80 FFFE 6
+140 FFEF 44
+235 FFFE 6
+290 FFDF 45
+385 FFBF 34

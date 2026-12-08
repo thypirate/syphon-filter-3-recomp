@@ -1,0 +1,15 @@
+# Tokyo hotel corridor from copied SCPH-1001 fixture file slot 07.
+# card-fixture: bugs5/cards1
+# state-slot: 07
+# rel-frames: 1000
+# Input offsets count from restoration. The agent approaches the room doors.
+# expect: 50 level 0
+# expect: 50 state 0
+85 FFEF 100
+350 FFDF 35
+410 FFEF 160
+# Try the action at the room door, then change weapon and roll away.
+620 EFFF 6
+680 FFFE 6
+735 DFBF 14
+855 BFEF 30

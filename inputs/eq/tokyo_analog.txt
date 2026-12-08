@@ -1,0 +1,23 @@
+# Tokyo lobby movement driven by DualShock axis bytes, with all D-pad bits released.
+# rel-frames: 3050
+# Frames count from game entry. The title/briefing presses match tokyo_actions.
+# expect: 2500 level 0
+# expect: 2750 state 0
+300 BFFF 4
+420 BFFF 4
+540 BFFF 4
+660 BFFF 4
+780 BFFF 4
+900 BFFF 4
+1020 BFFF 4
+1140 BFFF 4
+1260 BFFF 4
+1380 BFFF 4
+1500 BFFF 4
+1620 BFFF 4
+1740 BFFF 4
+# Partial forward then diagonal, then full back and explicit neutral.
+2540 FFFF 60 128 32 128 128
+2630 FFFF 42 204 48 128 128
+2720 FFFF 36 128 255 128 128
+2800 FFFF 8 128 128 128 128

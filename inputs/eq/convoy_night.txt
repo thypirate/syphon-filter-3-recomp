@@ -1,0 +1,20 @@
+# Night convoy from copied SCPH-1001 fixture file slot 04.
+# card-fixture: bugs5/cards1
+# state-slot: 04
+# rel-frames: 1470
+# Input offsets count from restoration. The save opens on the road with the AK.
+# expect: 65 level 10
+# expect: 65 state 0
+# Approach on foot, stop for a lock-on burst, then reload and retreat.
+85 FFEF 150
+255 F7FF 24
+279 77FF 42
+350 EFFF 6
+400 FFBF 65
+525 FFDF 44
+600 FFEF 120
+# The escort script updates the objectives by the last movement window.
+# Crouch and switch weapons after the update.
+1190 BFFF 6
+1310 BFFF 6
+1370 FFFE 6
