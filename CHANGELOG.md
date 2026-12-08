@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Changed
 
 - **Releases are build kits only.** A release no longer has a ready-made Windows zip: that exe held the game's
@@ -51,6 +53,12 @@ launcher.
 - **Polish no longer changes the HUD.** The Polish preset used to sharpen and recolour the ARMOR text, the ammo
   count and the mission briefing text, because the game draws them as see-through additive sprites. It now
   changes only the 3D world, as it was meant to.
+
+### Known issues
+
+- Reports still being checked: some players feel a small input lag with a joystick (Costa Rica), the shoot
+  button sometimes does not respond, and on the convoy level a ground piece right beside the camera can look
+  different in Smooth Motion's in-between frames.
 
 ## [0.4.10] - 2026-12-07
 
