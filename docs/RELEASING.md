@@ -89,7 +89,19 @@ binary may share (fill, counting tables, digit strings) are ignored. It takes ab
 unless `SF3_DISC_BIN` names another. Play the zip before publishing. `--allow-dirty` builds a zip from uncommitted
 work. `--publish` is refused: the zip is never uploaded.
 
-The kits compile the same sources on the player's machine, so the zip is what you test.
+The kits compile the same sources on the player's machine, but the zip does not test the kit itself: the
+test build sets `PSXRECOMP_BIOS_ROM` and builds from this checkout, and the release workflow checks each kit only
+with a stand-in disc. v0.9.0's Windows kit failed on a player's machine without a BIOS (the overlay pass needs the
+retail BIOS when `aot/overlays.json` sets `bios_resident`), and nothing before publishing caught it. So test the
+kit too:
+
+```bash
+scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z   # dist/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip
+```
+
+Unzip it into a fresh folder outside the repo, with no `PSXRECOMP_*` variables set, and build from the disc the
+way a player does: `Build_From_Disc.cmd` with only the CUE, then again with the CUE and the BIOS. Each must build
+and reach gameplay. The owner tests the kit and OKs it before anything is published.
 
 ## 3. Publish
 
@@ -107,11 +119,18 @@ their `.sha256` files and the CHANGELOG section as notes, plus a table of the do
 kits and keeps the notes. Without `-f publish=true` it only builds and checks the kits (Actions artifacts). The
 new tag is then the base `scripts/version.sh` counts from.
 
-Publishing runs `check-release.yml`: the release may hold only build kits (any other asset, such as a Windows zip,
-fails it), each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content. If it
-fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`). Run it by hand from the Actions tab with a
-release tag; a version tag without a release (such as `v0.1.0`, which only marks where the versions start) has
-nothing to check.
+Then run `check-release.yml` by hand: it does not start by itself, because a release that `release.yml` creates
+with the workflow's own token triggers no other workflow.
+
+```bash
+gh workflow run check-release.yml --ref main -f tag=vX.Y.Z
+gh run watch
+```
+
+It passes only when the release holds nothing but build kits (any other asset, such as a Windows zip, fails it),
+each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content. If it fails, delete
+the bad asset (`gh release delete-asset vX.Y.Z FILE`). A version tag without a release (such as `v0.1.0`, which
+only marks where the versions start) has nothing to check.
 
 ## Releasing fixes without what came after them (release branch)
 
