@@ -27,12 +27,13 @@ launcher.
 - **Optional right-stick camera.** In Smooth, enable it under Mods > Right Stick Camera to look around your
   character. Release the stick to return to the follow view. The same panel has sensitivity, deadzone,
   and vertical inversion settings.
-- **Smoother cutscene movies.** Movies are now upscaled with bicubic filtering by default. A movie frame is
-  stretched about 2.8 times across and 4.5 times down, so with hard pixels some columns came out 2 pixels wide and
-  some 3, and edges and captions looked jagged. Bicubic removes about 73% of the jaggies and stays as sharp.
-  Movie filter and colour smoothing can be changed on the launcher's Display page.
-- **Smoother title-screen background.** The title menu's moving background, and the "Searching..." boot screen,
-  use the same bicubic movie filter. The menu text and logo drawn over it stay sharp.
+- **Cleaner cutscene movies.** Movies now use a new Enhanced filter by default. It softens the 8x8 compression
+  blocks (about half as visible as before), rebuilds the colour without fringes around bright edges, and upscales
+  along edges, so faces, captions and lights look smoother than with hard pixels or plain bicubic. It cleans up
+  what the movie shows and adds no detail of its own. Display > Image filtering > Movie filtering switches between
+  Enhanced, Bicubic and the others. OpenGL only; other renderers keep the previous filters.
+- **Cleaner title-screen background.** The title menu's moving background, and the "Searching..." boot screen,
+  use the same Enhanced filter. The menu text and logo drawn over it stay sharp.
 - **Colour presets in the launcher.** The Display page has a "Post-effect preset" list: Off (the original
   picture), Polish (the default), Vivid, Cinematic and Crisp. Every preset changes only the 3D world: the HUD,
   menus, subtitles, text and movies keep the game's exact pixels. You can add your own preset by putting a

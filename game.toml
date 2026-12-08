@@ -94,13 +94,10 @@ post_shader = "shaders/polish.pfx"
 # subtitles and movies keep the game's exact pixels. Bloom stays 0 (off): at 0.5-1.0 it adds only 0.7-7.7 of 255
 # to bright pixels (lamps, fire, headlights; under 1 level over the whole frame), yet it changes the additive HUD
 # and briefing text (231k pixels of the briefing panel at 0.5). Measured 2026-12-07: analysis/looks/.
-# Movies (24-bit MDEC, 512x240 letterboxed to 160 lines) are stretched 2.81x across and 4.5x down at 16:9, so
-# nearest pixels come out uneven (2/3-px columns). Bicubic (Catmull-Rom; needs smooth scaling, on by default) cuts
-# the staircase by ~73% and keeps nearest's sharpness; bilinear loses ~10% sharpness, sharp-bilinear cuts only 26%.
-# Chroma smoothing helps only nearest/sharp: with bicubic it puts per-pixel colour steps back (0.007% -> 0.036%).
-# Measured 2026-12-07 on 6 frames of the intro and the first cutscene: analysis/fmvfilter/ (compare.png, metrics.json).
-# Players can change both on the launcher's Display page.
-fmv_filter = "bicubic"
+# Enhanced cleans the 24-bit movies and the 15-bit title background. In matched cutscene crops,
+# the soft 8x8 boundary-to-interior luma step ratio was about 0.52 (Bicubic: 1.00).
+# Display > Image filtering > Movie filtering. Measurements and crops are in analysis/fmvup/.
+fmv_filter = "enhanced"
 fmv_chroma_smoothing = false
 # Texture mipmaps + anisotropic filtering stay off (measured 2026-12-07, analysis/aniso/, 1440p Smooth): at 6x SF3's
 # textures are magnified almost everywhere, so the mipmap path touches ~1-2% of pixels, and there it replaces the
