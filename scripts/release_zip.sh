@@ -11,7 +11,8 @@
 #   1. refuse uncommitted changes to tracked files and untracked files in what gets built or packaged
 #      (src/, mods/, packaging/, shaders/): a release holds committed work only (--allow-dirty for a test zip)
 #   2. build, then the boot smoke test (scripts/smoke_boot.py; --no-smoke skips it)
-#   3. package with scripts/package_windows.sh into dist/SyphonFilter3-vX.Y.Z-windows-x64.zip
+#   3. package with scripts/package_windows.sh into dist/SyphonFilter3-vX.Y.Z-windows-x64.zip (it refuses an exe
+#      that links a recompiled retail BIOS)
 #   4. audit the zip: no disc image, memory card, save state or BIOS other than the bundled OpenBIOS
 #   5. write the .sha256
 #   6. with --publish: create the release vX.Y.Z at HEAD (a pre-release unless --latest; HEAD must be pushed)

@@ -8,7 +8,8 @@
 # Copies the exe and its staged runtime files (game.toml, game_options.toml, assets/, bios/, mods/bundled/), the
 # licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
 # (HOW_TO_RUN.txt and config.ini with the save-state hotkeys; players start the exe, no scripts), writes VERSION.txt with the source revisions,
-# rebuilds the zip and checks that the exe imports only system DLLs.
+# rebuilds the zip and checks that the exe imports only system DLLs. Refuses an exe that links a recompiled retail
+# BIOS, or a build whose bios/ holds anything but OpenBIOS.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/${1:-build-windows}"
@@ -16,6 +17,28 @@ PKG="$ROOT/${2:-build-windows-x64}"
 ZIP="$ROOT/${3:-SyphonFilter3-Windows-x64.zip}"
 EXE="$BUILD/SyphonFilter3_Recompiled.exe"
 [[ -f "$EXE" ]] || { echo "no $EXE; build it first" >&2; exit 1; }
+
+# Only the redistributable OpenBIOS may ship. The framework links a recompiled retail BIOS (SCPH1001 and the like)
+# whenever its generated C exists in psxrecomp/generated/; that code is derived from Sony's BIOS, and v0.4.8 shipped
+# with it by mistake. Each linked BIOS leaves a <stem>_psx_bios_backend symbol. If OpenBIOS's symbol is missing too,
+# the names were stripped and nothing can be verified, so refuse as well. Players' own BIOS is recompiled on their
+# machine at first start instead.
+backends=$(grep -a -o -E '[A-Za-z0-9_]+_psx_bios_backend' "$EXE" | sort -u || true)
+retail=$(grep -v -x 'OpenBIOS_psx_bios_backend' <<<"$backends" | grep . || true)
+if [[ -n "$retail" ]] || grep -a -q -E 'SCPH[0-9]+_func_' "$EXE"; then
+    echo "refusing to package: $EXE links a recompiled retail BIOS (${retail//$'\n'/ })." >&2
+    echo "Move psxrecomp/generated/<stem>_full.c and <stem>_dispatch.c aside (or build from a clean worktree) and rebuild." >&2
+    exit 1
+fi
+if ! grep -q -x 'OpenBIOS_psx_bios_backend' <<<"$backends"; then
+    echo "refusing to package: cannot tell which BIOS backends $EXE links (symbol names stripped?)." >&2
+    exit 1
+fi
+bad_bios=$(cd "$BUILD/bios" && find . -type f ! -name openbios.bin ! -name OpenBIOS.LICENSE | sed 's|^\./||')
+if [[ -n "$bad_bios" ]]; then
+    echo "refusing to package: $BUILD/bios holds files other than OpenBIOS: ${bad_bios//$'\n'/ }" >&2
+    exit 1
+fi
 
 rm -rf "$PKG"
 mkdir -p "$PKG/mods"

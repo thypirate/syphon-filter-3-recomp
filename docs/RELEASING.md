@@ -75,7 +75,10 @@ scripts/release_zip.sh            # dist/SyphonFilter3-vX.Y.Z-windows-x64.zip + 
 
 It builds, runs the boot smoke test (`--no-smoke` skips it), packages with `scripts/package_windows.sh`, and
 refuses a zip that holds a disc image, memory card, save state, generated source or any BIOS other than the
-bundled OpenBIOS. Play the zip before publishing. `--allow-dirty` builds a local test zip from uncommitted work
+bundled OpenBIOS. `package_windows.sh` also refuses an exe that links a recompiled retail BIOS: the framework links
+one (e.g. `SCPH1001_psx_bios_backend`) whenever its generated C sits in `psxrecomp/generated/`, as it does in a tree
+used for BIOS work, and v0.4.8 shipped that way. Move those files aside or build from a clean worktree; players'
+own BIOS is recompiled on their machine at first start. Play the zip before publishing. `--allow-dirty` builds a local test zip from uncommitted work
 (never publishable).
 
 ## 3. Publish
