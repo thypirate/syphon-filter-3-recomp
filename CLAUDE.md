@@ -44,6 +44,17 @@ python3 tools/sync_symbols.py          # symbols.toml → psx_symbols.h
 # reached --expect-state (default 4 = title). Output (screenshots, run report) in analysis/smoke/.
 python3 scripts/smoke_boot.py --seconds 40
 
+# RAM equivalence gate: replay inputs/eq/*.txt on the build from before a change (BASE) and the one with it
+# (NEW), compare per-frame fingerprints of every RAM/scratchpad/device-register write; --locate names the first
+# differing write. Each run gets a fresh memory-card folder (with the player's card the title can stop on "not
+# enough space"). Builds with a different BIOS phase are compared from game entry; a pair whose run-time compile
+# cache (<build>/cache) grew during the run is run again. Output in analysis/eq/<label>/. Exit 0 identical,
+# 1 differs, 2 a run failed. Checked 2026-12-08: a Smooth Motion-only change passes; a camera-collision MARGIN
+# change fails from rel 2412 and --locate names the camera wall test (pc 0x800357B8, ra 0x800361F8).
+python3 -I scripts/eq_gate.py --base <before>/SyphonFilter3_Recompiled.exe --new build-win-pgxp/SyphonFilter3_Recompiled.exe --locate
+# Same build run several times: is it deterministic? (precondition for the gate)
+python3 -I scripts/determinism_probe.py --runs 3 --rel-frames 5400
+
 # Frame rate + input latency with the real OpenGL renderer (A/B via the runtime's env knobs). Gameplay is
 # reached by pressing Cross 5x (title -> One Player -> cutscene -> briefing -> Tokyo). --window visible to
 # confirm (macOS can pace hidden windows differently). Results append to analysis/perf/results.jsonl.

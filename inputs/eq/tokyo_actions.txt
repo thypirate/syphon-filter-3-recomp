@@ -1,0 +1,41 @@
+# eq gate scenario: new game into Tokyo, then basic gameplay actions.
+# rel-frames: 5400
+# Frames count from game EXE entry (0x800FB368); lines are "<frame> <pad word, active low> [<hold frames>]".
+# With a fresh memory card: title left at rel ~911, gameplay state (0x80121B88 = 0) from rel ~1746, an in-engine
+# cutscene until rel ~2500, player control from about rel 2520.
+# Masks: Up FFEF, Right FFDF, Down FFBF, Left FF7F, Start FFF7, L1 FBFF, R1 F7FF, Triangle EFFF, Circle DFFF,
+# Cross BFFF, Square 7FFF.
+# Title, menus and briefing: Cross every 120 frames.
+300 0xBFFF 4
+420 0xBFFF 4
+540 0xBFFF 4
+660 0xBFFF 4
+780 0xBFFF 4
+900 0xBFFF 4
+1020 0xBFFF 4
+1140 0xBFFF 4
+1260 0xBFFF 4
+1380 0xBFFF 4
+1500 0xBFFF 4
+1620 0xBFFF 4
+1740 0xBFFF 4
+# Tokyo lobby, standing: crouch and stand, manual aim (L1) and fire (L1+Square), lock-on (R1) and fire
+# (R1+Square), pause and resume (Start).
+2540 0xDFFF 2
+2600 0xDFFF 2
+2660 0xFBFF 40
+2700 0x7BFF 4
+2720 0xFBFF 20
+2760 0xF7FF 30
+2790 0x77FF 4
+2810 0xF7FF 20
+2840 0x77FF 4
+2940 0xFFF7 2
+3060 0xFFF7 2
+# Walk to the reception desk (starts the room-key cutscene), then turn and walk after it.
+3120 0xFFEF 150
+3900 0xFF7F 60
+3970 0xFFEF 150
+4140 0xFFDF 40
+4190 0xFFEF 120
+4330 0xFFBF 60
