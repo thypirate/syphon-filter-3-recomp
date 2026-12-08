@@ -24,16 +24,16 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   code. In gameplay almost nothing is left to the interpreter.
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
-- **Releases**: Windows zips (latest v0.4.10) and a Test build after every push. Linux and macOS build from source
-  but have not been played through.
+- **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
+  (latest v0.4.10). Releases hold no game code. Linux and macOS builds have not been played through.
 - **Being checked**: two playtest reports, joystick input lag and the shoot button sometimes not responding.
 
 # Features
 
 Everything below is set in the game's launcher; the defaults are the recommended setup.
 
-- **Native PC build**: the game's code recompiled to native code; runs from your own disc and BIOS dump. Windows
-  test builds; Linux and macOS build from source.
+- **Native PC build**: the game's code recompiled to native code on your computer, from your own disc, by the
+  release's build kit (Windows, Linux, macOS); runs with your own BIOS dump or OpenBIOS.
 - **High resolution**: 720p, 1080p, 1440p, 4K and more, in a window or fullscreen.
 - **Smooth rendering** (default): the same models and textures, without the PS1's wobble. Sub-pixel geometry
   (PGXP), perspective-correct textures, gentle texture filtering, a finer dither and a light polish shader on 3D
@@ -67,18 +67,25 @@ You need:
   checksum and refuses other versions.
 - **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
   [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
-- Windows 10 or later (64-bit) for the ready-made build, or Windows, Linux or macOS to build the game yourself.
+- Windows 10 or later (64-bit), Linux x64 or macOS (Apple Silicon or Intel), with Python 3.11 or newer, about
+  3 GB of free disk space and 10 to 30 minutes for the first build.
 
-Downloads are on the [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) page.
+Downloads are on the [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) page. A release is
+not the game: each platform gets a **build kit**, the source plus a script that builds the game on your computer
+from your own disc. No game code, disc data or BIOS dump is included.
 
-
-1. Download `SyphonFilter3-vX.Y.Z-windows-x64.zip` and extract it to a short path such as `C:\SF3`.
-2. Double-click **`SyphonFilter3_Recompiled.exe`**. The launcher opens.
-3. The first time, choose your USA `.cue` (keep the `.bin` next to it) and your `SCPH1001.BIN` when the launcher
-   asks. Press **Play**. Your choices are saved, so next time just press Play.
+1. Download the kit for your system and extract it to a short path such as `C:\SF3`:
+   `SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip`, `...-linux-x64-build-kit.tar.gz` or
+   `...-macos-universal-build-kit.zip`.
+2. Build. Windows: double-click **`Build_From_Disc.cmd`** and drag your `.cue` into the window. Linux and macOS:
+   `./build_from_disc.sh "/path/to/Syphon Filter 3 (USA).cue"`. On Windows the compiler is downloaded for you;
+   `BUILD_FROM_DISC.txt` in the kit lists what Linux and macOS need.
+3. Start **`build-release\SyphonFilter3_Recompiled.exe`** (Linux and macOS: `build-release/play.sh`). The first
+   time, the launcher asks for your USA `.cue` (keep the `.bin` next to it) and your `SCPH1001.BIN`. Press
+   **Play**. Your choices are saved, so next time just press Play.
 
 The defaults are 1440p, 16:9 and Smooth Motion at 60 fps. Every option is in the launcher's Settings and Mods
-pages; `HOW_TO_RUN.txt` in the zip describes them.
+pages; `HOW_TO_RUN.txt` in `build-release` describes them.
 
 
 ## Quick start 

@@ -1,8 +1,9 @@
 # Build playable zip kit (manual): per-platform BUILD KITS for SyphonFilter3 Recompiled.
 #
-# Releases are the Windows zip, built and published locally by scripts/release_zip.sh (CI never has the disc).
-# This workflow no longer runs on tags; start it from the Actions tab (Run workflow) to attach build kits to a
-# release, or to test the kits without publishing.
+# Releases are these build kits, and only them: no prebuilt game is published. The Windows zip from
+# scripts/release_zip.sh holds the game's code, compiled, so it stays on the developer's machine for playtesting.
+# This workflow does not run on tags; start it from the Actions tab (Run workflow) or with gh workflow run to
+# publish a release, or to test the kits without publishing. check-release.yml then checks what was published.
 #
 # What ships, and why not the game itself. The recompiled game C is derived from the disc, so this repo never
 # commits generated/ and CI never has a disc or BIOS. Without that C no runner can link the game. The framework's
@@ -12,9 +13,8 @@
 # its pinned commit) plus packaging/kit/, whose script runs the framework's headless pipeline
 # (psxrecomp_cli.py generate + rebuild, psxrecomp/docs/LOCAL_CODEGEN_SDK.md) on the player's own disc.
 #
-# A compiled build for players without a toolchain is made the framework's official way, on a machine with the
-# disc: scripts/package_release.sh --channel public (psxrecomp/docs/RELEASING_A_TITLE.md), then
-# `gh release upload <tag> dist/*`. That command never uploads by itself; this workflow never sees its output.
+# The framework's compiled-release path (scripts/package_release.sh, psxrecomp/docs/RELEASING_A_TITLE.md) is not
+# used: its output holds the game's code too.
 #
 # Jobs:
 #   prepare  resolve the version and tag
@@ -26,7 +26,7 @@
 #   release  publish the kits + .sha256 files; notes from CHANGELOG.md (or RELEASE_NOTES.md)
 #
 # Needs: Settings > Actions > General > Workflow permissions may stay read-only; the release job asks for
-# contents: write itself. No secrets: the kits contain no executables, so there is nothing to sign.
+# contents: write itself. No secrets: the kits contain no game executable, so there is nothing to sign.
 
 name: Build playable zip kit
 

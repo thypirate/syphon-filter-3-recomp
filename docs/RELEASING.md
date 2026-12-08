@@ -1,8 +1,14 @@
 # Releasing
 
-A release is the **Windows zip**, built on the Windows machine that has the disc and BIOS (`disc/`, `bios/`) and a
-configured PGXP build (`build-win-pgxp`, see `CLAUDE.md`, "Windows build"). CI can't build it: it never has the
-disc, and code generated from the disc is never committed. GitHub Actions checks what you publish.
+A release is the **build kits** for Windows, Linux and macOS: the sources at one commit plus a script that builds
+the game on the player's computer from their own disc. `.github/workflows/release.yml` assembles them, checks each
+on GitHub's runners and publishes the release; `.github/workflows/check-release.yml` then checks what was
+published.
+
+No prebuilt game is ever published. The Windows zip `scripts/release_zip.sh` makes on the machine with the disc and
+BIOS (`disc/`, `bios/`, a configured `build-win-pgxp`, see `CLAUDE.md`, "Windows build") holds the game's code,
+translated to C and compiled, so it is for playtesting on that machine only. Releases up to v0.4.10 also carried
+that zip.
 
 ## Versions
 
@@ -20,24 +26,24 @@ newest `vX.Y.Z` tag (`v0.1.0` marks where the scheme began) and walks the commit
 A `Version-Set: X.Y.Z` line in a commit's body sets that commit's version to X.Y.Z, and later commits count on from
 it. It keeps `main` in step with a release made on a release branch (see below).
 
-The build carries its version: the runtime's `PSX_GAME_VERSION` and the first line of the zip's `VERSION.txt`
-(with the commit). The `VERSION` file is only the fallback base for a checkout with no version tag.
+The build carries its version: the runtime's `PSX_GAME_VERSION` and the first line of the playtest zip's
+`VERSION.txt` (with the commit). The `VERSION` file is only the fallback base for a checkout with no version tag.
 
 ## Test build after every push
 
-Each push to `main` publishes the rolling pre-release **Test build** (tag `test-build`), replacing the previous one.
-Enable it once per clone on the machine with the disc and BIOS:
+Each push to `main` builds a playtest zip of it on the machine with the disc and BIOS. Enable it once per clone:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-`.githooks/pre-push` then starts `scripts/publish_test_build.sh` in the background, hidden and at below-normal
-priority, so the push is not held up. The publisher:
+`.githooks/pre-push` then starts `scripts/test_build.sh` in the background, hidden and at below-normal priority, so
+the push is not held up. The builder:
 
 1. waits until the pushed commit is on `origin/main` (up to 15 minutes), and builds the newest `main` then, so
    several quick pushes share one build;
-2. stops if a submodule commit `main` pins is not on GitHub (push the framework fork first);
+2. stops if a submodule commit `main` pins is not on GitHub (push the framework fork first): the kits are made from
+   GitHub's copies, and the test build must match them;
 3. checks the commit out cleanly in the worktree `build-testbuild-tree/` (gitignored, kept so later builds are
    incremental), with the submodules taken from this clone's checkouts and the disc and BIOS hard-linked in.
    Uncommitted work in your checkout never reaches a test build;
@@ -46,31 +52,28 @@ priority, so the push is not held up. The publisher:
    `build-win-pgxp`) with the version;
 5. starts the new build once, muted, until its debug server answers: a fresh build compiles the retail BIOS backend
    on its first start (cached afterwards), which takes longer than the smoke test waits;
-6. runs `scripts/release_zip.sh --publish --test-build`: smoke test (muted), package, audit, checksum, then uploads
-   `SyphonFilter3-vX.Y.Z-<commit>-windows-x64.zip` + `.sha256` as a draft (`test-build-next`), and only once that
-   worked deletes the old Test build and its tag and publishes the draft as `test-build` at the commit, with the
-   latest commits as notes. `check-release.yml` then checks it.
+6. runs `scripts/release_zip.sh --test-build`: smoke test (muted), package, audit, checksum. The zip is
+   `build-testbuild-tree/dist/SyphonFilter3-vX.Y.Z-<commit>-windows-x64.zip`. Nothing is uploaded.
 
 Progress and errors go to `dist/test-build.log` (the previous run's is `dist/test-build.log.1`). The first run
 takes about 15 minutes (generate, a full compile with ccache, the BIOS backend); later ones only rebuild what
-changed. Skip one push with
-`SF3_NO_TEST_BUILD=1 git push`; run it by hand with `scripts/publish_test_build.sh` (`--no-publish` stops after
-the zip).
+changed. Skip one push with `SF3_NO_TEST_BUILD=1 git push`; run it by hand with `scripts/test_build.sh`.
 
 ## 1. Prepare
 
 - Commit everything the release should contain. `scripts/release_zip.sh` refuses uncommitted changes to tracked
   files, and untracked files in `src/`, `mods/`, `packaging/` and `shaders/`.
 - Push the framework fork first if `psxrecomp/` points at a new commit
-  (`git -C psxrecomp push fork feat/input-schedule`), then push `main`.
+  (`git -C psxrecomp push fork feat/input-schedule`), and the launcher fork if `recomp-ui/` moved; then push
+  `main`. The kits are made from what is on GitHub.
 - Check the version: `scripts/version.sh` (see "Versions"). Nothing to bump by hand.
 - In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with that version. Its text becomes the
   release notes.
 
-## 2. Test build
+## 2. Playtest
 
 ```bash
-scripts/release_zip.sh            # dist/SyphonFilter3-vX.Y.Z-windows-x64.zip + .sha256
+scripts/release_zip.sh            # dist/SyphonFilter3-vX.Y.Z-windows-x64.zip + .sha256, for this machine only
 ```
 
 It builds, runs the boot smoke test (`--no-smoke` skips it), packages with `scripts/package_windows.sh`, and
@@ -78,24 +81,32 @@ refuses a zip that holds a disc image, memory card, save state, generated source
 bundled OpenBIOS. `package_windows.sh` also refuses an exe that links a recompiled retail BIOS: the framework links
 one (e.g. `SCPH1001_psx_bios_backend`) whenever its generated C sits in `psxrecomp/generated/`, as it does in a tree
 used for BIOS work, and v0.4.8 shipped that way. Move those files aside or build from a clean worktree; players'
-own BIOS is recompiled on their machine at first start. Play the zip before publishing. `--allow-dirty` builds a local test zip from uncommitted work
-(never publishable).
+own BIOS is recompiled on their machine at first start. Play the zip before publishing. `--allow-dirty` builds a
+zip from uncommitted work. `--publish` is refused: the zip is never uploaded.
+
+The kits compile the same sources on the player's machine, so the zip is what you test.
 
 ## 3. Publish
 
 ```bash
-scripts/release_zip.sh --publish            # pre-release vX.Y.Z
-scripts/release_zip.sh --publish --latest   # normal release, shown as "Latest"
+gh workflow run release.yml --ref main -f version=X.Y.Z -f publish=true -f prerelease=false
+gh run watch                      # follow it
 ```
 
-It needs `gh` logged in and HEAD pushed to `origin/main`. It creates the release and tag `vX.Y.Z` at HEAD with the
-zip, its `.sha256` and the CHANGELOG notes. Run again for the same version to replace the assets. The new tag is
-then the base `scripts/version.sh` counts from.
+Run it on the ref the playtested commit is on (`main`, or a release branch) once it is pushed: the kits hold that
+ref's sources and the release is created at the commit the workflow ran on. The version defaults to the commit's
+(`scripts/version.sh`). The workflow builds a Windows, Linux and macOS kit, checks each on Linux x64, Windows x64
+and macOS arm64 (the universal macOS kit is not run on Intel), then creates the release `vX.Y.Z` with the kits,
+their `.sha256` files and the CHANGELOG section as notes, plus a table of the downloads. A full release is marked
+"Latest"; `-f prerelease=true` makes a pre-release instead. Running it again for an existing release replaces the
+kits and keeps the notes. Without `-f publish=true` it only builds and checks the kits (Actions artifacts). The
+new tag is then the base `scripts/version.sh` counts from.
 
-Publishing runs `.github/workflows/check-release.yml`: it downloads the zip, checks the `.sha256` and the contents
-again. If it fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`) and publish again. Run it by hand
-from the Actions tab for the Test build (the default) or a release tag; a version tag without a release (such as
-`v0.1.0`, which only marks where the versions start) has nothing to check.
+Publishing runs `check-release.yml`: the release may hold only build kits (any other asset, such as a Windows zip,
+fails it), each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content. If it
+fails, delete the bad asset (`gh release delete-asset vX.Y.Z FILE`). Run it by hand from the Actions tab with a
+release tag; a version tag without a release (such as `v0.1.0`, which only marks where the versions start) has
+nothing to check.
 
 ## Releasing fixes without what came after them (release branch)
 
@@ -111,39 +122,17 @@ fixes, without the two movie upscale features already on `main`.
    keeps them separate.
 3. Add the `## [X.Y.Z] - YYYY-MM-DD` CHANGELOG section in a `chore: release X.Y.Z` commit, check
    `scripts/version.sh release/X.Y.Z`, and push the branch (`SF3_NO_TEST_BUILD=1`; the hook only builds `main`).
-4. Build it like a test build, in the worktree: `scripts/publish_test_build.sh` with `WT` set to
-   `build-release-tree`, `SHA` to the branch, and `release_zip.sh --root "$WT" --build-dir "$BUILD"` without
-   `--publish` at the end. `release_zip.sh --publish` refuses a HEAD that is not on `origin/main`, so publish by hand
-   once the smoke test passes:
-
-   ```bash
-   gh release create vX.Y.Z dist/SyphonFilter3-vX.Y.Z-windows-x64.zip{,.sha256} --target <branch sha> --latest        --title "Syphon Filter 3 Recompiled vX.Y.Z" --notes-file notes.md
-   ```
-
-   with `notes.md` = the CHANGELOG section plus the same "Download" paragraph `release_zip.sh` appends.
-5. Run the source kit workflow on the branch (below) with the same version.
+4. Playtest it like a test build, in the worktree: a copy of `scripts/test_build.sh` with `WT` set to
+   `build-release-tree` and `SHA` to the branch, or `scripts/release_zip.sh --root build-release-tree --build-dir <build dir>` once
+   the worktree has `generated/` and a configured build.
+5. Publish from the branch: `gh workflow run release.yml --ref release/X.Y.Z -f version=X.Y.Z -f publish=true
+   -f prerelease=false`.
 6. Bring the CHANGELOG section into `main` as a `chore:` commit: replace the `[Unreleased]` entries it covers with
    the `[X.Y.Z]` section. Do not merge the branch. The tag stays off `main`, so `main` would keep counting from the
    previous tag (after v0.4.10 it reached 0.7.0). Put a `Version-Set:` line in that commit's body so `main` follows
    the release: `Version-Set: X.Y.Z` if everything on `main` up to it shipped, otherwise the version it now has as
    counted from the release (one minor more if unreleased `feat:`s remain, one patch more if only `fix:`es). Check
    with `scripts/version.sh`.
-7. Once the kit workflow has passed, delete the branch (`git push origin --delete release/X.Y.Z`,
+7. Once the release workflow has passed, delete the branch (`git push origin --delete release/X.Y.Z`,
    `git branch -D release/X.Y.Z`) and the worktree (`git worktree remove build-release-tree`). The tag keeps the
    commits.
-
-## Source kits (optional)
-
-`.github/workflows/release.yml` ("Build playable zip kit") builds a Windows, Linux and macOS kit: the sources plus a
-script that builds the playable game on the player's computer from their own disc (GitHub never has the disc, so it
-cannot build the game itself). It no longer runs on tags. Start it from the Actions tab (Run workflow) or with
-
-```bash
-gh workflow run release.yml --ref <branch> -f version=X.Y.Z -f publish=true -f prerelease=false
-```
-
-Run it on the ref the release was built from (`main`, or the release branch): the kits hold that ref's sources.
-Its version defaults to the commit's (`scripts/version.sh`). Each kit is checked on Linux x64, Windows x64 and
-macOS arm64 (the universal macOS kit is not run on Intel). With `publish`, an existing release just gets the kits
-added (its notes, zip and "Latest" mark stay); otherwise it creates a published release, marked "Latest" unless
-`prerelease` is ticked, so it shows in the repository sidebar.

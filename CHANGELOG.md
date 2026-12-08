@@ -4,14 +4,21 @@ This file lists notable changes to the Syphon Filter 3 recompilation, for player
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org) and come from the commit subjects (`scripts/version.sh`, starting at
-`v0.1.0`; see `docs/RELEASING.md`). Releases are on the GitHub Releases page; the first was v0.4.8. Every push to
-`main` also publishes a Test build pre-release with its commit's version. Changes from before v0.4.8 are grouped
-by the date they landed, newest first.
+`v0.1.0`; see `docs/RELEASING.md`). Releases are on the GitHub Releases page; the first was v0.4.8. Changes from
+before v0.4.8 are grouped by the date they landed, newest first.
 
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
 ## [Unreleased]
+
+### Changed
+
+- **Releases are build kits only.** A release no longer has a ready-made Windows zip: that exe held the game's
+  code, translated and compiled. Each release now has a build kit for Windows, Linux and macOS, which builds the
+  game on your computer from your own disc in 10 to 30 minutes (`BUILD_FROM_DISC.txt` in the kit). On Windows
+  the kit downloads its own compiler; you need Python 3.11 or newer. The rolling Test build pre-release is gone
+  too: test builds now stay on the developer's machine.
 
 ### Added
 

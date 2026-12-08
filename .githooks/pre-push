@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# After a push to main, build and publish the rolling "test-build" pre-release from it in the background
-# (scripts/publish_test_build.sh waits for the push to land, so the push itself is not held up). Enable once per
+# After a push to main, build a playtest zip of it in the background, on this machine only (scripts/test_build.sh
+# waits for the push to land, so the push itself is not held up; nothing is uploaded). Enable once per
 # clone with `git config core.hooksPath .githooks`; skip one push with `SF3_NO_TEST_BUILD=1 git push`.
 # Progress: dist/test-build.log.
 [[ -n "${SF3_NO_TEST_BUILD:-}" ]] && exit 0
@@ -14,13 +14,13 @@ mkdir -p "$root/dist"
 log="$root/dist/test-build.log"
 [[ -f "$log" ]] && mv -f "$log" "$log.1"
 echo "test build of $sha queued $(date '+%Y-%m-%d %H:%M:%S'); this log fills as it runs" > "$log"
-script="$(cygpath -m "$root/scripts/publish_test_build.sh")"
+script="$(cygpath -m "$root/scripts/test_build.sh")"
 # Git for Windows' binbash.exe wrapper (it sets up PATH, unlike usrbinbash.exe started from outside).
 bash_exe="$(cygpath -w /)bin\bash.exe"
 # A hidden process of its own, below normal priority (its compilers inherit that), so it outlives the push and
 # leaves the PC responsive.
 powershell.exe -NoProfile -NonInteractive -Command \
     "\$p = Start-Process -WindowStyle Hidden -PassThru -FilePath '$bash_exe' -ArgumentList '\"$script\"','--wait','$sha','--log','\"$(cygpath -m "$log")\"'; \$p.PriorityClass = 'BelowNormal'" \
-    >/dev/null 2>&1 || echo "pre-push: could not start the test build (see scripts/publish_test_build.sh)" >&2
+    >/dev/null 2>&1 || echo "pre-push: could not start the test build (see scripts/test_build.sh)" >&2
 echo "pre-push: test build of ${sha:0:7} starts once the push lands (dist/test-build.log)" >&2
 exit 0

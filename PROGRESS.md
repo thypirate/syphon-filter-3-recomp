@@ -135,7 +135,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Fast mission loading | ✅ |
 | Analog controller, two players | ✅ |
 | Launcher settings instead of `.cmd` files | ✅ the `recomp-ui` launcher is built in |
-| Releases | ✅ Windows zip (v0.4.8, v0.4.10), a Test build after every push, build-from-disc kits for Linux, Windows and macOS |
+| Releases | ✅ build-from-disc kits for Windows, Linux and macOS (no game code in a release); local test build after every push |
 | Higher draw distance | 🟡 experimental option (fog start moved out, cell limit raised) |
 | Character depth test (held guns stay in front of the leg) | ✅ default |
 | Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |

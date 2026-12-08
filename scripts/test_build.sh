@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Rolling test build: build what is on origin/main from a clean checkout and publish it as the GitHub pre-release
-# "test-build" (scripts/release_zip.sh --publish --test-build), replacing the previous one. The "published" event
-# then starts .github/workflows/check-release.yml, which checks the zip. The version is scripts/version.sh's.
+# Test build: build what is on origin/main from a clean checkout into a playtest zip on this machine
+# (scripts/release_zip.sh --test-build): build-testbuild-tree/dist/SyphonFilter3-vX.Y.Z-<sha>-windows-x64.zip.
+# Nothing is uploaded: the zip holds the game's code, compiled, so only the build kits are published
+# (docs/RELEASING.md). The version is scripts/version.sh's.
 #
-#   scripts/publish_test_build.sh [--wait SHA] [--no-publish] [--log FILE]
+#   scripts/test_build.sh [--wait SHA] [--log FILE]
 #
 # .githooks/pre-push starts this in the background after every push to main (git config core.hooksPath .githooks;
 # SF3_NO_TEST_BUILD=1 git push skips it). --wait SHA first waits up to 15 minutes for the push to reach GitHub;
-# --no-publish stops after building the zip; --log appends all output to FILE.
+# --log appends all output to FILE.
 #
-# Needs the disc and BIOS in disc/ and bios/ (hard-linked into the checkout, never copied or uploaded), the
-# cmake-clang-v1 toolchain pack and an authenticated gh. The clean checkout is the git worktree
+# Needs the disc and BIOS in disc/ and bios/ (hard-linked into the checkout, never copied or uploaded) and the
+# cmake-clang-v1 toolchain pack. The clean checkout is the git worktree
 # build-testbuild-tree/ (gitignored, kept between runs so builds are incremental); its submodules come from this
 # repo's own submodule checkouts, after checking that the pinned commits are on GitHub. generated/ is made there
 # from the disc with that commit's game.toml, and only again when the inputs of generate change. Uncommitted work
@@ -20,11 +21,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 WT="$ROOT/build-testbuild-tree"
 BUILD=build-win-pgxp
-WAIT="" PUBLISH=--publish
+WAIT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --wait) WAIT="$2"; shift ;;
-        --no-publish) PUBLISH="" ;;
+        --no-publish) ;;   # accepted for old callers: nothing is published any more
         --log) exec >>"$2" 2>&1; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -58,11 +59,12 @@ git fetch -q --no-tags origin main 'refs/tags/v*:refs/tags/v*'
 SHA="$(git rev-parse origin/main)"
 VERSION="$(scripts/version.sh "$SHA")"
 say "test build of $SHA (version $VERSION)"
-if [[ -n "$PUBLISH" && "$(git ls-remote origin refs/tags/test-build | cut -f1)" == "$SHA" ]]; then
-    say "the test build is already $SHA"; exit 0
+if compgen -G "$WT/dist/SyphonFilter3-v*-${SHA:0:7}-windows-x64.zip.sha256" >/dev/null; then
+    say "the test build of $SHA is already in $WT/dist"; exit 0
 fi
 
-# The submodule commits main pins must be on GitHub, or the test build would not match the public sources.
+# The submodule commits main pins must be on GitHub, or the test build would not match the public sources (and
+# the build kits made from them).
 mods="$(mktemp)"
 git show "$SHA:.gitmodules" > "$mods"
 for path in $(git config -f "$mods" --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2); do
@@ -136,7 +138,7 @@ python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --
     --cmake-extra=-DPSX_GAME_VERSION="$VERSION"
 echo "$key" > "$keyfile"
 if grep -q "SF3_ORBIT_TEST\|SF3_STICK_TEST\|PSX_TEST_" "$BUILD/SyphonFilter3_Recompiled.exe"; then
-    say "the exe holds test hooks; not publishing"; exit 1
+    say "the exe holds test hooks; not packaging"; exit 1
 fi
 
 # Warm-up: a new build compiles the retail BIOS backend on its first start (cached in $BUILD/cache, minutes on a
@@ -161,6 +163,6 @@ say "warm-up"
     [[ $up == 1 ]] || { say "the new build never started (see $BUILD/warmup.log)"; exit 1; }
 )
 
-say "package and publish"
-"$ROOT/scripts/release_zip.sh" --root "$WT" --build-dir "$BUILD" --test-build $PUBLISH
-say "done: version $VERSION ($SHA)"
+say "package"
+"$ROOT/scripts/release_zip.sh" --root "$WT" --build-dir "$BUILD" --test-build
+say "done: version $VERSION ($SHA) in $WT/dist"

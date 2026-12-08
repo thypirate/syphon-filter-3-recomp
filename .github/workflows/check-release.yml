@@ -1,36 +1,33 @@
-# Check a published release: every Windows zip attached by scripts/release_zip.sh matches its .sha256 and holds no
-# disc image, memory card, save state, generated source or BIOS other than the bundled OpenBIOS. A failed run means
-# the release must be fixed (delete the bad asset, rebuild with scripts/release_zip.sh --publish).
+# Check a published release: it holds only the build kits from release.yml (each matching its .sha256) and no
+# prebuilt game. A Windows zip from scripts/release_zip.sh holds the game's code, compiled, and must never be
+# published; neither may a kit that carries disc, BIOS, memory card or generated content. A failed run means the
+# release must be fixed: delete the bad asset (gh release delete-asset vX.Y.Z FILE).
 
 name: Check release
 
 on:
-  # published only: the test build publishes its draft with `gh release edit --draft=false`, which also fires
-  # `edited`, so listing both ran every check twice. Replacing the assets of an existing release
-  # (`release_zip.sh --publish` again) is not a publish: re-check it with Run workflow (tag input).
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release to check: test-build (the rolling Test build) or a release tag vX.Y.Z'
-        required: false
+        description: 'Release tag to check (vX.Y.Z)'
+        required: true
         type: string
-        default: 'test-build'
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: Check ${{ github.event.release.tag_name || inputs.tag || 'test-build' }}
+    name: Check ${{ github.event.release.tag_name || inputs.tag }}
     runs-on: ubuntu-24.04
     steps:
       - name: Download assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag || 'test-build' }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           # A version tag is not always a release: v0.1.0 only marks where scripts/version.sh starts counting.
@@ -40,28 +37,51 @@ jobs:
             exit 1
           fi
           mkdir assets && cd assets
-          gh release download "${TAG}" --pattern '*-windows-x64.zip*'
+          gh release download "${TAG}"
           ls -la
 
-      - name: Checksums and contents
+      - name: Only build kits
         working-directory: assets
         run: |
           set -euo pipefail
           shopt -s nullglob
-          zips=(*-windows-x64.zip)
-          if [[ ${#zips[@]} -eq 0 ]]; then echo "::error::no *-windows-x64.zip asset"; exit 1; fi
-          for z in "${zips[@]}"; do
-            if [[ ! -f "${z}.sha256" ]]; then echo "::error::${z} has no .sha256"; exit 1; fi
-            sha256sum -c "${z}.sha256"
-            unzip -tq "${z}"
-            unzip -Z1 "${z}" > list.txt
-            grep -q '/SyphonFilter3_Recompiled\.exe$' list.txt || { echo "::error::${z}: no game exe"; exit 1; }
-            grep -q '/HOW_TO_RUN\.txt$' list.txt || { echo "::error::${z}: no HOW_TO_RUN.txt"; exit 1; }
-            if grep -iE '\.(cue|iso|img|chd|ccd|sub|mcd|mcr|pst|psxrpl)$|(^|/)(disc|saves|generated)/|(^|/)SCPH[^/]*$' list.txt; then
-              echo "::error::${z} holds disc, save or BIOS files"; exit 1
-            fi
-            if grep -iE '\.bin$' list.txt | grep -vE '(^|/)bios/openbios\.bin$'; then
-              echo "::error::${z} holds a .bin other than the bundled OpenBIOS"; exit 1
-            fi
-            echo "${z}: OK ($(wc -l < list.txt) files)"
+          bad=""
+          for f in *; do
+            [[ "${f}" =~ -build-kit\.(zip|tar\.gz)(\.sha256)?$ ]] || bad+=" ${f}"
           done
+          if [[ -n "${bad}" ]]; then
+            echo "::error::the release holds files other than build kits (a prebuilt game must not be published):${bad}"
+            exit 1
+          fi
+          kits=(*-build-kit.zip *-build-kit.tar.gz)
+          if [[ ${#kits[@]} -eq 0 ]]; then echo "::error::no build kit attached"; exit 1; fi
+          for k in "${kits[@]}"; do
+            [[ -f "${k}.sha256" ]] || { echo "::error::${k} has no .sha256"; exit 1; }
+            sha256sum -c "${k}.sha256"
+          done
+
+      # Same rules as release.yml's last look and scripts/package_source_kit.sh.
+      - name: Kit contents
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for k in *-build-kit.zip *-build-kit.tar.gz; do
+            case "${k}" in
+              *.zip) unzip -tq "${k}"; unzip -Z1 "${k}" > list.txt ;;
+              *.tar.gz) tar -tzf "${k}" > list.txt ;;
+            esac
+            grep -q '/BUILD_FROM_DISC\.txt$' list.txt || { echo "::error::${k}: no BUILD_FROM_DISC.txt"; exit 1; }
+            # The framework's own tools ship as .exe (tcc, python, the recompiler); the game never may.
+            if grep -iE '(^|/)SyphonFilter3_Recompiled(\.exe)?$' list.txt; then
+              echo "::error::${k} holds a built game"; exit 1
+            fi
+            if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|pst|psxrpl)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' list.txt; then
+              echo "::error::${k} holds disc, BIOS, save or generated content"; exit 1
+            fi
+            if grep -iE '\.bin$' list.txt | grep -vE '^[^/]+/psxrecomp/bios/openbios\.bin$'; then
+              echo "::error::${k} holds a .bin other than OpenBIOS"; exit 1
+            fi
+            echo "${k}: OK ($(wc -l < list.txt) files)"
+          done
+          rm -f list.txt
