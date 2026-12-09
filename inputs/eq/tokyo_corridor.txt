@@ -1,6 +1,6 @@
-# Tokyo hotel corridor from copied SCPH-1001 fixture file slot 07.
-# card-fixture: bugs5/cards1
-# state-slot: 07
+# Tokyo hotel corridor from copied SCPH-1001 fixture file slot 03.
+# card-fixture: bugs5/cards2
+# state-slot: 03
 # rel-frames: 1000
 # Input offsets count from restoration. The agent approaches the room doors.
 # expect: 50 level 0

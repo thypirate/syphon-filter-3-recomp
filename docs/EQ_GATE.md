@@ -53,7 +53,7 @@ bytes from 0 to 255 with 128 at center. Both builds need the analog schedule
 change for a schedule containing axes. State-based routes use the debug
 server's digital input route after load.
 
-`# card-fixture: bugs5/cards1` resolves under the local `analysis/` folder
+`# card-fixture: bugs5/cards2` resolves under the local `analysis/` folder
 or the primary checkout's `analysis/`. Add `# state-slot: NN` for a copied
 SCPH-1001 state, using the zero-based file slot. A route can also start with
 the same side's output cards from `# card-from: NAME`. Use
@@ -97,3 +97,14 @@ codes are 0 for identical, 1 for differences, and 2 for an incomplete run.
 - Analog scenarios need both runtimes to have the analog schedule change
   (psxrecomp `c932d879` or later). Leave `tokyo_analog` out when comparing
   against an older build.
+
+## Fixture states and runtime changes
+
+A savestate holds a codegen hash and an ABI tag. A runtime that changes either
+one refuses older states, and the state scenarios then stop with ERROR
+(`boot_state: reject — codegen_hash=...` in the run's `runtime.log`). Re-save
+the fixture states on the new runtime, in a new fixture folder, and point the
+headers at it. The current fixture, `bugs5/cards2`, was saved after the
+DLL load-timing fix (overlay ABI 41). It uses file slots 00 (Montana intro),
+01 (Montana, night vision off), 02 (night convoy) and 03 (Tokyo hotel
+corridor). Its cards are copies of the ones in `bugs5/cards1`.

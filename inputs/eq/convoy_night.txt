@@ -1,6 +1,6 @@
-# Night convoy from copied SCPH-1001 fixture file slot 04.
-# card-fixture: bugs5/cards1
-# state-slot: 04
+# Night convoy from copied SCPH-1001 fixture file slot 02.
+# card-fixture: bugs5/cards2
+# state-slot: 02
 # rel-frames: 1470
 # Input offsets count from restoration. The save opens on the road with the AK.
 # expect: 65 level 10
