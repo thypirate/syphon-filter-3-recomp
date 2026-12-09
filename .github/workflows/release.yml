@@ -8,16 +8,18 @@
 # What ships, and why not the game itself. The recompiled game C is derived from the disc, so this repo never
 # commits generated/ and CI never has a disc or BIOS. Without that C no runner can link the game. The framework's
 # prebuilt CI path (psxrecomp/docs/ci/BUNDLED_RELEASES.md, templates/game-release.yml) requires committed
-# generated/; its GUI self-build wizard is not used here (recomp-ui ships only as the player launcher). So each release
-# attaches a kit per platform: the sources committed at the tag (git archive of this repo and every submodule at
-# its pinned commit) plus packaging/kit/, whose script runs the framework's headless pipeline
-# (psxrecomp_cli.py generate + rebuild, psxrecomp/docs/LOCAL_CODEGEN_SDK.md) on the player's own disc.
+# generated/. So each release attaches a kit per platform: the sources committed at the tag (git archive of this
+# repo and every submodule at its pinned commit) plus packaging/kit/, whose script runs the framework's headless
+# pipeline (psxrecomp_cli.py generate + rebuild, psxrecomp/docs/LOCAL_CODEGEN_SDK.md) on the player's own disc.
+# The Windows kit also carries SyphonFilter3.exe, the framework's setup host (runtime with no game C, OpenBIOS
+# only, first-run wizard): it runs the same generate + rebuild from the player's disc and then starts the game.
 #
 # The framework's compiled-release path (scripts/package_release.sh, psxrecomp/docs/RELEASING_A_TITLE.md) is not
 # used: its output holds the game's code too.
 #
 # Jobs:
 #   prepare  resolve the version and tag
+#   setup-host  build the Windows setup launcher on Windows (scripts/build_setup_host.sh)
 #   kits     assemble the three kits on Linux (scripts/package_source_kit.sh; it refuses disc/BIOS/card/generated)
 #   verify   on Linux x64, Windows x64 and macOS arm64 (the universal kit is not run on Intel macOS: slowest
 #            runner, fewest players), unpack the kit exactly as a player would and run its toolchain path without a disc:
@@ -115,9 +117,48 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "version ${VERSION}, tag v${VERSION}, publish=${PUBLISH}, draft=${DRAFT}, prerelease=${PRERELEASE}"
 
+  # The Windows kit's SyphonFilter3_Recompiled.exe: the runtime with no game C and only the OpenBIOS backend, plus
+  # the first-run wizard (generate + rebuild from the player's disc). Built from the tracked files only
+  # (scripts/build_setup_host.sh checks the configure log); the kits job checks SETUP_HOST_BUILD.txt again.
+  setup-host:
+    name: Build Windows setup launcher
+    needs: prepare
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    env:
+      RETCOMM_TOOLCHAIN_DIR: ${{ github.workspace }}/.toolchains
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/build_setup_host.sh --out setup-host --version "${VERSION}" --work "${RUNNER_TEMP}/setup-host-work"
+          cat setup-host/SETUP_HOST_BUILD.txt
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-host-windows-x64
+          path: setup-host/
+          if-no-files-found: error
+          retention-days: 14
+
   kits:
     name: Assemble kits
-    needs: prepare
+    needs: [prepare, setup-host]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -143,6 +184,12 @@ jobs:
           path: .cache/kit-deps
           key: kit-deps-${{ hashFiles('psxrecomp/third_party/deps.manifest') }}
 
+      - name: Download Windows setup launcher
+        uses: actions/download-artifact@v4
+        with:
+          name: setup-host-windows-x64
+          path: setup-host
+
       - name: Package kits
         shell: bash
         env:
@@ -150,8 +197,10 @@ jobs:
         run: |
           set -euo pipefail
           for platform in windows-x64 linux-x64 macos-universal; do
+            extra=()
+            [[ "${platform}" == windows-x64 ]] && extra=(--setup-host setup-host)
             bash scripts/package_source_kit.sh --platform "${platform}" --version "${VERSION}" \
-              --out-dir dist --deps-cache .cache/kit-deps
+              --out-dir dist --deps-cache .cache/kit-deps "${extra[@]}"
           done
           ls -la dist
 
@@ -310,6 +359,9 @@ jobs:
         working-directory: ${{ env.KIT }}
         shell: cmd
         run: |
+          if not exist SyphonFilter3.exe (echo ::error::no setup launcher SyphonFilter3.exe in the kit & exit /b 1)
+          if not exist bios\openbios.bin (echo ::error::no bios\openbios.bin beside the setup launcher & exit /b 1)
+          if exist SyphonFilter3_Recompiled.exe (echo ::error::a built game at the kit root & exit /b 1)
           call Build_From_Disc.cmd "%RUNNER_TEMP%\missing.cue" < NUL > missing.log 2>&1
           set RC=%ERRORLEVEL%
           type missing.log
@@ -391,14 +443,19 @@ jobs:
           test "$(ls | wc -l)" -eq 6 || { echo "::error::unexpected files in dist"; exit 1; }
           sha256sum -c ./*.sha256
           # Last look at what would be published (same rules as scripts/package_source_kit.sh): no generated/,
-          # disc/, bios/ or saves/ at a kit root, no game C shard, retail BIOS C/image, disc image or memory card
-          # anywhere, and no .bin but the framework's MIT OpenBIOS.
+          # disc/, bios/ or saves/ at a kit root (except the Windows setup launcher's OpenBIOS copy), no game C
+          # shard, retail BIOS C/image, disc image or memory card anywhere, no .bin but the framework's MIT OpenBIOS,
+          # and no built game (SyphonFilter3_Recompiled); the launcher is SyphonFilter3.exe.
           for f in *.zip; do unzip -Z1 "${f}"; done > ../list.txt
           tar -tzf ./*.tar.gz >> ../list.txt
-          if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' ../list.txt; then
+          if grep -iE '(^|/)SyphonFilter3_Recompiled(\.exe)?$' ../list.txt; then
+            echo "::error::a kit holds a built game"; exit 1
+          fi
+          if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' ../list.txt \
+              | grep -vE '^[^/]+/bios/(openbios\.bin|OpenBIOS\.LICENSE)?$'; then
             echo "::error::a kit holds disc/BIOS/card/generated content"; exit 1
           fi
-          if grep -iE '\.bin$' ../list.txt | grep -vE '^[^/]+/psxrecomp/bios/openbios\.bin$'; then
+          if grep -iE '\.bin$' ../list.txt | grep -vE '^[^/]+/(psxrecomp/)?bios/openbios\.bin$'; then
             echo "::error::a kit holds a .bin other than OpenBIOS"; exit 1
           fi
           rm ../list.txt

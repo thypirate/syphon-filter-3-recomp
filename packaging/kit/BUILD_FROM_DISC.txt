@@ -1,9 +1,21 @@
 SyphonFilter3 Recompiled @VERSION@ - build kit (@PLATFORM@)
 
-This is not the game. It is the source of the recompiled port plus a script
-that builds the game on your computer from YOUR OWN Syphon Filter 3 disc
-(USA, SCUS-94640). No game data, no recompiled game code and no BIOS image
-are included. Use a dump of a disc you own.
+This is not the game. It is the source of the recompiled port plus a launcher
+(Windows) or script that builds the game on your computer from YOUR OWN
+Syphon Filter 3 disc (USA, SCUS-94640). No game data, no recompiled game code
+and no Sony BIOS image are included; the free OpenBIOS is used unless you add
+your own BIOS dump. Use a dump of a disc you own.
+
+Windows, quick start
+  1. Extract to a short folder such as C:\SF3 (Windows limits paths to 260
+     characters and the build nests deeply).
+  2. Double-click SyphonFilter3.exe.
+  3. The first time, it asks for your disc (.cue). A BIOS is optional. It
+     then builds the game: this takes 5 to 15 minutes and downloads the
+     framework's compiler toolchain once (about 200 MB). A console window
+     shows the build; the game folder is build-release\.
+  4. After that, double-click SyphonFilter3.exe to play.
+  No Python install is needed for this; the toolchain brings its own.
 
 Experimental: expect rough edges. The whole game has been played through,
 every mission, with no crashes.
@@ -12,7 +24,8 @@ You need
   - a dump of the USA disc as BIN + CUE (single track). The build checks
     its checksum and refuses other dumps.
   - optional: an SCPH-1001 BIOS dump you made from your own console
-  - Python 3.11 or newer (python.org; on Windows tick "Add python.exe to PATH")
+  - Python 3.11 or newer for the scripts (python.org; on Windows tick "Add
+    python.exe to PATH"). Not needed for the Windows launcher.
   - about 3 GB of free disk space
   - a compiler toolchain. Windows: nothing to install, the build downloads
     the framework's portable cmake/clang toolchain once (about 200 MB).
@@ -32,9 +45,8 @@ macOS needs the Xcode Command Line Tools (xcode-select --install);
 Apple Silicon and Intel Macs both work: the kit is source and builds for
 the Mac it runs on.
 
-Build
-  Windows: extract to a short folder such as C:\SF3 (Windows limits paths
-           to 260 characters and the build nests deeply), then
+Build with the script (instead of the launcher)
+  Windows: extract to a short folder such as C:\SF3, then
            double-click Build_From_Disc.cmd and drag your .cue into the
            window, or run
              Build_From_Disc.cmd "C:\Games\Syphon Filter 3 (USA).cue" "C:\Games\SCPH1001.BIN"
@@ -49,8 +61,9 @@ The script runs two steps of the psxrecomp framework:
 If a step fails, its messages say why; it is safe to run the script again.
 
 Play
-  Windows: double-click build-release\SyphonFilter3_Recompiled.exe; its launcher
-           asks for the disc and BIOS the first time (HOW_TO_RUN.txt there).
+  Windows: double-click SyphonFilter3.exe in this folder (it starts
+           build-release\SyphonFilter3_Recompiled.exe), or that exe directly; its
+           launcher asks for the disc and BIOS the first time (HOW_TO_RUN.txt there).
   Linux / macOS: build-release/play.sh (it remembers your disc and BIOS paths).
 
 Saves and settings live in build-release/. Keep that folder when you move to

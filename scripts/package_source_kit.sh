@@ -3,7 +3,8 @@
 # game on the player's machine from the player's own disc.
 #
 #   scripts/package_source_kit.sh --platform windows-x64|linux-x64|macos-universal \
-#       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules]
+#       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules] \
+#       [--setup-host DIR | --no-setup-host]
 #
 # Writes dist/SyphonFilter3-v<version>-<platform>-build-kit.{zip|tar.gz} (one folder, SyphonFilter3-<version>/)
 # and a .sha256 beside it.
@@ -22,6 +23,11 @@
 #
 # --no-vendor skips tools/ci/vendor_deps.sh (SDL3, zlib and libwebp archives into psxrecomp/third_party/). With
 # them vendored the player's build needs no download beyond the portable toolchain.
+#
+# --setup-host DIR (windows-x64, required there unless --no-setup-host): the setup launcher that
+# scripts/build_setup_host.sh wrote to DIR. It goes in the kit root as SyphonFilter3.exe, with its
+# assets/, mods/bundled/ and bios/ (OpenBIOS only). It holds no game or retail BIOS code; DIR/SETUP_HOST_BUILD.txt
+# must say so, match --version and match the exe's SHA-256, or the kit is refused.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,6 +37,8 @@ OUT_DIR="${ROOT}/dist"
 DEPS_CACHE=""
 VENDOR=1
 ALLOW_MOVED=0
+SETUP_HOST=""
+NO_SETUP_HOST=0
 PRODUCT="SyphonFilter3"
 # Pinned archives the runtime build would otherwise download (psxrecomp/third_party/deps.manifest).
 VENDOR_DEPS=(SDL3 psx_zlib psx_libwebp)
@@ -45,7 +53,9 @@ while [[ $# -gt 0 ]]; do
     --deps-cache) DEPS_CACHE="${2:?}"; shift 2 ;;
     --no-vendor) VENDOR=0; shift ;;
     --allow-moved-submodules) ALLOW_MOVED=1; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --setup-host) SETUP_HOST="${2:?}"; shift 2 ;;
+    --no-setup-host) NO_SETUP_HOST=1; shift ;;
+    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -55,6 +65,14 @@ case "${PLATFORM}" in
   linux-x64) ARCHIVE_KIND=tar.gz ;;
   *) die "--platform must be windows-x64, linux-x64 or macos-universal" ;;
 esac
+SETUP_EXE="SyphonFilter3.exe"
+if [[ "${PLATFORM}" == windows-x64 ]]; then
+  if [[ -z "${SETUP_HOST}" && "${NO_SETUP_HOST}" -eq 0 ]]; then
+    die "windows-x64 needs --setup-host DIR (scripts/build_setup_host.sh --out DIR), or --no-setup-host"
+  fi
+elif [[ -n "${SETUP_HOST}" ]]; then
+  die "--setup-host is for windows-x64 only"
+fi
 VERSION="${VERSION#v}"
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
 
@@ -151,6 +169,22 @@ KIT_SRC="${ROOT}/packaging/kit"
 case "${PLATFORM}" in
   windows-x64)
     cp "${KIT_SRC}/Build_From_Disc.cmd" "${STAGE}/Build_From_Disc.cmd"
+    if [[ -n "${SETUP_HOST}" ]]; then
+      INFO="${SETUP_HOST}/SETUP_HOST_BUILD.txt"
+      [[ -f "${INFO}" && -f "${SETUP_HOST}/${SETUP_EXE}" ]] || die "--setup-host ${SETUP_HOST}: no ${SETUP_EXE} or SETUP_HOST_BUILD.txt"
+      info() { sed -n "s/^$1=//p" "${INFO}" | tr -d '\r'; }
+      [[ "$(info setup_host)" == 1 ]] || die "${INFO}: not a setup launcher build"
+      [[ "$(info bios_backends)" == OpenBIOS ]] || die "${INFO}: links '$(info bios_backends)', expected OpenBIOS only"
+      [[ "$(info version)" == "${VERSION}" ]] || die "${INFO}: built as v$(info version), kit is v${VERSION}"
+      [[ "$(info exe_sha256)" == "$(sha256sum "${SETUP_HOST}/${SETUP_EXE}" | cut -d' ' -f1)" ]] \
+        || die "${INFO}: SHA-256 does not match ${SETUP_EXE}"
+      cp "${SETUP_HOST}/${SETUP_EXE}" "${STAGE}/${SETUP_EXE}"
+      [[ -f "${SETUP_HOST}/psx_game_version.txt" ]] && cp "${SETUP_HOST}/psx_game_version.txt" "${STAGE}/"
+      mkdir -p "${STAGE}/assets" "${STAGE}/mods" "${STAGE}/bios"
+      cp -r "${SETUP_HOST}/assets/fonts" "${SETUP_HOST}/assets/img" "${STAGE}/assets/"
+      cp -r "${SETUP_HOST}/mods/bundled" "${STAGE}/mods/"
+      cp "${SETUP_HOST}/bios/openbios.bin" "${SETUP_HOST}/bios/OpenBIOS.LICENSE" "${STAGE}/bios/"
+    fi
     ;;
   linux-x64|macos-universal)
     cp "${KIT_SRC}/build_from_disc.sh" "${STAGE}/build_from_disc.sh"
@@ -173,13 +207,18 @@ printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
     echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
   done
   echo "contains: sources committed at the commits above; no game data, no generated game C, no BIOS dump"
+  if [[ -n "${SETUP_HOST}" ]]; then
+    echo "setup launcher: ${SETUP_EXE} sha256 $(info exe_sha256), built from $(info source_commit)" \
+         "(no game C, OpenBIOS only)"
+  fi
 } > "${STAGE}/KIT_MANIFEST.txt"
 
 # --- Gate 2: the staged tree, whatever produced it. ---
 STAGED_BAD="$(cd "${STAGE}" && find . -type f | sed 's|^\./||' | grep -iE \
   '^(generated|disc|bios|saves|evidence|analysis|prepared_disc|gameplay-recording)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' \
-  || true)"
-STAGED_BIN="$(cd "${STAGE}" && find . -type f -iname '*.bin' | sed 's|^\./||' | grep -vx 'psxrecomp/bios/openbios.bin' || true)"
+  | grep -vxE 'bios/(openbios\.bin|OpenBIOS\.LICENSE)' || true)"
+# The setup launcher's OpenBIOS copy (bios/) is the only bios/ content allowed at the kit root.
+STAGED_BIN="$(cd "${STAGE}" && find . -type f -iname '*.bin' | sed 's|^\./||' | grep -vxE '(psxrecomp/)?bios/openbios\.bin' || true)"
 if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
   die "refusing to package: staged kit holds disc/BIOS/card/generated content:
 ${STAGED_BAD}

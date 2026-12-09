@@ -96,12 +96,23 @@ retail BIOS when `aot/overlays.json` sets `bios_resident`), and nothing before p
 kit too:
 
 ```bash
-scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z   # dist/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip
+scripts/build_setup_host.sh --out dist/setup-host --version X.Y.Z    # the launcher, from tracked files only
+scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z --setup-host dist/setup-host
+# dist/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip
 ```
 
+The Windows kit's `SyphonFilter3.exe` is the framework's setup host: the runtime with no game C and only the
+OpenBIOS backend (`-DSF3_SETUP_HOST=ON`, `codegen_setup.c`). On first start its wizard asks for the disc (BIOS
+optional), runs generate and rebuild with the kit's flavor (`kRebuildCmakeExtra` in `codegen_setup.c`, kept in
+step with `packaging/kit/`), and afterwards starts `build-release/SyphonFilter3_Recompiled.exe`. It holds none
+of the game's code. `build_setup_host.sh` builds it from a copy of the tracked files, so `generated/` and any
+local retail BIOS C cannot reach it, and fails unless the configure log shows the setup-host path with OpenBIOS
+only; `package_source_kit.sh` checks its `SETUP_HOST_BUILD.txt` again.
+
 Unzip it into a fresh folder outside the repo, with no `PSXRECOMP_*` variables set, and build from the disc the
-way a player does: `Build_From_Disc.cmd` with only the CUE, then again with the CUE and the BIOS. Each must build
-and reach gameplay. The owner tests the kit and OKs it before anything is published.
+way a player does: `SyphonFilter3.exe` (pick the CUE in its wizard), then `Build_From_Disc.cmd` with only the CUE,
+then again with the CUE and the BIOS. Each must build and reach gameplay. The owner tests the kit and OKs it
+before anything is published.
 
 ## 3. Publish
 
