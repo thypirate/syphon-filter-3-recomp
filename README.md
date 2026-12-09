@@ -28,9 +28,6 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   (see [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) for the latest). Releases hold no
   game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. Linux
   and macOS builds have not been played through.
-- **Known issues**: some players feel a small input lag with a joystick (Costa Rica); the shoot button sometimes
-  does not respond; on the convoy level a ground piece beside the camera can look different in Smooth Motion's
-  in-between frames.
 
 # Features
 
