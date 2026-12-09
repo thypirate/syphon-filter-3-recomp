@@ -97,9 +97,22 @@ kit too:
 
 ```bash
 scripts/build_setup_host.sh --out dist/setup-host --version X.Y.Z    # the launcher, from tracked files only
-scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z --setup-host dist/setup-host
+# Prebuilt emitters + framework compiler cache, built from a kit of this commit (needs a commit, like the kit):
+scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z --out-dir dist/prekit --no-setup-host
+mkdir -p dist/prekit-x && unzip -q dist/prekit/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip -d dist/prekit-x
+scripts/build_kit_cache.sh --kit dist/prekit-x/SyphonFilter3-X.Y.Z --out dist/kit-cache
+scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z --setup-host dist/setup-host \
+  --kit-cache dist/kit-cache
 # dist/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip
 ```
+
+The Windows kit also ships `build-recompiler/` (the recompiler, prebuilt) and `kit-cache/ccache/` (the runtime,
+launcher, shared cores, third-party libraries and OpenBIOS, already compiled with the kit's flags), so a player's
+first build compiles little more than the game C. `build_kit_cache.sh` makes them from a kit made without them
+(ccache keys on source bytes, and a kit's files are not the working copy's), with stub game and SCPH-1001 files that
+hold no code and are never compiled, and rebuilds the objects from a second folder to prove they all hit.
+`package_source_kit.sh --kit-cache` refuses them unless they match the version, the commit and the staged
+framework sources. If the kit's sources ever drift from them, the player's build just compiles as before.
 
 The Windows kit's `SyphonFilter3.exe` is the framework's setup host: the runtime with no game C and only the
 OpenBIOS backend (`-DSF3_SETUP_HOST=ON`, `codegen_setup.c`). On first start its wizard asks for the disc (BIOS
