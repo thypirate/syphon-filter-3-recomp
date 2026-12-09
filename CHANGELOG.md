@@ -12,6 +12,18 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **PGXP background order.** Backgrounds preserve the game's draw order, so the sky stays outside the C-5
+  cargo bay and distant scenery no longer hides the ground in affected missions. The character depth test still
+  sorts held weapons when whole-scene depth is enabled.
+
+### Changed
+
+- **Whole-scene PGXP depth is the Smooth default.** Generated Smooth Motion frames use the same scene-depth
+  tolerance and character depth pass as native frames. Background ordering also works with the Smooth Motion
+  mod disabled. The PGXP depth buffer switch remains in Settings, and Classic uses the original draw order.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

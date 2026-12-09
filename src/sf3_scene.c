@@ -26,9 +26,8 @@
  * screen motion of the interpolated vertices around them, so no gap opens beside them.
  * Lists (Tokyo): 2 clears, 3 the scene (world, characters, objects, shadows), 4 and 5 the HUD.
  *
- * Character depth test (sf3_character_geometry.c): a triangle whose corner words carry the runtime's selective-depth
- * mark is drawn depth tested in between too (PSX_PRESENTATION_DEPTH, its interpolated projection depth), and a fill
- * clears that depth, as on the game frames (pv reports the count as "depth").
+ * Depth-tested polygons carry their native PGXP policy into the in-between render. The private target uses
+ * the same scene tolerance and character prepass, and fills clear its depth in draw order.
  * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
@@ -45,6 +44,8 @@
 #include "mod_plugins.h"
 #include "mod_memory.h"
 #include "gpu_primitive_reject.h"
+#include "gpu_gl_renderer.h"
+#include "gpu_render.h"
 #include "cpu_state.h"
 #include "pgxp.h"
 #include "presentation_gpu.h"
@@ -244,6 +245,20 @@ static void world_face(struct CPUState* cpu, uint32_t a) { /* 0x8001EC64 */
     (void)cache_get(cpu->gpr[T2], &s_face[2]);
     (void)cache_get(cpu->gpr[T9], &s_face[3]);
 }
+static int background_mark_enabled(void) {
+    return gr_backend() == GR_BACKEND_OPENGL && gl_renderer_get_pgxp_depth();
+}
+/* The background call at 0x8001D640 selects world model type 0xF0 and
+ * links its completed packets into the far OT bucket. The title's PGXP
+ * observers share the link sites with the optional Smooth Motion hooks. */
+static void mark_background_packet(const struct CPUState* cpu, uint32_t address) {
+    if (cpu->gpr[31] != 0x8001D648u || cpu->gpr[T0] - cpu->gpr[S4] != 0x1FF8u) return;
+    const unsigned corners = (address & 0x1FFFFFFFu) == 0x1EEF0u ? 3 : 4;
+    const uint32_t packet = cpu->gpr[S3];
+    for (unsigned i = 0; i < corners; i++)
+        psx_mod_pgxp_mark_painter_order(packet + 8 + i * 12);
+}
+
 static void world_tri(struct CPUState* cpu, uint32_t a) { /* 0x8001EEF0: packet s3 complete */
     (void)a;
     if (!on()) return;
@@ -484,8 +499,8 @@ typedef struct {
     uint16_t pkt;              /* packet index within its list */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
     uint8_t zero;              /* the game collapsed its corners (no area at ux/uy, before the weld): no pixel */
-    uint8_t depth;             /* opaque, all three corner words marked for the selective depth test: the GPU sorts it
-                                * among the other marked triangles (character depth test), the in-betweens too */
+    uint8_t depth;             /* PSX_PRESENTATION_DEPTH or PSX_PRESENTATION_SCENE_DEPTH */
+    float native_sz[3];        /* value-validated SZ the native renderer reads from the packet */
     float near_z;              /* the vertices' projection near plane (0: none): nearer vertices are clipped */
     uint8_t affine;            /* has a screen-space subdivision vertex: textured affinely, as the native frame */
     uint8_t world;             /* bit k: vertex k is static level geometry */
@@ -624,6 +639,11 @@ static void drawn_position(Tri* t, int k, uint32_t addr, uint32_t word) {
     uint16_t sz = 0;
     const int src =
         gte_geometry_correction_enabled() ? pgxp_peek_precise_vertex_depth(addr, word, ix, iy, &x16, &y16, &sz) : 0;
+    t->native_sz[k] = (float)sz;
+    if (sz == UINT16_MAX) {
+        const float full = pgxp_get_unclamped_depth(addr, word);
+        if (full > 0) t->native_sz[k] = full;
+    }
     float x = (float)x16 / 65536.0f, y = (float)y16 / 65536.0f;
     t->ux[k] = x;
     t->uy[k] = y;
@@ -845,15 +865,20 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
             const int v = tris[q][k];
             vertex(t, k, xy[v], xya[v], col[v], uv[v]);
         }
-        /* Selective depth (sf3_character_geometry.c marks character corners): the GPU depth-tests an opaque triangle
-         * whose three corner words carry the mark (gpu.c prepare_precise_triangle, gl pgxp_tri_depth_mode 3). */
-        if (!(cmd & 2) && psx_mod_selective_depth_enabled()) {
-            int d = 1;
-            for (int k = 0; k < 3 && d; k++) {
+        const int selective = psx_mod_selective_depth_enabled();
+        const int scene = gl_renderer_get_pgxp_depth();
+        if (!(cmd & 2) && (selective || scene)) {
+            unsigned marks = PGXP_F_DEPTH | PGXP_F_PAINTER_ORDER;
+            for (int k = 0; k < 3 && marks; k++) {
                 const int v = tris[q][k];
-                d = xya[v] && pgxp_word_marked_depth(xya[v], xy[v]);
+                marks &= xya[v] ? pgxp_word_depth_flags(xya[v], xy[v]) : 0u;
             }
-            t->depth = (uint8_t)d;
+            if (!(marks & PGXP_F_PAINTER_ORDER)) {
+                if (selective && (marks & PGXP_F_DEPTH)) t->depth = PSX_PRESENTATION_DEPTH;
+                else if (scene && s_drawn_precise && !sat &&
+                         t->native_sz[0] > 0 && t->native_sz[1] > 0 && t->native_sz[2] > 0)
+                    t->depth = PSX_PRESENTATION_SCENE_DEPTH;
+            }
         }
         if (tex) { /* gpu.c prepare_texture_triangle (not on the 2D rectangle shortcut) */
             int persp = s_drawn_precise;
@@ -2895,6 +2920,18 @@ static float area2(const float* x, const float* y) {
     return (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
 }
 /* An older-only triangle in between (s_gone[j]), drawn with the draw offset of its anchor. */
+static float presentation_depth(const Tri* t, int corner, float z) {
+    if (t->depth != PSX_PRESENTATION_SCENE_DEPTH) return z;
+    /* Preserve the native SZ at the captured endpoint, while carrying the
+     * interpolated change in camera-space depth into the presentation. */
+    return fmaxf(1.0f, t->native_sz[corner] + (z - t->p[corner].z));
+}
+static void emit_depth(PsxPresentationTriangle* out, const Tri* t) {
+    if (!t->depth) return;
+    out->flags |= t->depth;
+    s_pv.depth++;
+}
+
 static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0, int cx1,
                           int h, int wide_w, uint32_t n) {
     const Tri* t = &old->tris[s_gone[j].old];
@@ -2947,16 +2984,13 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     o->identity = (3ull << 32) | s_gone[j].old;
     o->resource = n;
     o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
-    if (t->depth) {
-        o->flags |= PSX_PRESENTATION_DEPTH;
-        s_pv.depth++;
-    }
+    emit_depth(o, t);
     for (int k = 0; k < 3; k++) {
         PsxPresentationDrawVertex* v = &o->vertices[k];
         v->x = xa[k] + a->dx + ox;
         v->y = ya[k] + a->dy + y;
         v->reciprocal_z = 1.0 / p[k].z;
-        v->depth = p[k].z;
+        v->depth = presentation_depth(t, k, p[k].z);
         v->uv[0] = uv[k][0];
         v->uv[1] = uv[k][1];
         vertex_color(t, k, v->color);
@@ -3259,9 +3293,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     s_field.cw = (float)(cx1 - cx0 + 1) / FIELD_X;
     s_field.ch = (float)h / FIELD_Y;
     int under_done = 0;
-    /* Character depth test: marked triangles are depth tested in between as on the game frames (presentation_gpu.h
-     * PSX_PRESENTATION_DEPTH, the GPU's selective depth); a fill clears that depth, as the GPU's does. */
-    const int depth_on = psx_mod_selective_depth_enabled();
+    const int depth_on = gl_renderer_get_pgxp_depth() || psx_mod_selective_depth_enabled();
     const int fades = fades_on();
     uint32_t clear_at = UINT32_MAX; /* a fill was seen: the next drawn triangle clears the depth first */
     s_dbg_geo[0] = x; s_dbg_geo[1] = y; s_dbg_geo[2] = w; s_dbg_geo[3] = h; s_dbg_geo[4] = wide_w; s_dbg_geo[5] = ox;
@@ -3407,7 +3439,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 v->x = x + t->dx + ox;
                 v->y = yy + t->dy + y;
                 v->reciprocal_z = 1.0 / (z > 1.0f ? z : 1.0f);
-                v->depth = z > 1.0f ? z : 1.0f;
+                v->depth = presentation_depth(t, k, z > 1.0f ? z : 1.0f);
                 v->uv[0] = uv[k][0];
                 v->uv[1] = uv[k][1];
                 vertex_color(t, k, v->color);
@@ -3433,10 +3465,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     o->vertices[k].color[0] = 1; o->vertices[k].color[1] = 0; o->vertices[k].color[2] = 0;
                 }
             }
-            if (t->depth) {
-                o->flags |= PSX_PRESENTATION_DEPTH;
-                s_pv.depth++;
-            }
+            emit_depth(o, t);
             s_out_fix[n] = fix;
             s_out_mat[n] = m;
             n++;
@@ -3530,10 +3559,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                         }
                         note_probe(t, oc, ch, y, ox); /* debug: C, piece count, saturated or GPU-clipped */
                     }
-                    if (t->depth) {
-                        oc->flags |= PSX_PRESENTATION_DEPTH;
-                        s_pv.depth++;
-                    }
+                    emit_depth(oc, t);
                     s_out_fix[n] = fix;
                     s_out_mat[n] = m;
                     n++;
@@ -3584,7 +3610,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     v->x = p.x / p.z + t->dx + ox;
                     v->y = p.y / p.z + t->dy + y;
                     v->reciprocal_z = 1.0 / p.z;
-                    v->depth = p.z;
+                    v->depth = presentation_depth(t, k, p.z);
                 } else {
                     /* No projection: where the GPU draws it (drawn_position); a projected corner here (the
                      * near-plane fallback) keeps the game's word. */
@@ -3592,6 +3618,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     v->x = (own ? t->gx[k] : (float)t->sx[k]) + t->dx + ox;
                     v->y = (own ? t->gy[k] : (float)t->sy[k]) + t->dy + y;
                     v->reciprocal_z = 1.0;
+                    v->depth = t->native_sz[k];
                     if (band) { /* stretch over the margins: the left edge to column 0, the right to the last */
                         const int other = t->sx[(k + 1) % 3] != t->sx[k] ? t->sx[(k + 1) % 3] : t->sx[(k + 2) % 3];
                         const int left = t->sx[k] < other;
@@ -3691,11 +3718,10 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 }
             }
         }
-        /* Depth only from the projections (pass 0): the near-plane fallback has no depth at its screen positions. */
-        if (t->depth && t->proj == 7 && !screen_used) {
-            o->flags |= PSX_PRESENTATION_DEPTH;
-            s_pv.depth++;
-        }
+        /* Screen fallback after a failed near-plane projection has no depth
+         * correspondence. Ordinary screen-space corners can carry native SZ. */
+        if (!screen_used && (t->proj == 7 || t->depth == PSX_PRESENTATION_SCENE_DEPTH))
+            emit_depth(o, t);
         s_out_mat[n] = m;
         n++;
     }
@@ -4278,6 +4304,9 @@ static void activate(void) {
 
 #define ID "sf3.scene"
 PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
+    (void)psx_game_register_pgxp_instruction(0x8001EEF0u, 0xAD130000u, mark_background_packet, background_mark_enabled);
+    (void)psx_game_register_pgxp_instruction(0x8001F0D4u, 0xAD130000u, mark_background_packet, background_mark_enabled);
+    (void)psx_game_register_pgxp_instruction(0x8001F120u, 0xAD130000u, mark_background_packet, background_mark_enabled);
     (void)psx_mod_register_command("sf3_scene", command);
     (void)psx_mod_register_activation_plugin(ID, activate);
     (void)psx_mod_register_option_changed_plugin(ID, option_changed);

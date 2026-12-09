@@ -81,11 +81,11 @@ present_thread = false
 # and the polish post shader (light sharpening/colour on 3D pixels only; shaders/ is staged next to game.toml).
 # These are only baselines: the launcher's Display and PGXP pages override each one per player (settings.toml).
 # Classic PS1 rendering = PGXP vertex correction + perspective textures off, Texture filtering nearest,
-# Dithering on, Post-effect chain empty. The PGXP depth buffer stays off (it draws the Costa Rica sky inside
-# the plane). Without vertex correction the 3D mask is empty, so use shaders/polish_all.pfx for the polish.
+# Dithering on, Post-effect chain empty. Depth requires vertex correction. Without vertex correction the
+# 3D mask is empty, so use shaders/polish_all.pfx for the polish.
 geometry_correction = true
 perspective_texturing = true
-pgxp_depth_buffer = false
+pgxp_depth_buffer = true
 texture_filtering = "stable"
 dithering = "fine"
 post_shader = "shaders/polish.pfx"

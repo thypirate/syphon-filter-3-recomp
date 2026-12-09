@@ -24,7 +24,7 @@ Settings (in the launcher)
   Settings > PGXP
     PGXP vertex correction        on = Smooth (no wobble), off = PS1 geometry
     Perspective-correct textures  on = no swimming textures on big walls
-    PGXP tuning > PGXP depth buffer   off by default (see below)
+    PGXP tuning > PGXP depth buffer   on by default for Smooth; turn it off here to compare
 
   Mods
     Widescreen > Aspect ratio     16:9 (default) or 4:3 (original). 16:9 widens 3D
@@ -74,13 +74,16 @@ it, so walls and floors stop wobbling and snapping as the camera moves;
 textures are perspective-correct; textures are gently filtered (Stable 3D);
 the PS1 dither pattern is made fine; and the polish shader
 (shaders\polish.pfx) adds light sharpening, a little local contrast and
-colour to 3D only (HUD, text and movies untouched). Surfaces are drawn in the
-original PS1 order: the PGXP depth buffer is off by default because it draws
-the Costa Rica sky inside the plane.
+colour to 3D only (HUD, text and movies untouched). Whole-scene PGXP depth
+is enabled for Smooth. Backgrounds keep the game's draw order, and characters
+keep their own depth pass for held weapons. This applies to Original 20 fps
+and to both native and generated frames in Smooth 60 fps. Background ordering
+also works when the Smooth Motion mod is disabled.
 
   Classic (original PS1 rendering, upscaled): press "Faithful", or turn off
     PGXP vertex correction and Perspective-correct textures, set Texture
     filtering to Nearest and Dithering to On, and clear Post-effect chain.
+    Classic uses the original draw order.
   Smooth with original geometry (models wobble like the PS1; textures,
     filtering and polish kept): turn off PGXP vertex
     correction only, and set Post-effect chain to shaders\polish_all.pfx
