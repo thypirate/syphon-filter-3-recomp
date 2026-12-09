@@ -4,7 +4,7 @@
 #
 #   scripts/package_source_kit.sh --platform windows-x64|linux-x64|macos-universal \
 #       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules] \
-#       [--setup-host DIR | --no-setup-host]
+#       [--setup-host DIR | --no-setup-host] [--kit-cache DIR]
 #
 # Writes dist/SyphonFilter3-v<version>-<platform>-build-kit.{zip|tar.gz} (one folder, SyphonFilter3-<version>/)
 # and a .sha256 beside it.
@@ -28,6 +28,13 @@
 # scripts/build_setup_host.sh wrote to DIR. It goes in the kit root as SyphonFilter3.exe, with its
 # assets/, mods/bundled/ and bios/ (OpenBIOS only). It holds no game or retail BIOS code; DIR/SETUP_HOST_BUILD.txt
 # must say so, match --version and match the exe's SHA-256, or the kit is refused.
+#
+# --kit-cache DIR (windows-x64, optional): what scripts/build_kit_cache.sh wrote to DIR from a kit of this same commit
+# made with --no-setup-host: build-recompiler/ (prebuilt emitters, stamped with the framework sources' digest) and
+# kit-cache/ccache/ (the framework objects, compiled with the kit's flags). They make the player's first build compile
+# little more than the game C. Neither holds game or retail BIOS code. DIR/KIT_CACHE_BUILD.txt must match --version
+# and HEAD and record a passed verification, and the staged framework must match the emitters' stamp, or the kit is
+# refused.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,6 +46,7 @@ VENDOR=1
 ALLOW_MOVED=0
 SETUP_HOST=""
 NO_SETUP_HOST=0
+KIT_CACHE=""
 PRODUCT="SyphonFilter3"
 # Pinned archives the runtime build would otherwise download (psxrecomp/third_party/deps.manifest).
 VENDOR_DEPS=(SDL3 psx_zlib psx_libwebp)
@@ -55,7 +63,8 @@ while [[ $# -gt 0 ]]; do
     --allow-moved-submodules) ALLOW_MOVED=1; shift ;;
     --setup-host) SETUP_HOST="${2:?}"; shift 2 ;;
     --no-setup-host) NO_SETUP_HOST=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --kit-cache) KIT_CACHE="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -73,6 +82,7 @@ if [[ "${PLATFORM}" == windows-x64 ]]; then
 elif [[ -n "${SETUP_HOST}" ]]; then
   die "--setup-host is for windows-x64 only"
 fi
+[[ -z "${KIT_CACHE}" || "${PLATFORM}" == windows-x64 ]] || die "--kit-cache is for windows-x64 only"
 VERSION="${VERSION#v}"
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
 
@@ -185,6 +195,34 @@ case "${PLATFORM}" in
       cp -r "${SETUP_HOST}/mods/bundled" "${STAGE}/mods/"
       cp "${SETUP_HOST}/bios/openbios.bin" "${SETUP_HOST}/bios/OpenBIOS.LICENSE" "${STAGE}/bios/"
     fi
+    if [[ -n "${KIT_CACHE}" ]]; then
+      CINFO="${KIT_CACHE}/KIT_CACHE_BUILD.txt"
+      [[ -f "${CINFO}" && -d "${KIT_CACHE}/build-recompiler" && -d "${KIT_CACHE}/kit-cache/ccache" ]] \
+        || die "--kit-cache ${KIT_CACHE}: no KIT_CACHE_BUILD.txt, build-recompiler/ or kit-cache/ccache/"
+      cinfo() { sed -n "s/^$1=//p" "${CINFO}" | tr -d '\r'; }
+      [[ "$(cinfo kit_cache)" == 1 ]] || die "${CINFO}: not a kit cache build"
+      [[ "$(cinfo version)" == "${VERSION}" ]] || die "${CINFO}: built for v$(cinfo version), kit is v${VERSION}"
+      [[ "$(cinfo title_commit)" == "$(git rev-parse HEAD)" ]] || die "${CINFO}: built from $(cinfo title_commit), kit is $(git rev-parse HEAD)"
+      [[ "$(cinfo verify_hits)" =~ ^[0-9]+$ ]] || die "${CINFO}: the cache was not verified (build_kit_cache.sh without --no-verify)"
+      cp -r "${KIT_CACHE}/build-recompiler" "${STAGE}/build-recompiler"
+      mkdir -p "${STAGE}/kit-cache"
+      cp -r "${KIT_CACHE}/kit-cache/ccache" "${STAGE}/kit-cache/ccache"
+      # The emitters are only used while the kit's framework sources match their stamp; a mismatch here means the
+      # cache was built from another tree, and every player would rebuild the emitters anyway.
+      # Run each candidate: on Windows a bare python3 can be the Microsoft Store stub, which exists and fails.
+      KPY=""
+      for cand in python3 python py; do
+        if command -v "${cand}" >/dev/null 2>&1 && "${cand}" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+          KPY="${cand}"; break
+        fi
+      done
+      [[ -n "${KPY}" ]] || die "--kit-cache needs Python 3.9+ to check the emitters' stamp"
+      STAGE_DIGEST="$("${KPY}" -c "import sys; sys.path.insert(0, sys.argv[1] + '/psxrecomp'); from pathlib import Path; import psxrecomp_cli as c; print(c.emitter_source_digest(Path(sys.argv[1])))" "${STAGE}")"
+      [[ "${STAGE_DIGEST}" == "$(cinfo emitters_digest)" ]] \
+        || die "${CINFO}: emitters were built from other framework sources (${STAGE_DIGEST:0:16} staged, $(cinfo emitters_digest | cut -c1-16) stamped)"
+      [[ "$(tr -d '\r\n' < "${STAGE}/build-recompiler/psxrecomp-emitters.srcstamp")" == "${STAGE_DIGEST}" ]] \
+        || die "build-recompiler/psxrecomp-emitters.srcstamp does not match KIT_CACHE_BUILD.txt"
+    fi
     ;;
   linux-x64|macos-universal)
     cp "${KIT_SRC}/build_from_disc.sh" "${STAGE}/build_from_disc.sh"
@@ -207,6 +245,10 @@ printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
     echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
   done
   echo "contains: sources committed at the commits above; no game data, no generated game C, no BIOS dump"
+  if [[ -n "${KIT_CACHE}" ]]; then
+    echo "prebuilt: build-recompiler/ (emitters, framework sources $(cinfo emitters_digest | cut -c1-16)) and" \
+         "kit-cache/ccache/ ($(cinfo objects) framework objects; no game C, no retail BIOS)"
+  fi
   if [[ -n "${SETUP_HOST}" ]]; then
     echo "setup launcher: ${SETUP_EXE} sha256 $(info exe_sha256), built from $(info source_commit)" \
          "(no game C, OpenBIOS only)"

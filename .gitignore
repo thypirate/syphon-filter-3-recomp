@@ -12,6 +12,8 @@
 # psxrecomp_cli.py work areas (overlay toolchain download, static overlay
 # shard evidence -- the latter holds bytes read from the disc).
 /.cache/
+# Windows build kit's compiler cache (scripts/build_kit_cache.sh); a player's build also writes there.
+/kit-cache/
 
 # Release packaging
 /release-stage/

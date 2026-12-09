@@ -148,11 +148,35 @@ jobs:
           bash scripts/build_setup_host.sh --out setup-host --version "${VERSION}" --work "${RUNNER_TEMP}/setup-host-work"
           cat setup-host/SETUP_HOST_BUILD.txt
 
+      # Prebuilt emitters + a compiler cache of the framework objects, built from a Windows kit of this commit (ccache
+      # keys on source bytes, so it must be the kit's own files) with stub game C (scripts/build_kit_cache.sh). The
+      # kits job packs them only if the Linux-made kit's framework matches their stamp.
+      - name: Build kit cache
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/package_source_kit.sh --platform windows-x64 --version "${VERSION}" \
+            --out-dir "${RUNNER_TEMP}/prekit" --no-setup-host
+          mkdir -p "${RUNNER_TEMP}/prekit-x"
+          7z x -y -o"${RUNNER_TEMP}/prekit-x" "${RUNNER_TEMP}/prekit/SyphonFilter3-v${VERSION}-windows-x64-build-kit.zip" >/dev/null
+          bash scripts/build_kit_cache.sh --kit "${RUNNER_TEMP}/prekit-x/SyphonFilter3-${VERSION}" --out kit-cache-out \
+            --work "${RUNNER_TEMP}/kit-cache-work"
+          cat kit-cache-out/KIT_CACHE_BUILD.txt
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: setup-host-windows-x64
           path: setup-host/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload kit cache
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-cache-windows-x64
+          path: kit-cache-out/
           if-no-files-found: error
           retention-days: 14
 
@@ -190,6 +214,12 @@ jobs:
           name: setup-host-windows-x64
           path: setup-host
 
+      - name: Download Windows kit cache
+        uses: actions/download-artifact@v4
+        with:
+          name: kit-cache-windows-x64
+          path: kit-cache
+
       - name: Package kits
         shell: bash
         env:
@@ -198,7 +228,7 @@ jobs:
           set -euo pipefail
           for platform in windows-x64 linux-x64 macos-universal; do
             extra=()
-            [[ "${platform}" == windows-x64 ]] && extra=(--setup-host setup-host)
+            [[ "${platform}" == windows-x64 ]] && extra=(--setup-host setup-host --kit-cache kit-cache)
             bash scripts/package_source_kit.sh --platform "${platform}" --version "${VERSION}" \
               --out-dir dist --deps-cache .cache/kit-deps "${extra[@]}"
           done
@@ -327,7 +357,15 @@ jobs:
             args+=(--no-download)
             export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
           fi
-          python psxrecomp/psxrecomp_cli.py "${args[@]}"
+          python psxrecomp/psxrecomp_cli.py "${args[@]}" 2>&1 | tee emitters.log
+          # The Windows kit ships prebuilt emitters; they must still match the kit's sources, or every player
+          # rebuilds them.
+          if [[ "${{ matrix.platform }}" == windows-x64 ]]; then
+            grep -q 'Emitters: using the staged set' emitters.log \
+              || { echo "::error::the kit's prebuilt emitters were not used (stamp mismatch?)"; exit 1; }
+            test -d kit-cache/ccache || { echo "::error::no kit-cache/ccache in the Windows kit"; exit 1; }
+          fi
+          rm -f emitters.log
 
       # The player script up to the disc: a missing disc must stop it with its usage message (exit 2/1), and a
       # stand-in .cue must get it past Python detection and the VERSION read into `generate`, which must then
