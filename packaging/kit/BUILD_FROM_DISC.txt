@@ -11,14 +11,16 @@ Windows, quick start
      characters and the build nests deeply).
   2. Double-click SyphonFilter3.exe.
   3. The first time, it asks for your disc (.cue). A BIOS is optional. It
-     then builds the game: this takes 5 to 15 minutes and downloads the
+     then builds the game: this takes a few minutes and downloads the
      framework's compiler toolchain once (about 200 MB). A console window
-     shows the build; the game folder is build-release\.
-  4. After that, double-click SyphonFilter3.exe to play.
+     shows the build. When it is done, the game's folder (build-release\)
+     opens with SyphonFilter3_Recompiled.exe selected, and the game starts.
+  4. After that, double-click SyphonFilter3.exe or
+     build-release\SyphonFilter3_Recompiled.exe to play.
   No Python install is needed for this; the toolchain brings its own.
 
-Experimental: expect rough edges. The whole game has been played through,
-every mission, with no crashes.
+Playable: the whole game has been played through on Windows, every
+mission, with no crashes.
 
 You need
   - a dump of the USA disc as BIN + CUE (single track). The build checks

@@ -3,10 +3,10 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
 [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
 
-> [!WARNING]
-> **Experimental.** This is an unofficial port. The whole game has been played through on Windows: every
-> mission, start to finish, with no crashes. Expect rough edges and changes between builds.
-> You need your own copy of the game and an SCPH-1001 BIOS dump; neither is included.
+> [!NOTE]
+> **Playable.** This is an unofficial port. The whole game has been played through on Windows: every mission,
+> start to finish, with no crashes. You need your own copy of the game, which is not included. A BIOS dump of
+> your own console is optional: the free OpenBIOS is bundled.
 
 
 <p align="center">
@@ -25,8 +25,12 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
-  (latest v0.4.10). Releases hold no game code. Linux and macOS builds have not been played through.
-- **Being checked**: two playtest reports, joystick input lag and the shoot button sometimes not responding.
+  (see [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) for the latest). Releases hold no
+  game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. Linux
+  and macOS builds have not been played through.
+- **Known issues**: some players feel a small input lag with a joystick (Costa Rica); the shoot button sometimes
+  does not respond; on the convoy level a ground piece beside the camera can look different in Smooth Motion's
+  in-between frames.
 
 # Features
 
@@ -67,8 +71,9 @@ You need:
   checksum and refuses other versions.
 - **Recommended: an SCPH-1001 BIOS** dumped from your own console. Without one, the bundled
   [OpenBIOS](https://github.com/grumpycoders/pcsx-redux) (a free PS1 BIOS) is used.
-- Windows 10 or later (64-bit), Linux x64 or macOS (Apple Silicon or Intel), with Python 3.11 or newer, about
-  3 GB of free disk space and 10 to 30 minutes for the first build.
+- Windows 10 or later (64-bit), Linux x64 or macOS (Apple Silicon or Intel), and about 3 GB of free disk space.
+  Linux and macOS also need Python 3.11 or newer. The first build takes a few minutes on Windows, longer on Linux
+  and macOS.
 
 Downloads are on the [Releases](https://github.com/thypirate/syphon-filter-3-recomp/releases) page. A release is
 not the game: each platform gets a **build kit**, the source plus a script that builds the game on your computer
@@ -77,12 +82,14 @@ from your own disc. No game code, disc data or BIOS dump is included.
 1. Download the kit for your system and extract it to a short path such as `C:\SF3`:
    `SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip`, `...-linux-x64-build-kit.tar.gz` or
    `...-macos-universal-build-kit.zip`.
-2. Build. Windows: double-click **`Build_From_Disc.cmd`** and drag your `.cue` into the window. Linux and macOS:
-   `./build_from_disc.sh "/path/to/Syphon Filter 3 (USA).cue"`. On Windows the compiler is downloaded for you;
-   `BUILD_FROM_DISC.txt` in the kit lists what Linux and macOS need.
-3. Start **`build-release\SyphonFilter3_Recompiled.exe`** (Linux and macOS: `build-release/play.sh`). The first
-   time, the launcher asks for your USA `.cue` (keep the `.bin` next to it) and your `SCPH1001.BIN`. Press
-   **Play**. Your choices are saved, so next time just press Play.
+2. Build. Windows: double-click **`SyphonFilter3.exe`** and pick your `.cue` (keep the `.bin` next to it). It
+   builds the game, opens the folder that holds it and starts it. The compiler is downloaded for you.
+   (`Build_From_Disc.cmd` still works too; it needs Python.) Linux and macOS:
+   `./build_from_disc.sh "/path/to/Syphon Filter 3 (USA).cue"`; `BUILD_FROM_DISC.txt` in the kit lists what they
+   need.
+3. Play. The game is **`build-release\SyphonFilter3_Recompiled.exe`**; `SyphonFilter3.exe` also starts it once it
+   is built (Linux and macOS: `build-release/play.sh`). If the launcher asks, point it at your USA `.cue` and,
+   optionally, your `SCPH1001.BIN`. Press **Play**. Your choices are saved, so next time just press Play.
 
 The defaults are 1440p, 16:9 and Smooth Motion at 60 fps. Every option is in the launcher's Settings and Mods
 pages; `HOW_TO_RUN.txt` in `build-release` describes them.
