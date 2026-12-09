@@ -17,7 +17,13 @@
 # from the disc with that commit's game.toml, and only again when the inputs of generate change. Uncommitted work
 # in this checkout never reaches a test build.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# SELF: the checkout this script came from, whose scripts run (the hook starts the pushing checkout's copy).
+# ROOT: the repository's main checkout, whichever worktree pushed. The test tree, the lock, the disc and BIOS and the
+# submodule sources live there. A linked worktree as ROOT nested the test tree inside it, with no disc/ or bios/,
+# and its submodules took over that worktree's module directories (2026-12-09: build-rel0100-tree's psxrecomp was
+# pointed at build-rel0100-tree/build-testbuild-tree/psxrecomp, and the build stopped at lib/recomp-net).
+SELF="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$(git -C "$SELF" rev-parse --path-format=absolute --git-common-dir)")" && pwd)"
 cd "$ROOT"
 WT="$ROOT/build-testbuild-tree"
 BUILD=build-win-pgxp
@@ -57,7 +63,7 @@ if [[ -n "$WAIT" ]]; then
 fi
 git fetch -q --no-tags origin main 'refs/tags/v*:refs/tags/v*'
 SHA="$(git rev-parse origin/main)"
-VERSION="$(scripts/version.sh "$SHA")"
+VERSION="$("$SELF/scripts/version.sh" "$SHA")"
 say "test build of $SHA (version $VERSION)"
 if compgen -G "$WT/dist/SyphonFilter3-v*-${SHA:0:7}-windows-x64.zip.sha256" >/dev/null; then
     say "the test build of $SHA is already in $WT/dist"; exit 0
@@ -164,5 +170,5 @@ say "warm-up"
 )
 
 say "package"
-"$ROOT/scripts/release_zip.sh" --root "$WT" --build-dir "$BUILD" --test-build
+"$SELF/scripts/release_zip.sh" --root "$WT" --build-dir "$BUILD" --test-build
 say "done: version $VERSION ($SHA) in $WT/dist"

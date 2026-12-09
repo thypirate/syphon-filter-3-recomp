@@ -2,7 +2,7 @@
 # After a push to main, build a playtest zip of it in the background, on this machine only (scripts/test_build.sh
 # waits for the push to land, so the push itself is not held up; nothing is uploaded). Enable once per
 # clone with `git config core.hooksPath .githooks`; skip one push with `SF3_NO_TEST_BUILD=1 git push`.
-# Progress: dist/test-build.log.
+# Progress: dist/test-build.log in the main checkout.
 [[ -n "${SF3_NO_TEST_BUILD:-}" ]] && exit 0
 sha=""
 while read -r _lref lsha rref _rsha; do
@@ -10,8 +10,10 @@ while read -r _lref lsha rref _rsha; do
 done
 [[ -n "$sha" ]] || exit 0
 root="$(git rev-parse --show-toplevel)"
-mkdir -p "$root/dist"
-log="$root/dist/test-build.log"
+# The log sits in the main checkout, where scripts/test_build.sh builds and locks, also when a worktree pushes.
+main_root="$(cd "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")" && pwd)"
+mkdir -p "$main_root/dist"
+log="$main_root/dist/test-build.log"
 [[ -f "$log" ]] && mv -f "$log" "$log.1"
 echo "test build of $sha queued $(date '+%Y-%m-%d %H:%M:%S'); this log fills as it runs" > "$log"
 script="$(cygpath -m "$root/scripts/test_build.sh")"
