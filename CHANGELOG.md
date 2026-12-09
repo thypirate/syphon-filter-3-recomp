@@ -26,6 +26,9 @@ launcher.
 - **Faster first build on Windows.** The Windows kit now carries the recompiler and the framework's compiled
   objects, so your PC compiles little more than the game itself. On a 16-thread test PC the first build dropped
   from about 4 minutes 25 seconds to under 2 minutes.
+- **The build shows where the game is.** When the Windows build finishes, the game's folder opens with
+  `SyphonFilter3_Recompiled.exe` selected, so you know what to start from then on. `Build_From_Disc.cmd` does the
+  same.
 
 ### Fixed
 

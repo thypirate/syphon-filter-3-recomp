@@ -47,6 +47,8 @@ if not exist "shaders\" if exist "packaging\windows\shaders\" xcopy /y /i /q "pa
 
 echo.
 echo Done. The game is in "%CD%\build-release". See HOW_TO_RUN.txt there.
+echo Start it with SyphonFilter3_Recompiled.exe in that folder (it opens now).
+explorer /select,"%CD%\build-release\SyphonFilter3_Recompiled.exe"
 pause
 exit /b 0
 
