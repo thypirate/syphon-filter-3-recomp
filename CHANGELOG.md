@@ -12,6 +12,27 @@ launcher.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
+### Added
+
+- **Setup launcher in the Windows kit.** Double-click `SyphonFilter3.exe` in the kit and pick your disc's `.cue`
+  file. It builds the game and starts it; later runs start the game directly. No Python install is needed. A BIOS
+  dump is optional: the kit bundles OpenBIOS (`bios/openbios.bin`, with its licence), and you can still add your
+  own. `Build_From_Disc.cmd` still works as before.
+
+### Changed
+
+- **Faster first build on Windows.** The Windows kit now carries the recompiler and the framework's compiled
+  objects, so your PC compiles little more than the game itself. On a 16-thread test PC the first build dropped
+  from about 4 minutes 25 seconds to under 2 minutes.
+
+### Fixed
+
+- **Timing of the PlayStation's own kernel code.** Kernel and BIOS code compiled while the game runs did not
+  count the time its memory reads take, so a first run and a later run of the same build could drift apart. Both
+  now match. Your BIOS code is compiled again once on the first start after updating.
+
 ## [0.9.1] - 2026-12-08
 
 ### Fixed
