@@ -44,7 +44,16 @@ COL_NAMES = {"wr": "ordered RAM writes", "pc": "RAM store PCs", "wc": "RAM write
              "since": "fingerprint frame coverage"}
 SCENARIOS = ROOT / "inputs" / "eq"
 CHECKS = {**WATCH, "night_vision": (0x80121A80, 1)}
+RAM_CHECK = re.compile(r"ram(8|16|32)@0x([0-9A-Fa-f]{8})")
 SAVE_SLOT = 0
+
+
+def check_spec(signal):
+    """Named signal, or ramN@0xADDR for a scenario-specific RAM value (N bits)."""
+    if signal in CHECKS:
+        return CHECKS[signal]
+    match = RAM_CHECK.fullmatch(signal)
+    return (int(match.group(2), 16), int(match.group(1)) // 8) if match else None
 
 
 class GateError(RuntimeError):
@@ -255,7 +264,9 @@ def run_build(exe, scenario, run_dir, port, profile, *, cards_from=None,
                 require(client, "card_read_summary_reset")
             for rel, signal, expected in scenario.checkpoints:
                 at = wait_for_frame(client, origin + rel, proc, precise=True)
-                observed = read_le(client, *CHECKS[signal])
+                address, size = check_spec(signal)
+                observed = read_le(client, address, size)
+                expected &= (1 << (8 * size)) - 1
                 res["checkpoints"].append({"rel": at["frame"] - origin, "signal": signal,
                                            "expected": expected, "observed": observed})
         reached = wait_for_frame(client, origin + last + 1, proc)
@@ -503,8 +514,9 @@ def main():
         scenario = Scenario.read(SCENARIOS / f"{name}.txt")
         if scenario.card_from:
             add_scenario(scenario.card_from, (*parents, name))
-        if any(signal not in CHECKS for _, signal, _ in scenario.checkpoints):
-            raise ValueError(f"{name}: unknown checkpoint signal")
+        for _, signal, _ in scenario.checkpoints:
+            if check_spec(signal) is None:
+                raise ValueError(f"{name}: unknown checkpoint signal {signal!r}")
         scenarios[name] = scenario
 
     try:

@@ -46,7 +46,9 @@ install are reusable. A pair that compiles new cache entries is tried again.
 
 Use `--scenario NAME` more than once to run a subset. Without it the gate runs
 every schedule in `inputs/eq/`. The headers set `# rel-frames: N` and may add
-`# expect: FRAME SIGNAL VALUE` for state, level, variant or night vision.
+`# expect: FRAME SIGNAL VALUE` for state, level, variant or night vision,
+or `ramN@0xADDRESS` (N = 8, 16 or 32) for a scenario-specific RAM value.
+A negative VALUE wraps to the field size, so -1 on `ram16@` means 0xFFFF.
 Schedules count from game entry or from a copied state load. Each line is
 `frame pad [hold [lx ly rx ry]]`. Pad words are active-low hex. Stick axes are
 bytes from 0 to 255 with 128 at center. Both builds need the analog schedule
@@ -85,18 +87,16 @@ then load that exact file and compare the selected continuation length. A NEW
 refusal is recorded with BASE's state stamp as a compatibility result. Exit
 codes are 0 for identical, 1 for differences, and 2 for an incomplete run.
 
-## Not covered yet
+## Scenario limits
 
-- Player damage, death and continue: no scenario. No reliable route has been
-  found, and player health has no known RAM address.
-- Item pickups and checkpoint restarts: these were reached while exploring the
-  convoy, but no gate scenario includes them yet.
-- Per-site coverage: 48 of 68 intervention sites show no observed hit. Most
-  of them are inside a code block, and release tracing sees only dispatch
-  targets and block leaders. A per-site trace in the fork would close this.
-- Analog scenarios need both runtimes to have the analog schedule change
-  (psxrecomp `c932d879` or later). Leave `tokyo_analog` out when comparing
-  against an older build.
+`convoy_death` checks armor and health before damage and after the checkpoint
+restart. Those addresses belong to heap objects allocated by this fixture.
+`convoy_pickup` checks the PK-102 reserve and ownership bit after Logan
+collects the dropped weapon.
+
+Use the per-run coverage table to see unconfirmed PCs. Keep
+`tokyo_analog` out of a comparison with a build that predates analog input
+schedules.
 
 ## Fixture states and runtime changes
 
@@ -107,4 +107,6 @@ the fixture states on the new runtime, in a new fixture folder, and point the
 headers at it. The current fixture, `bugs5/cards2`, was saved after the
 DLL load-timing fix (overlay ABI 41). It uses file slots 00 (Montana intro),
 01 (Montana, night vision off), 02 (night convoy) and 03 (Tokyo hotel
-corridor). Its cards are copies of the ones in `bugs5/cards1`.
+corridor). Its cards are copies of the ones in `bugs5/cards1`. For a cross-ABI
+comparison, select boot and new-game routes or provide fixtures compatible with
+both builds.

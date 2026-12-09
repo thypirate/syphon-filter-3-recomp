@@ -1,0 +1,21 @@
+# Night convoy from copied SCPH-1001 fixture file slot 02: take damage, die and continue.
+# card-fixture: bugs5/cards2
+# state-slot: 02
+# rel-frames: 2450
+# Input offsets count from restoration. The agent stands still on the road. Enemy fire
+# drains armor (from about rel 360) and then health; the agent dies near rel 490
+# ("Mission Failed"). The game restarts the mission checkpoint without input; a
+# cutscene plays and control returns near rel 2220 with a pistol (10/40).
+# Armor and health are two halfwords of the player object (heap): 600 and 150 when
+# full, health -1 when dead. The restarted level allocates a new player object.
+# expect: 100 ram16@0x801A8F1E 600
+# expect: 100 ram16@0x801A8F20 150
+# expect: 520 ram16@0x801A8F1E 0
+# expect: 600 ram16@0x801A8F20 -1
+# expect: 2300 ram16@0x801A8D3E 600
+# expect: 2300 ram16@0x801A8D40 150
+# expect: 2300 level 10
+# A neutral pad row keeps the schedule non-empty while standing still.
+10 FFFF 2
+# After the continue, walk up the road.
+2320 FFEF 60

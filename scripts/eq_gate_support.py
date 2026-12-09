@@ -89,10 +89,16 @@ class Scenario:
         if not steps:
             raise ValueError(f"{path}: schedule is empty")
         checkpoints = []
-        for rel, signal, expected in re.findall(
-                r"^#\s*expect:\s*(\d+)\s+(\w+)\s+(\S+)", source, re.M):
+        for line_num, line in enumerate(source.splitlines(), 1):
+            checkpoint = re.match(r"^\s*#\s*expect:\s*(.*)", line)
+            if not checkpoint:
+                continue
+            fields = checkpoint.group(1).partition("#")[0].split()
+            if len(fields) != 3 or not re.fullmatch(r"[0-9]+", fields[0]):
+                raise ValueError(f"{path}:{line_num}: expected checkpoint frame, signal and value")
+            rel, signal, expected = fields
             if int(rel) > frames:
-                raise ValueError(f"{path}: checkpoint lies past the end")
+                raise ValueError(f"{path}:{line_num}: checkpoint lies past the end")
             checkpoints.append((int(rel), signal, int(expected, 0)))
         card_file = metadata.get("card-file", "").strip() or None
         card_write = metadata.get("card-write", "").strip() == "required"
