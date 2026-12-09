@@ -133,7 +133,7 @@ configure_and_build() {
 # configure, by find_ccache (not in a subshell, so its die stops the script).
 CCACHE_BIN=""
 find_ccache() {
-  CCACHE_BIN="$(sed -n 's/^CCACHE_PROGRAM:FILEPATH=//p' "${SRC}/build-release/CMakeCache.txt" 2>/dev/null | tr -d '')"
+  CCACHE_BIN="$(sed -n 's/^CCACHE_PROGRAM:FILEPATH=//p' "${SRC}/build-release/CMakeCache.txt" 2>/dev/null | tr -d '\r')"
   [[ -n "${CCACHE_BIN}" && -x "${CCACHE_BIN}" ]] || CCACHE_BIN="$(command -v ccache || true)"
   [[ -n "${CCACHE_BIN}" ]] || die "no ccache: none in ${SRC}/build-release/CMakeCache.txt and none on PATH"
 }
