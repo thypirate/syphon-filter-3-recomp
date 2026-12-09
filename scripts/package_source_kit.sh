@@ -287,7 +287,15 @@ case "${ARCHIVE_KIND}" in
       [[ -n "${SEVENZIP}" ]] || die "no zip or 7z to build ${ARCHIVE}"
       (cd "${WORK}" && "${SEVENZIP}" a -tzip -bso0 -bsp0 "${ARCHIVE}" "${TOP_DIR}")
     fi
-    unzip -tq "${ARCHIVE}" >/dev/null
+    # Test the archive. GitHub's Windows runner has 7z but no unzip.
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -tq "${ARCHIVE}" >/dev/null
+    else
+      TESTER="${SEVENZIP:-$(command -v 7z || true)}"
+      [[ -z "${TESTER}" && -x "/c/Program Files/7-Zip/7z.exe" ]] && TESTER="/c/Program Files/7-Zip/7z.exe"
+      [[ -n "${TESTER}" ]] || die "no unzip or 7z to test ${ARCHIVE}"
+      "${TESTER}" t -bso0 -bsp0 "${ARCHIVE}"
+    fi
     ;;
   tar.gz)
     ARCHIVE="${OUT_DIR}/${KIT_NAME}.tar.gz"
