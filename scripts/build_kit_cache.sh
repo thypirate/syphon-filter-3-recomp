@@ -128,8 +128,17 @@ configure_and_build() {
   wc -l < "${list}" | tr -d ' '
 }
 
+# The ccache that configure found and filled the cache with (CMakeCache.txt's CCACHE_PROGRAM). On a CI runner it is
+# the portable toolchain's, which is not on PATH there, so a bare "ccache" is not found. Set once, after the first
+# configure, by find_ccache (not in a subshell, so its die stops the script).
+CCACHE_BIN=""
+find_ccache() {
+  CCACHE_BIN="$(sed -n 's/^CCACHE_PROGRAM:FILEPATH=//p' "${SRC}/build-release/CMakeCache.txt" 2>/dev/null | tr -d '')"
+  [[ -n "${CCACHE_BIN}" && -x "${CCACHE_BIN}" ]] || CCACHE_BIN="$(command -v ccache || true)"
+  [[ -n "${CCACHE_BIN}" ]] || die "no ccache: none in ${SRC}/build-release/CMakeCache.txt and none on PATH"
+}
 ccache_stat() {  # ccache_stat DIR KEY -> number
-  CCACHE_DIR="$1" ccache --print-stats | awk -v k="$2" '$1 == k {print $2}'
+  CCACHE_DIR="$1" "${CCACHE_BIN}" --print-stats | awk -v k="$2" '$1 == k {print $2}'
 }
 
 SRC="${WORK}/src"
@@ -160,6 +169,7 @@ echo "[kit-cache] compiling framework objects into ${CACHE}"
 write_stubs "${SRC}"
 rm -rf "${OUT}/kit-cache"; mkdir -p "${CACHE}"
 NOBJ="$(configure_and_build "${SRC}" "${CACHE}" "${LOG}")"
+find_ccache
 MISSES="$(ccache_stat "${CACHE}" cache_miss)"
 [[ "${MISSES:-0}" -gt 0 ]] || die "nothing was compiled into the cache"
 [[ "${MISSES}" -le "${NOBJ}" ]] || die "cache holds ${MISSES} compiles for ${NOBJ} objects: something else was compiled"
@@ -175,7 +185,7 @@ if [[ "${VERIFY}" -eq 1 ]]; then
   mkdir -p "${V2}/build-recompiler"; cp -r "${OUT}/build-recompiler/." "${V2}/build-recompiler/"
   cp -r "${OUT}/kit-cache" "${WORK}/verify/kit-cache"
   VLOG="${WORK}/kit-cache-verify.log"; : > "${VLOG}"
-  CCACHE_DIR="${WORK}/verify/kit-cache/ccache" ccache -z >/dev/null
+  CCACHE_DIR="${WORK}/verify/kit-cache/ccache" "${CCACHE_BIN}" -z >/dev/null
   configure_and_build "${V2}" "${WORK}/verify/kit-cache/ccache" "${VLOG}" >/dev/null
   HITS="$(ccache_stat "${WORK}/verify/kit-cache/ccache" direct_cache_hit)"
   VMISS="$(ccache_stat "${WORK}/verify/kit-cache/ccache" cache_miss)"
@@ -187,7 +197,7 @@ import sys; sys.path.insert(0, 'psxrecomp'); from pathlib import Path; import ps
 sys.exit(0 if c._staged_emitters(Path('.').resolve()) else 1)") || die "staged emitters do not match a fresh copy of the kit"
 fi
 
-CCACHE_DIR="${CACHE}" ccache -z >/dev/null
+CCACHE_DIR="${CACHE}" "${CCACHE_BIN}" -z >/dev/null
 {
   echo "kit_cache=1"
   echo "version=${VERSION}"
