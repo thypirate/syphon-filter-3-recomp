@@ -52,7 +52,7 @@ Settings (in the launcher)
                                   it holds, by depth, for a gun that shows
                                   through the leg in front of it
     Draw Distance > Distance      Original (default); Far, Farther and
-                                  Maximum (experimental) push the fog out
+                                  Maximum push the fog out
     Draw Distance > Distant characters: full model
                                   on: far characters keep their full model
                                   instead of the PS1's simpler one

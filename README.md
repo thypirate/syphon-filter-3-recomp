@@ -44,10 +44,10 @@ Everything below is set in the game's launcher; the defaults are the recommended
   only. "Faithful" switches back to the original PS1 look in one click.
 - **Widescreen 16:9** in 3D gameplay, with the extra view on the sides; menus, briefings and movies stay 4:3 and
   the HUD stays centred.
-- **Smooth Motion, 60 fps** (experimental): two in-between frames for every 20 fps game frame, so the world,
+- **Smooth Motion, 60 fps**: two in-between frames for every 20 fps game frame, so the world,
   characters, objects and HUD move at 60 fps. The game still runs at its original speed with no added input lag.
   Works in 4:3 and 16:9, with or without vsync (OpenGL).
-- **Draw distance** (experimental): Far, Farther or Maximum draws scenery further away, with less pop-in.
+- **Draw distance**: Far, Farther or Maximum draws scenery further away, with less pop-in.
 - **Distant characters keep their full model.** The PS1 swapped far-away characters to a simpler model; they now look
   the same at any distance (Mods > Draw Distance; off gives the original).
 - **Camera wall collision**: the follow camera stays in front of walls instead of passing through them.
