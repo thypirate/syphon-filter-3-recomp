@@ -175,7 +175,7 @@ jobs:
       - name: Upload kit cache
         uses: actions/upload-artifact@v4
         with:
-          name: kit-cache-windows-x64
+          name: kitcache-windows-x64
           path: kit-cache-out/
           if-no-files-found: error
           retention-days: 14
@@ -217,7 +217,7 @@ jobs:
       - name: Download Windows kit cache
         uses: actions/download-artifact@v4
         with:
-          name: kit-cache-windows-x64
+          name: kitcache-windows-x64
           path: kit-cache
 
       - name: Package kits
