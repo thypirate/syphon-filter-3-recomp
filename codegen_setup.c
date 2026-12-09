@@ -5,6 +5,17 @@
 
 #include "psxrecomp_codegen_host.h"
 
+/* The flavor the build kits build (packaging/kit/Build_From_Disc.cmd and build_from_disc.sh): PGXP hooks,
+ * ENHANCED execution, SDL3. Keep the three lists in step. */
+static const char* const kRebuildCmakeExtra[] = {
+    "-DSF3_PGXP=ON",
+    "-DPSX_EXECUTION_PROFILE=ENHANCED",
+    "-DPSX_SDL_BACKEND=SDL3",
+    "-DPSX_PGXP_VARIANT=OFF",
+    "-DBUILD_TESTING=OFF",
+    NULL,
+};
+
 static const PsxrecompCodegenHostConfig kCodegenConfig = {
     .display_name = "SyphonFilter3",
     .project_root_env = "SYPHONFILTER3RECOMP_PROJECT_ROOT",
@@ -29,6 +40,7 @@ static const PsxrecompCodegenHostConfig kCodegenConfig = {
         "Uses your legal disc with the local psxrecomp SDK to generate "
         "BIOS + game C. Rebuild into build-release/, then relaunch this "
         "setup exe (it forwards to the product build).",
+    .rebuild_cmake_extra = kRebuildCmakeExtra,
 };
 
 void psx_game_codegen_setup_apply(RecompLauncherCGameInfo* gi) {

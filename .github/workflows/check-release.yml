@@ -72,14 +72,16 @@ jobs:
               *.tar.gz) tar -tzf "${k}" > list.txt ;;
             esac
             grep -q '/BUILD_FROM_DISC\.txt$' list.txt || { echo "::error::${k}: no BUILD_FROM_DISC.txt"; exit 1; }
-            # The framework's own tools ship as .exe (tcc, python, the recompiler); the game never may.
+            # The framework's own tools ship as .exe (tcc, python, the recompiler) and the Windows kit's setup
+            # launcher as SyphonFilter3.exe (no game code); the game never may.
             if grep -iE '(^|/)SyphonFilter3_Recompiled(\.exe)?$' list.txt; then
               echo "::error::${k} holds a built game"; exit 1
             fi
-            if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|pst|psxrpl)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' list.txt; then
+            if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|pst|psxrpl)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' list.txt \
+                | grep -vE '^[^/]+/bios/(openbios\.bin|OpenBIOS\.LICENSE)?$'; then
               echo "::error::${k} holds disc, BIOS, save or generated content"; exit 1
             fi
-            if grep -iE '\.bin$' list.txt | grep -vE '^[^/]+/psxrecomp/bios/openbios\.bin$'; then
+            if grep -iE '\.bin$' list.txt | grep -vE '^[^/]+/(psxrecomp/)?bios/openbios\.bin$'; then
               echo "::error::${k} holds a .bin other than OpenBIOS"; exit 1
             fi
             echo "${k}: OK ($(wc -l < list.txt) files)"

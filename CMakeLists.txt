@@ -31,8 +31,15 @@ endif()
 # if(EXISTS "${PSXRECOMP_ROOT}/lib/recomp-net/CMakeLists.txt")
 #     set(PSX_NETPLAY ON CACHE BOOL "…" FORCE)
 # endif()
-# First-run setup wizard — enable after testing:
-# set(PSX_SETUP_WIZARD ON CACHE BOOL "…" FORCE)
+# Setup launcher (-DSF3_SETUP_HOST=ON): the runtime without any game or BIOS C, plus the first-run setup wizard
+# (codegen_setup.c). The Windows build kit ships it as SyphonFilter3.exe at the kit root: on first start
+# it asks for the player's disc (and an optional SCPH-1001 dump; OpenBIOS otherwise), generates the game C, builds
+# build-release/ with the kit's flavor, and from then on forwards to that exe. It holds none of the game's code.
+option(SF3_SETUP_HOST "Build the setup launcher (no game C; first-run generate + rebuild wizard)" OFF)
+if(SF3_SETUP_HOST)
+    set(PSXRECOMP_FORCE_SETUP_HOST ON CACHE BOOL "Setup host: link no game C" FORCE)
+    set(PSX_SETUP_WIZARD ON CACHE BOOL "Advertise first-run setup wizard + Generate & rebuild in recomp-ui" FORCE)
+endif()
 include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
 
 # This project's own mod catalog. The FRAMEWORK stages it -- together with its
@@ -76,13 +83,22 @@ if(SF3_BASH AND NOT SF3_BASH MATCHES "[Ss]ystem32" AND EXISTS "${CMAKE_CURRENT_S
     endif()
 endif()
 
+set(_SF3_SETUP_ARGS "")
+if(SF3_SETUP_HOST)
+    # SyphonFilter3.exe, never the game's SyphonFilter3_Recompiled name: the release checks refuse that name in a
+    # kit, and the launcher must not be mistaken for the game it builds into build-release/.
+    set(_SF3_SETUP_ARGS EXE_NAME SyphonFilter3
+        ENABLE_SETUP_WIZARD CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c")
+endif()
+
 psxrecomp_add_game_runtime(psx-runtime
     ${_SF3_PGXP_ARG}
     VERSION_FILE "${_SF3_VERSION_FILE}"
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     # ENABLE_NETPLAY_IF_PRESENT
     # NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
-    # ENABLE_SETUP_WIZARD
+    # Setup launcher only: ENABLE_SETUP_WIZARD + CODEGEN_SETUP_SOURCES (set above SF3_SETUP_HOST).
+    ${_SF3_SETUP_ARGS}
     WINDOW_TITLE "SyphonFilter3 Recompiled"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS 2
@@ -95,7 +111,6 @@ psxrecomp_add_game_runtime(psx-runtime
     GEN_MARKER "generated/SCUS_946.40_dispatch.c"
     GEN_FULL_GLOB "generated/SCUS_946.40_full_*.c"
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
-    # CODEGEN_SETUP_SOURCES — add with recomp-ui / wizard later
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_fast_loading.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_widescreen.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_character_geometry.c"
