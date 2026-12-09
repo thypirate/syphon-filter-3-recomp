@@ -342,6 +342,17 @@ jobs:
           esac
           cd "../${KIT}"
           for p in generated disc bios saves evidence analysis build-release; do
+            # The Windows kit's bios/ holds the setup launcher's OpenBIOS copy and its licence, and nothing else
+            # (the same exception as the publish job's audit).
+            if [[ "${p}" == bios && -d bios ]]; then
+              extra=()
+              for f in bios/* bios/.[!.]*; do
+                [[ -e "${f}" ]] || continue
+                case "${f#bios/}" in openbios.bin|OpenBIOS.LICENSE) ;; *) extra+=("${f}") ;; esac
+              done
+              if [[ ${#extra[@]} -eq 0 ]]; then continue; fi
+              echo "::error::kit bios/ holds more than OpenBIOS: ${extra[*]}"; exit 1
+            fi
             if [[ -e "${p}" ]]; then echo "::error::kit contains ${p}/"; exit 1; fi
           done
           test -f "${{ matrix.script }}"
