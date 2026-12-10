@@ -2,14 +2,15 @@
 
 Usage (from the repo root):
   python3 scripts/smoke_boot.py [--seconds 90] [--bios bios/SCPH1001.BIN] [--port 4370] [--out analysis/smoke]
-                                [--exe build-win-pgxp/SyphonFilter3_Recompiled.exe]
+                                [--exe build-win-pgxp/SyphonFilter3_Recompiled.exe] [--quit-wait 120]
 
 Starts the runtime (default build-win-pgxp/SyphonFilter3_Recompiled.exe on Windows, the native build in
 CLAUDE.md; build-release/SyphonFilter3_Recompiled elsewhere) with --headless, the given BIOS and the disc from game.toml's
 default location, then every few seconds records the frame counter and the game state words found by static
 analysis (scratchpad.md): state 0x80121B88, level index 0x8012E2C4 (u16), variant flag 0x80121B78 (u8).
-Saves a screenshot per sample and the run report, then sends "quit". Exit status 0 only if the runtime
-stayed up for the whole window and the frame counter advanced. This observes the native runtime only;
+Saves a screenshot per sample and the run report, then sends "quit" and gives the runtime --quit-wait seconds to
+exit before terminating it. Exit status 0 only if the runtime stayed up for the whole window, the frame counter
+advanced, the expected state was reached and the runtime quit by itself. This observes the native runtime only;
 the differential test against psx-beetle is a separate step.
 
 The runtime runs with the exe's folder as its working directory, so psx_last_run_report.json lands there.
@@ -88,6 +89,31 @@ def connect(port, proc, deadline):
     return None
 
 
+def stop(proc, quit_wait):
+    """Wait for the runtime to exit after "quit"; terminate, then kill, if it does not. Never raises.
+
+    Returns (exited on its own, seconds to exit or None if it was stopped or is still running). On a loaded PC
+    (the post-push test build runs below normal priority, alongside other builds and runs) the runtime can take
+    well over 15 s to exit after writing its run report: 2026-12-10, c58eee2.
+    """
+    t0 = time.time()
+    try:
+        proc.wait(timeout=quit_wait)
+        return True, round(time.time() - t0, 1)
+    except subprocess.TimeoutExpired:
+        pass
+    for end in (proc.terminate, proc.kill):
+        end()
+        try:
+            proc.wait(timeout=30)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    else:
+        print(f"WARNING: runtime pid {proc.pid} still running after terminate and kill", file=sys.stderr)
+    return False, None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=float, default=90)
@@ -100,6 +126,8 @@ def main():
                     help="extra runtime environment, e.g. PSX_BIOS_HLE=0 for the full LLE BIOS boot")
     ap.add_argument("--expect-state", type=lambda v: int(v, 0), default=4,
                     help="game state (0x80121B88) that must be reached; 4 = title")
+    ap.add_argument("--quit-wait", type=float, default=120,
+                    help="seconds the runtime gets to exit after quit before it is terminated (default %(default)s)")
     a = ap.parse_args()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -110,8 +138,10 @@ def main():
     log = (out / "runtime.log").open("w")
     # Release builds have no automatic TCP listener; PSX_DEBUG_SERVER=1 opts in (runtime.cmake).
     env = {**os.environ, **MUTED, "PSX_DEBUG_SERVER": "1", **dict(kv.split("=", 1) for kv in a.env)}
+    report = exe.parent / "psx_last_run_report.json"
+    report.unlink(missing_ok=True)  # a report left by an earlier run must not pass for this one
     proc = subprocess.Popen(cmd, cwd=exe.parent, stdout=log, stderr=subprocess.STDOUT, env=env)
-    samples, ok = [], False
+    samples, ok, exited, exit_s = [], False, False, None
     try:
         client = connect(a.port, proc, time.time() + 30)
         if client is None:
@@ -138,13 +168,8 @@ def main():
         except (OSError, ConnectionError):
             pass
     finally:
-        try:
-            proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
-            proc.wait(timeout=10)
+        exited, exit_s = stop(proc, a.quit_wait)
         log.close()
-        report = exe.parent / "psx_last_run_report.json"
         rep = {}
         if report.exists():
             shutil.copy(report, out / "psx_last_run_report.json")
@@ -153,7 +178,8 @@ def main():
     states = [s["state"] for s in samples]
     checks = {
         "stayed_up": ok,
-        "clean_quit": rep.get("exit_origin") == "tcp_quit",
+        # The report records the quit; the process must also have exited by itself, not been terminated.
+        "clean_quit": rep.get("exit_origin") == "tcp_quit" and exited,
         "frames_advanced": (rep.get("frame") or 0) > 0,
         f"reached_state_{a.expect_state}": a.expect_state in states,
     }
@@ -161,7 +187,7 @@ def main():
     boot = [ln.strip() for ln in (out / "runtime.log").read_text(errors="replace").splitlines()
             if "bios_backend=" in ln or "bios phase:" in ln]
     print(json.dumps({"checks": checks, "report_frame": rep.get("frame"), "states_seen": sorted(set(states), key=str),
-                      "boot": boot}))
+                      "exit_seconds": exit_s, "boot": boot}))
     print("PASS" if ok else "FAIL", f"({len(samples)} samples, output in {out})")
     return 0 if ok else 1
 
