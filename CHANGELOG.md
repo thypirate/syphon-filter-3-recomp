@@ -40,6 +40,8 @@ launcher.
 - **Less Sony artwork in the project.** The launcher no longer comes with the game's cover. It shows a plain
   placeholder, or your own cover if you put one in `build-release\artwork\SCUS-94640\`. The app icon now uses
   the "3" emblem at every size instead of the cover. The README cover is now a 512 px image.
+- **Sharper Enhanced movie filtering.** Cutscenes and the animated title background use a finer
+  edge-adaptive reconstruction and suppress soft block edges more strongly.
 
 ## [0.10.0] - 2026-12-09
 
