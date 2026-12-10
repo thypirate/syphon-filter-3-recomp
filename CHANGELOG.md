@@ -17,6 +17,9 @@ launcher.
 - **PGXP background order.** Backgrounds preserve the game's draw order, so the sky stays outside the C-5
   cargo bay and distant scenery no longer hides the ground in affected missions. The character depth test still
   sorts held weapons when whole-scene depth is enabled.
+- **Smooth Motion warning on Macs.** With Smooth Motion at 60 fps, macOS printed `GLD_TEXTURE_INDEX_2D is
+  unloadable ... using zero texture` in the log. The frames Smooth Motion adds between the game's own frames left a
+  texture slot empty. They now fill it as the game's frames do. The picture does not change.
 
 ### Changed
 
