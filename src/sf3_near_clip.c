@@ -62,6 +62,7 @@ static Proj project(const struct CPUState* cpu, uint32_t vaddr) {
 }
 
 static uint32_t poly_v1, poly_s2, poly_ptr[4], poly_n, queued_attached;
+void sf3_scene_sub_source(uint32_t packet, unsigned n);
 static void polygon(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     pend_n = 0;
@@ -145,6 +146,7 @@ static void size_test(struct CPUState* cpu, uint32_t pc) {
         return;
     static const uint32_t off[4] = {8, 0x14, 0x20, 0x2C};
     const uint32_t pkt = cpu->gpr[19] - (poly_n == 4 ? 52u : 40u);
+    sf3_scene_sub_source(pkt, poly_n);
     const double h = (uint16_t)cpu->gte_ctrl[26];
     for (unsigned i = 0; i < poly_n; i++) {
         const Proj p = pend_n ? pend[i] : project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));

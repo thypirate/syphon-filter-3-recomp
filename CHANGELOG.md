@@ -27,6 +27,10 @@ launcher.
   disc is still loading. A load now speeds up only while the game is silent, and no game sound is dropped. The
   briefing has sound for almost its whole load, so it now sounds like the original and takes about as long
   (about 4.2 s instead of 2.9 s when starting a new game). The game sees no difference either way.
+- **A helicopter rotor right over the camera turns smoothly.** Smooth Motion's in-between frames showed such a
+  rotor as the next game frame has it, so it stepped at the game's own 20 per second. The game cuts the blades
+  near the camera into pieces at each game frame's angle, and turning those pieces made wedges. The in-between
+  frames now turn the blades' original polygons and clip them at each in-between angle.
 
 ### Changed
 

@@ -87,7 +87,7 @@ static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; }
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint8_t affine, world, sprite; } SrcV; /* nz: projection near
+typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint16_t sz; uint8_t affine, world, sprite, derived; } SrcV; /* nz: projection near
  * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine:
  * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
  * sprite_sort) */
@@ -179,6 +179,7 @@ static SrcV gte_vertex(const struct CPUState* cpu, uint32_t k, uint64_t tok) {
         s.tok = tok ? tok : 1;
         s.p.x = p.x; s.p.y = p.y; s.p.z = p.z;
         s.nz = p.near_z;
+        s.sz = (uint16_t)cpu->gte_data[17 + k];
         if (s_nstage < STAGE_CAP) s_stage[s_nstage++] = s;
     } else s_tag.no_projection++;
     return s;
@@ -352,26 +353,100 @@ typedef struct { int ok, quad; SrcV v[4]; float u[4], v_[4]; } SubCtx;
 static SubCtx s_sub;
 static struct { uint64_t calls, ctx, corners, tagged, unplaced; } s_subs;
 static const uint32_t k_xy[4] = {8, 0x14, 0x20, 0x2C}, k_uv[4] = {0xC, 0x18, 0x24, 0x30};
+
+/* Original packets for Smooth Motion's near spinning groups. The emitted packets can lose every projected
+ * corner, so track their source independently of the vertex tags. The DMA walker sees the same addresses
+ * as the CPU hooks, in the cached RAM alias. */
+#define SUB_SOURCE_CAP 2048u
+#define SUB_PACKET_CAP 16384u
+typedef struct {
+    P3 p[4];
+    float nz;
+    uint32_t grp, rgb[4];
+    uint16_t uv[4], tpage, clut, sz[4];
+    uint8_t n, cmd;
+} SubSource;
+typedef struct { uint32_t addr, gen; uint16_t source; } SubPacket;
+static SubSource s_sub_sources[SUB_SOURCE_CAP];
+static SubPacket s_sub_packets[SUB_PACKET_CAP];
+static uint16_t s_nsub_sources;
+static uint16_t s_sub_source;
+static uint32_t s_sub_gen = 1;
+
+static SubPacket* sub_packet(uint32_t addr, int add) {
+    addr &= 0x1FFFFCu;
+    uint32_t h = hash_addr(addr, SUB_PACKET_CAP);
+    for (unsigned n = 0; n < 32; n++, h = (h + 1) & (SUB_PACKET_CAP - 1)) {
+        SubPacket* p = &s_sub_packets[h];
+        if (p->gen == s_sub_gen && p->addr == addr) return p;
+        if (p->gen != s_sub_gen) {
+            if (!add) return NULL;
+            *p = (SubPacket){.addr = addr, .gen = s_sub_gen};
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static uint16_t sub_source(uint32_t packet, uint32_t cmd, const SrcV v[4], int n) {
+    SubPacket* entry = sub_packet(packet, 1);
+    if (!entry || entry->source) return entry ? entry->source : UINT16_MAX;
+    if (s_nsub_sources >= SUB_SOURCE_CAP) return entry->source = UINT16_MAX;
+    SubSource* source = &s_sub_sources[s_nsub_sources++];
+    *source = (SubSource){.cmd = (uint8_t)cmd};
+    entry->source = s_nsub_sources;
+    for (int k = 0; k < n; k++)
+        if (v[k].grp) { source->grp = v[k].grp; break; }
+    /* This layout is the game's Gouraud-textured triangle/quad. Other packets keep the hold. */
+    if (!source->grp || (cmd & 0xF4u) != 0x34u) return entry->source;
+    for (int k = 0; k < n; k++) {
+        if (!v[k].tok || v[k].derived || v[k].grp != source->grp) return entry->source;
+        source->p[k] = v[k].p;
+        source->sz[k] = v[k].sz;
+        source->rgb[k] = psx_mod_read_word(packet + k_xy[k] - 4) & 0xFFFFFFu;
+        source->uv[k] = psx_mod_read_half(packet + k_uv[k]);
+        source->nz = fmaxf(source->nz, v[k].nz);
+    }
+    source->n = (uint8_t)n;
+    source->tpage = psx_mod_read_half(packet + k_uv[1] + 2);
+    source->clut = psx_mod_read_half(packet + k_uv[0] + 2);
+    return entry->source;
+}
+
+/* The world renderer's deferred size test sees the packet before it is emptied for subdivision. Its
+ * cache corners are original GTE vertices even when the packed words have since been clipped. */
+void sf3_scene_sub_source(uint32_t packet, unsigned n) {
+    if (on()) (void)sub_source(packet, psx_mod_read_word(packet + 4) >> 24, s_face, (int)n);
+}
+
 int sf3_subdiv_corner_placed(struct CPUState* cpu, int i); /* sf3_near_clip.c */
 static int sat_word(uint32_t w) {
     const int32_t x = (int32_t)(w << 21) >> 21, y = (int32_t)(w << 5) >> 21;
     return x == -1024 || x == 1023 || y == -1024 || y == 1023;
 }
 static void sub_call(struct CPUState* cpu, uint32_t a) { /* jal 0x8001FECC / 0x80021588, a0 = source packet */
-    (void)a;
     s_sub.ok = 0;
+    s_sub_source = 0;
     if (!on()) return;
     s_subs.calls++;
     const uint32_t a0 = cpu->gpr[4];
     SubCtx c;
     memset(&c, 0, sizeof c);
-    c.quad = (psx_mod_read_word(a0 + 4) >> 24 & 8) != 0;
-    for (int k = 0; k < (c.quad ? 4 : 3); k++) {
-        if (!bound(a0 + k_xy[k], psx_mod_read_word(a0 + k_xy[k]), &c.v[k])) return;
+    const uint32_t cmd = psx_mod_read_word(a0 + 4) >> 24;
+    c.quad = (cmd & 8) != 0;
+    const int n = c.quad ? 4 : 3;
+    int complete = 1;
+    for (int k = 0; k < n; k++) {
+        if (!bound(a0 + k_xy[k], psx_mod_read_word(a0 + k_xy[k]), &c.v[k])) complete = 0;
         const uint16_t t = psx_mod_read_half(a0 + k_uv[k]);
         c.u[k] = (float)(t & 0xFF);
         c.v_[k] = (float)(t >> 8);
     }
+    const SubPacket* parent = sub_packet(a0, 0);
+    if (parent) s_sub_source = parent->source;
+    else if (a == 0x8001FE78u || a == 0x8001FEA8u) s_sub_source = sub_source(a0, cmd, c.v, n);
+    else s_sub_source = UINT16_MAX;
+    if (!complete) return;
     c.ok = 1;
     s_sub = c;
     s_subs.ctx++;
@@ -415,8 +490,13 @@ static int sub_weights(float u, float v, float w[4]) {
 }
 static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad s3 complete */
     (void)a;
-    if (!on() || !s_sub.ok) return;
+    if (!on()) return;
     const uint32_t s3 = cpu->gpr[19];
+    const SubPacket* parent = sub_packet(cpu->gpr[4], 0);
+    const uint16_t source = parent ? parent->source : s_sub_source;
+    SubPacket* child = sub_packet(s3, 1);
+    if (child) child->source = source ? source : UINT16_MAX;
+    if (!s_sub.ok) return;
     /* The game builds a midpoint as A + ((B - A) >> 1) with a rounding nudge, so two sibling sub-quads put a point
      * they share up to 2 px apart: a new corner's tag includes its sub-quad (the places of its four corners). */
     float wa[4][4];
@@ -467,13 +547,14 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
         d.f[0] = s_sub.v[0].f[0];
         d.f[1] = s_sub.v[0].f[1];
         if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
-        else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; }
+        else if (near) { d.tok = tok; d.p.x = hx; d.p.y = hy; d.p.z = z; d.derived = 1; }
         else {
             d.tok = tok;
             d.p.z = z;
             d.p.x = (float)((int32_t)(word << 21) >> 21) * z;
             d.p.y = (float)((int32_t)(word << 5) >> 21) * z;
             d.affine = 1;
+            d.derived = 1;
         }
         bind(addr, &d);
         s_subs.tagged++;
@@ -497,6 +578,7 @@ typedef struct {
     uint8_t textured;
     uint8_t list, kind;        /* the frame's list it came from (submission order); 1 polygon 2 rect 3 line 4 fill */
     uint16_t pkt;              /* packet index within its list */
+    uint16_t sub_source;       /* original packet of this subdivision, or UINT16_MAX if unknown */
     uint8_t skip;              /* debug: kept for the probe only (the GPU rejects it) */
     uint8_t zero;              /* the game collapsed its corners (no area at ux/uy, before the weld): no pixel */
     uint8_t depth;             /* PSX_PRESENTATION_DEPTH or PSX_PRESENTATION_SCENE_DEPTH */
@@ -538,6 +620,8 @@ typedef struct {
     uint64_t texture;          /* VRAM snapshot version, set on the render thread */
     uint32_t tok_verts, proj_verts, ambiguous, staged;
     uint32_t n_check, n_set, n_semi, n_flat, n_breaks; /* material mix, and how often batching would break */
+    uint16_t nsub_sources;
+    SubSource sub_sources[SUB_SOURCE_CAP];
     Tri tris[MAX_TRIS];
     uint64_t key[MAP_SIZE];
     P3 val[MAP_SIZE];
@@ -746,6 +830,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     const uint32_t cmd = w[0] >> 24;
     const int nv = (cmd & 8) ? 4 : 3, tex = (cmd >> 2) & 1, gour = (cmd >> 4) & 1;
     uint32_t col[4], xy[4], xya[4], uv[4] = {0, 0, 0, 0};
+    const SubPacket* sub = a[0] ? sub_packet(a[0] - 4, 0) : NULL;
     int i = 1;
     col[0] = w[0];
     for (int v = 0; v < nv; v++) {
@@ -827,6 +912,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         Tri* t = new_tri();
         if (!t) return;
         t->addr = a[0];
+        t->sub_source = sub ? sub->source : 0;
         t->band = (uint8_t)band;
         t->gpu_clip = gpu_clip;
         t->sat = (uint8_t)sat;
@@ -1378,7 +1464,11 @@ static struct { uint64_t frames, sealed, snap_refused; } s_cap;
 static void frame_end(struct CPUState* cpu, uint32_t a) {
     (void)cpu;
     (void)a;
-    if (!on() || !s_rec || !s_fill) { s_nstage = s_nderiv = 0; return; }
+    if (!on() || !s_rec || !s_fill) {
+        s_nstage = s_nderiv = s_nsub_sources = s_sub_source = 0;
+        if (++s_sub_gen == 0) s_sub_gen = 1;
+        return;
+    }
     Rec* r = s_fill;
     s_fill = NULL;
     s_list_cur = 0;
@@ -1386,8 +1476,12 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     s_cap.frames++;
     memcpy(s_vcopy_last, s_vcopy, sizeof s_vcopy);
     s_nvcopy_last = s_nvcopy;
+    r->nsub_sources = s_nsub_sources;
+    memcpy(r->sub_sources, s_sub_sources, (size_t)s_nsub_sources * sizeof *s_sub_sources);
     seal(r);
     s_nstage = s_nderiv = 0;
+    s_nsub_sources = s_sub_source = 0;
+    if (++s_sub_gen == 0) s_sub_gen = 1;
     s_nspr_pend = 0;
     r->texture = 0;
     atomic_store(&r->seq, s_seq);
@@ -2102,7 +2196,7 @@ typedef struct {
     double so[3], sn[3], son[3][3]; /* view space: sums of older, newer, older * newer^T */
     double soo, th, err, emax, spread, fx, fy; /* soo: sum of |older|^2 */
     int ok;
-    int near; /* turned in between, it comes beside the camera: drawn as the newer frame has it (spin_near) */
+    int near; /* turned in between, it comes beside the camera and needs original polygons */
     double r[3][3], t[3], u[3], x0[3], tpar;
 } Spin;
 static Spin s_spin[SPIN_CAP];
@@ -2113,10 +2207,13 @@ static int s_spin_far = 1; /* debug: spinf0 / spinf1 (render_pair's far path) */
 static int s_spin_under = 1; /* debug: spinu0 / spinu1 (underlay) */
 static int s_spin_drop = 1; /* debug: spind0 / spind1 (render_pair: untextured pieces the GPU would drop) */
 static int s_spin_word = 1; /* debug: spinw0 / spinw1 (render_pair: the game's own near-plane corners, spin_word) */
-static int s_spin_hold = 1; /* debug: spinh0 / spinh1 (spin_near: a part turning beside the camera is drawn as the
-                             * newer frame has it) */
-static struct { uint64_t fits, spun, verts, clipped, dropped, words, under, near, path[4]; } s_spins; /* path: debug, spinning triangles drawn by
- * render_pair's screen-space path (far), affinely subdivided, from projections, other */
+static int s_spin_hold; /* debug: spinh1 shows the previous near-rotor hold */
+static int s_spin_rebuild = 1; /* debug: spinr0 with spinh0 shows the original turn of the cut pieces */
+static struct {
+    uint64_t fits, spun, verts, clipped, dropped, words, under, near, path[4];
+    uint64_t rebuilt, fallback;
+    double turn[2];
+} s_spins; /* path: screen-space (far), affinely subdivided, from projections, other */
 static Spin* spin_find(uint32_t grp, int add) {
     if (!grp) return NULL;
     uint32_t h = (grp * 2654435761u) & (SPIN_CAP - 1);
@@ -2133,12 +2230,13 @@ static Spin* spin_find(uint32_t grp, int add) {
     }
     return NULL;
 }
-static const Spin* spin_of(const Tri* t) {
-    const Spin* g = s_spin_on ? spin_find(t->grp, 0) : NULL;
+static const Spin* spin_group(uint32_t grp) {
+    const Spin* g = s_spin_on ? spin_find(grp, 0) : NULL;
     return g && g->ok == 1 ? g : NULL;
 }
+static const Spin* spin_of(const Tri* t) { return spin_group(t->grp); }
 static int spin_near(const Tri* t) {
-    const Spin* g = s_spin_hold ? spin_of(t) : NULL;
+    const Spin* g = s_spin_hold || s_spin_rebuild ? spin_of(t) : NULL;
     return g && g->near;
 }
 /* The older frame's projection of a corner (its own triangle's, else the vertex's; not the drawn position), view
@@ -2343,8 +2441,8 @@ static void spin_fit(const Rec* old, const Rec* nw) {
      * paths (turned and clipped at the near plane from their projections, the game's near-plane corners rebuilt,
      * affine subdivision pieces moved in screen space), and they no longer agree: wide grey slabs, wedges with a
      * notch and striped slivers across the top of the screen in every in-between, none in the game frames (also
-     * none with Smooth Motion off, nor in Classic without it). Such a part is drawn in between as the newer frame
-     * has it, at a game frame's rate: when the newer or older frame draws a piece of it beside the camera
+     * none with Smooth Motion off, nor in Classic without it). Rebuild such a part from its original polygons
+     * when the newer or older frame draws a piece of it beside the camera
      * (saturated word, a vertex without projection or far from it, an affine subdivision piece), or a vertex turned
      * by a third or two thirds of the turn comes within twice the near plane. Debug: spinh0 / spinh1. */
     for (int pass = 0; pass < 2; pass++) {
@@ -2469,7 +2567,7 @@ static char lerp_vertex(const Rec* old, const Rec* nw, const Tri* t, int k, doub
  * projection): the homogeneous projection (x*z, y*z, z) is linear in view space, so the polygon is cut at
  * z = near_z by linear interpolation of position, texture coordinates and colour, and drawn as one or two
  * triangles. Without it, a wall passing the camera was drawn in between from the game's clamped screen shape. */
-typedef struct { P3 p; float u, v, c[3]; char how; } ClipV;
+typedef struct { P3 p; float u, v, c[3], sz_bias; char how; } ClipV;
 static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
     int n = 0;
     for (int k = 0; k < 3; k++) {
@@ -2485,6 +2583,7 @@ static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
             c->p.z = nz;
             c->u = a->u + (b->u - a->u) * f;
             c->v = a->v + (b->v - a->v) * f;
+            c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
             for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
             c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
         }
@@ -2521,6 +2620,7 @@ static int clip_box(ClipV* poly, int n, double dx, double dy, double x0, double 
                 c->p.z = a->p.z + (b->p.z - a->p.z) * f;
                 c->u = a->u + (b->u - a->u) * f;
                 c->v = a->v + (b->v - a->v) * f;
+                c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
                 for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
                 c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
             }
@@ -2639,7 +2739,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
             s_spins.under++;
             continue;
         }
-        ClipV cv[3];
+        ClipV cv[3] = {0};
         int ok = 1, behind = 0;
         if (scr) {
             float dxs[3], dys[3], sdx = 0, sdy = 0;
@@ -2787,7 +2887,7 @@ static int gone_cmp(const void* a, const void* b) {
 typedef struct { float x[5], y[5], z[5]; int n; } LatePts;
 /* Points of a triangle (view space): the centroid of its part in front of the camera and halfway to each corner. */
 static int late_points(const P3 tp[3], LatePts* s) {
-    ClipV tv[3], tc[4];
+    ClipV tv[3] = {0}, tc[4];
     memset(tv, 0, sizeof tv);
     for (int k = 0; k < 3; k++) tv[k].p = tp[k];
     const int tn = clip_near(tv, 1.0f, tc);
@@ -2806,7 +2906,7 @@ static int late_points(const P3 tp[3], LatePts* s) {
 }
 /* A triangle (view space) covers one of the points, nearer there or within a tenth of its depth. */
 static int late_covers(const P3 up[3], const LatePts* s) {
-    ClipV cv[3], co[4]; /* its part in front of the camera (a wall beside it reaches behind) */
+    ClipV cv[3] = {0}, co[4]; /* its part in front of the camera (a wall beside it reaches behind) */
     memset(cv, 0, sizeof cv);
     for (int k = 0; k < 3; k++) cv[k].p = up[k];
     const int nv = clip_near(cv, 1.0f, co);
@@ -3253,6 +3353,101 @@ static void fade_color(const Rec* old, const Rec* nw, uint32_t ti, double alpha,
 
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
+/* Turn one original triangle, clip in homogeneous view space, then submit it with the original UVs and colors.
+ * The projection and scene depth use the same turned Z. A validated GTE SZ at the source adds only its
+ * quantization bias, interpolated across newly clipped edges. */
+static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m, uint64_t texture, double alpha,
+                          int ox, int y, uint32_t identity, uint32_t n) {
+    ClipV in[3] = {0}, out[12];
+    float uv[3][2] = {{0}};
+    if (t->textured) {
+        m.texture_version = texture;
+        tri_limits(t, s_persp, &m, uv);
+        m.filter = tri_filter(t);
+    }
+    for (int k = 0; k < 3; k++) {
+        spin_turn(g, &t->p[k], alpha, &in[k].p);
+        in[k].u = uv[k][0];
+        in[k].v = uv[k][1];
+        in[k].how = 'L';
+        vertex_color(t, k, in[k].c);
+        const float bias = t->native_sz[k] - t->p[k].z;
+        if (t->native_sz[k] > 0 && t->native_sz[k] < UINT16_MAX && fabsf(bias) <= 1.0f)
+            in[k].sz_bias = bias;
+    }
+    const int dx = t->dx + ox, dy = t->dy + y;
+    int vertices = clip_near(in, fmaxf(t->near_z, 1.0f), out);
+    vertices = clip_box(out, vertices, dx, dy, m.clip[0] - 1.0, m.clip[2] + 2.0,
+                        m.clip[1] - 1.0, m.clip[3] + 2.0);
+    const int scene_depth = t->depth == PSX_PRESENTATION_SCENE_DEPTH;
+    for (int j = 1; j + 1 < vertices; j++) {
+        const ClipV* corners[3] = {&out[0], &out[j], &out[j + 1]};
+        PsxPresentationTriangle* triangle = &s_out_tri[n];
+        memset(triangle, 0, sizeof *triangle);
+        triangle->identity = identity;
+        triangle->resource = n;
+        triangle->flags = s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+        for (int k = 0; k < 3; k++) {
+            const ClipV* a = corners[k];
+            PsxPresentationDrawVertex* v = &triangle->vertices[k];
+            v->x = a->p.x / a->p.z + dx;
+            v->y = a->p.y / a->p.z + dy;
+            v->reciprocal_z = 1.0f / a->p.z;
+            v->depth = scene_depth ? fmaxf(1.0f, a->p.z + a->sz_bias) : a->p.z;
+            v->uv[0] = a->u;
+            v->uv[1] = a->v;
+            memcpy(v->color, a->c, sizeof a->c);
+            v->color[3] = 1.0f;
+        }
+        emit_depth(triangle, t);
+        s_out_fix[n] = 0;
+        s_out_mat[n++] = m;
+    }
+    return n;
+}
+
+static int spin_has_original(const Rec* frame, const Tri* t, const SubSource* source) {
+    if (source) return source->n >= 3 && (!t->grp || t->grp == source->grp);
+    if (t->sub_source || t->proj != 7 || t->affine || t->near_z <= 0) return 0;
+    for (int k = 0; k < 3; k++)
+        if (!t->tok[k] || spin_derived(frame, t, k)) return 0;
+    return 1;
+}
+
+static uint32_t spin_emit_source(const Spin* spin, const Tri* anchor, const SubSource* source,
+                                 PsxPresentationMaterial m, uint64_t texture, double alpha,
+                                 int ox, int y, uint32_t identity, uint32_t n) {
+    Tri t = *anchor;
+    if (source) {
+        t.near_z = source->nz;
+        t.tracked = 1;
+        m.texpage = source->tpage;
+        m.clut_x = (uint16_t)((source->clut & 0x3Fu) * 16);
+        m.clut_y = (uint16_t)((source->clut >> 6) & 0x1FFu);
+        m.flags |= PSX_PRESENTATION_TEXTURED;
+        m.flags &= ~PSX_PRESENTATION_RAW_TEXTURE;
+        if (source->cmd & 1) m.flags |= PSX_PRESENTATION_RAW_TEXTURE;
+        m.semi = source->cmd & 2 ? (int16_t)((m.texpage >> 5) & 3) : -1;
+    }
+    if (m.semi < 0 && !t.depth && gte_geometry_correction_enabled() && gl_renderer_get_pgxp_depth())
+        t.depth = PSX_PRESENTATION_SCENE_DEPTH;
+    if (!source) return spin_emit(spin, &t, m, texture, alpha, ox, y, identity, n);
+
+    static const unsigned split[2][3] = {{0, 1, 2}, {1, 2, 3}};
+    for (int half = 0; half < (source->n == 4 ? 2 : 1); half++) {
+        for (int k = 0; k < 3; k++) {
+            const unsigned v = split[half][k];
+            t.p[k] = source->p[v];
+            t.native_sz[k] = source->sz[v];
+            t.u[k] = (uint8_t)source->uv[v];
+            t.v[k] = (uint8_t)(source->uv[v] >> 8);
+            t.rgb[k] = source->rgb[v];
+        }
+        n = spin_emit(spin, &t, m, texture, alpha, ox, y, identity, n);
+    }
+    return n;
+}
+
 static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x, int y, int w, int h, int wide_w,
                        int wide_off) {
     uint32_t n = 0, lerped = 0, tokened = 0;
@@ -3296,6 +3491,8 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
     const int depth_on = gl_renderer_get_pgxp_depth() || psx_mod_selective_depth_enabled();
     const int fades = fades_on();
     uint32_t clear_at = UINT32_MAX; /* a fill was seen: the next drawn triangle clears the depth first */
+    uint8_t rebuilt_sub[SUB_SOURCE_CAP] = {0};
+    uint32_t fallback_packet = UINT32_MAX;
     s_dbg_geo[0] = x; s_dbg_geo[1] = y; s_dbg_geo[2] = w; s_dbg_geo[3] = h; s_dbg_geo[4] = wide_w; s_dbg_geo[5] = ox;
     for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
         const Tri* t = &nw->tris[i];
@@ -3315,11 +3512,18 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         while (under_done && s_late_at < s_nlate && s_late[s_late_at].anchor <= i && n + 2 < MAX_TRIS)
             n = underlay(old, nw, frame_alpha, ox, y, cx0, cx1, h, wide_w, n, (int)s_late[s_late_at++].old);
         if (t->ax != nw->ax || t->ay != nw->ay) continue;
-        /* A spinning part turning beside the camera: as the newer frame draws it (spin_near). */
-        const double alpha = spin_near(t) ? 1.0 : frame_alpha;
+        const SubSource* source = t->sub_source && t->sub_source <= nw->nsub_sources
+                                      ? &nw->sub_sources[t->sub_source - 1]
+                                      : NULL;
+        const Spin* spin = s_spin_rebuild && !s_spin_hold ? spin_group(source && source->grp ? source->grp : t->grp) : NULL;
+        const int rebuild = spin && spin->near;
+        const int original = rebuild && spin_has_original(nw, t, source);
+        /* Missing source geometry keeps the existing hold. A zero-area game packet can still carry a source
+         * polygon that turns back into view, so test the source before applying the endpoint's cull. */
+        const double alpha = rebuild || spin_near(t) ? 1.0 : frame_alpha;
         /* A packet whose corners the game collapsed onto a line or a point (a hidden polygon) covers nothing on
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
-        if (t->zero) continue;
+        if (t->zero && (!original || n + 14 > MAX_TRIS)) continue;
         PsxPresentationMaterial m = t->m;
         const int band = wide_w > 0 && t->band ? widened(t, w, h) : 0; /* the sides it widens to */
         /* Draw area relative -> the display region, clipped to it. Native-wide draws past the draw area's x range
@@ -3335,6 +3539,18 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         if (c3 > y + h - 1) c3 = y + h - 1;
         if (c2 < c0 || c3 < c1) continue;
         m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        if (original && n + 14 <= MAX_TRIS) {
+            if (source && rebuilt_sub[t->sub_source - 1]) continue;
+            if (source) rebuilt_sub[t->sub_source - 1] = 1;
+            n = spin_emit_source(spin, t, source, m, nw->texture, frame_alpha, ox, y, i, n);
+            s_spins.rebuilt++;
+            s_spins.turn[frame_alpha >= 0.5] = spin->th * frame_alpha * 57.29578;
+            continue;
+        }
+        if (rebuild && fallback_packet != t->addr) {
+            fallback_packet = t->addr;
+            s_spins.fallback++;
+        }
         /* As the native frames: affine with perspective texturing off, a vertex without projection, or a polygon the
          * GPU textures affinely because a corner word lost its projection's depth (gpu_persp; the near-clip path,
          * sat, draws from the projection). Perspective there, the in-betweens slid the texture against the game
@@ -3477,7 +3693,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
             if (!(t->proj >> k & 1) && !spin_word(sg, t, k, &sw[k])) sg = NULL;
         if (sg) s_spins.words++;
         if ((t->proj == 7 || sg) && t->near_z > 0) {
-            ClipV cv[3], co[12];
+            ClipV cv[3] = {0}, co[12];
             int behind = 0;
             for (int k = 0; k < 3; k++) {
                 if (t->proj >> k & 1) cv[k].how = lerp_vertex(old, nw, t, k, alpha, &cv[k].p);
@@ -4110,8 +4326,9 @@ static int command(const char* args, char* reply, int cap) {
         for (uint32_t i = 0; i < r->ntris; i++) {
             const Tri* t = &r->tris[i];
             if (t->grp != grp || t->ax != r->ax || t->ay != r->ay) continue;
-            fprintf(f, "tri %u tex %u pkt %u proj %u zero %u tp %03X rgb %06X far %u gpuclip %u sat %u nz %.1f\n", i, t->textured, t->pkt, t->proj, t->zero,
-                    t->m.texpage, t->rgb[0], t->far, t->gpu_clip, t->sat, (double)t->near_z);
+            fprintf(f, "tri %u tex %u pkt %u proj %u zero %u tp %03X rgb %06X far %u gpuclip %u sat %u nz %.1f source %u\n",
+                    i, t->textured, t->pkt, t->proj, t->zero, t->m.texpage, t->rgb[0], t->far, t->gpu_clip,
+                    t->sat, (double)t->near_z, t->sub_source);
             for (int k = 0; k < 3; k++) {
                 P3 qq = {0, 0, 0};
                 const char hw = t->tok[k] ? old_vertex(old, r, t, t->tok[k], &t->p[k], (t->world >> k) & 1, &qq) : 'P';
@@ -4133,16 +4350,21 @@ static int command(const char* args, char* reply, int cap) {
     if (args && (!strcmp(args, "spinu0") || !strcmp(args, "spinu1"))) s_spin_under = args[5] == '1';
     if (args && (!strcmp(args, "spind0") || !strcmp(args, "spind1"))) s_spin_drop = args[5] == '1';
     if (args && (!strcmp(args, "spinw0") || !strcmp(args, "spinw1"))) s_spin_word = args[5] == '1';
+    if (args && (!strcmp(args, "spinr0") || !strcmp(args, "spinr1"))) s_spin_rebuild = args[5] == '1';
     if (args && !strncmp(args, "spin", 4) && (!args[4] || ((args[4] == '0' || args[4] == '1') && !args[5]) ||
-                                              ((args[4] == 'f' || args[4] == 'u' || args[4] == 'd' || args[4] == 'w' || args[4] == 'h') && (args[5] == '0' || args[5] == '1') && !args[6]))) {
+                                              ((args[4] == 'f' || args[4] == 'u' || args[4] == 'd' || args[4] == 'w' || args[4] == 'h' || args[4] == 'r') &&
+                                               (args[5] == '0' || args[5] == '1') && !args[6]))) {
         /* spinning parts (spin_fit): the last pair's drawing calls with a fitted motion, largest first */
         if (args[4] == '0' || args[4] == '1') s_spin_on = args[4] == '1';
         if (args[4] == 'h') s_spin_hold = args[5] == '1';
-        int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"far\":%d,\"under_skip\":%d,\"fits\":%llu,\"spun\":%llu,\"verts\":%llu,\"clipped\":%llu,\"drop\":%d,\"dropped\":%llu,\"word\":%d,\"words\":%llu,\"under\":%llu,\"hold\":%d,\"near\":%llu,\"path\":\"%llu %llu %llu %llu\",\"groups\":%u,\"g\":[",
+        int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"far\":%d,\"under_skip\":%d,\"fits\":%llu,\"spun\":%llu,\"verts\":%llu,\"clipped\":%llu,\"drop\":%d,\"dropped\":%llu,\"word\":%d,\"words\":%llu,\"under\":%llu,\"hold\":%d,\"near\":%llu,\"path\":\"%llu %llu %llu %llu\",\"groups\":%u,"
+                         "\"rebuild\":%d,\"rebuilt\":%llu,\"fallback\":%llu,\"turn_deg\":[%.2f,%.2f],\"g\":[",
                          s_spin_on, s_spin_far, s_spin_under, (unsigned long long)s_spins.fits, (unsigned long long)s_spins.spun,
                          (unsigned long long)s_spins.verts, (unsigned long long)s_spins.clipped, s_spin_drop, (unsigned long long)s_spins.dropped, s_spin_word, (unsigned long long)s_spins.words, (unsigned long long)s_spins.under, s_spin_hold, (unsigned long long)s_spins.near, (unsigned long long)s_spins.path[0],
                          (unsigned long long)s_spins.path[1], (unsigned long long)s_spins.path[2],
-                         (unsigned long long)s_spins.path[3], s_nspin);
+                         (unsigned long long)s_spins.path[3], s_nspin, s_spin_rebuild,
+                         (unsigned long long)s_spins.rebuilt, (unsigned long long)s_spins.fallback,
+                         s_spins.turn[0], s_spins.turn[1]);
         uint8_t done[SPIN_CAP] = {0};
         for (int c = 0; c < 12 && o < cap - 120; c++) {
             int best = -1;
