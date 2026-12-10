@@ -1,14 +1,16 @@
 """Boot smoke test: launch the recompiled runtime headless and watch it through the debug server.
 
 Usage (from the repo root):
-  python3 scripts/smoke_boot.py [--seconds 90] [--bios bios/SCPH1001.BIN] [--port 4370] [--out analysis/smoke]
+  python3 scripts/smoke_boot.py [--seconds 90] [--max-seconds 600] [--bios bios/SCPH1001.BIN] [--port 4370]
+                                [--out analysis/smoke]
                                 [--exe build-win-pgxp/SyphonFilter3_Recompiled.exe] [--quit-wait 120]
 
 Starts the runtime (default build-win-pgxp/SyphonFilter3_Recompiled.exe on Windows, the native build in
 CLAUDE.md; build-release/SyphonFilter3_Recompiled elsewhere) with --headless, the given BIOS and the disc from game.toml's
 default location, then every few seconds records the frame counter and the game state words found by static
 analysis (scratchpad.md): state 0x80121B88, level index 0x8012E2C4 (u16), variant flag 0x80121B78 (u8).
-Saves a screenshot per sample and the run report, then sends "quit" and gives the runtime --quit-wait seconds to
+The window is --seconds long; if the expected state has not been seen by then (a slow, loaded PC), watching goes on
+until it is, up to --max-seconds. Saves a screenshot per sample and the run report, then sends "quit" and gives the runtime --quit-wait seconds to
 exit before terminating it. Exit status 0 only if the runtime stayed up for the whole window, the frame counter
 advanced, the expected state was reached and the runtime quit by itself. This observes the native runtime only;
 the differential test against psx-beetle is a separate step.
@@ -117,6 +119,10 @@ def stop(proc, quit_wait):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=float, default=90)
+    ap.add_argument("--max-seconds", type=float, default=600,
+                    help="keep watching past --seconds until --expect-state is seen, up to this many seconds: the "
+                         "title is a number of game frames away, and a loaded PC runs fewer per second "
+                         "(default %(default)s)")
     ap.add_argument("--interval", type=float, default=10)
     ap.add_argument("--bios", type=Path, default=ROOT / "bios" / "SCPH1001.BIN")
     ap.add_argument("--port", type=int, default=4370)
@@ -148,8 +154,24 @@ def main():
             print("FAIL: debug server never answered", file=sys.stderr)
             return 1
         print("bios_info:", json.dumps(client.call("bios_info"))[:300])
-        start = time.time()
-        while time.time() - start < a.seconds:
+        start, extended = time.time(), False
+
+        def watching():
+            nonlocal extended
+            elapsed = time.time() - start
+            if elapsed < a.seconds:
+                return True
+            if a.expect_state in {s["state"] for s in samples}:
+                return False
+            if elapsed >= a.max_seconds:
+                print(f"state {a.expect_state} not seen within {a.max_seconds:.0f}s")
+                return False
+            if not extended:
+                extended = True
+                print(f"state {a.expect_state} not seen after {a.seconds:.0f}s; watching up to {a.max_seconds:.0f}s")
+            return True
+
+        while watching():
             if proc.poll() is not None:
                 print(f"FAIL: runtime exited with {proc.returncode} at {time.time() - start:.0f}s")
                 break
