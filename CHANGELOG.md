@@ -20,6 +20,13 @@ launcher.
 - **Smooth Motion warning on Macs.** With Smooth Motion at 60 fps, macOS printed `GLD_TEXTURE_INDEX_2D is
   unloadable ... using zero texture` in the log. The frames Smooth Motion adds between the game's own frames left a
   texture slot empty. They now fill it as the game's frames do. The picture does not change.
+- **Briefing loading bar stutter.** With Fast Mission Loads, the briefing's loading bar moved in jumps about
+  twice a second. The screen now updates at the display rate during the load, so the bar fills smoothly.
+- **Briefing sound with Fast Mission Loads.** The briefing's loading bar filled in silence, then the music started
+  part-way in. On the original, typing sounds play as soon as the briefing appears and the music starts while the
+  disc is still loading. A load now speeds up only while the game is silent, and no game sound is dropped. The
+  briefing has sound for almost its whole load, so it now sounds like the original and takes about as long
+  (about 4.2 s instead of 2.9 s when starting a new game). The game sees no difference either way.
 
 ### Changed
 
