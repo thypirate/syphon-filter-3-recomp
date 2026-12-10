@@ -108,8 +108,8 @@ psxrecomp_add_game_runtime(psx-runtime
     WINDOW_TITLE "SyphonFilter3 Recompiled"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS 2
-    # The store cover, unedited, scaled to 512 px (assets/ICON_SOURCE.md).
-    LAUNCHER_BOXART "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/boxart.tga"
+    # No LAUNCHER_BOXART: the launcher ships no cover art. Players can add their own in
+    # build-release/artwork/SCUS-94640/ (assets/ICON_SOURCE.md).
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
     # Committed game C (psxrecomp_cli.py generate; git add generated). Release
     # CI configures with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without

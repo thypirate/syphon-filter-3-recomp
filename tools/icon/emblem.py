@@ -1,9 +1,8 @@
-"""Build the SF3 emblem master (1024px) from the official logo + cover art.
-usage: emblem.py COVER LOGO OUTDIR"""
+"""Build the SF3 emblem masters (1024px) from the official logo.
+usage: emblem.py LOGO OUTDIR"""
 import sys, colorsys
 from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageEnhance
-cover_p, logo_p, outdir = sys.argv[1:4]
-cover = Image.open(cover_p).convert("RGBA")
+logo_p, outdir = sys.argv[1:3]
 logo = Image.open(logo_p).convert("RGBA")
 N = 1024
 R = 0.19
@@ -40,27 +39,17 @@ scale = (N * 0.80) / (h - 2 * PAD)
 three = three.resize((int(w * scale), int(h * scale)), Image.LANCZOS)
 tmask = three.getchannel("A")
 
-def background(kind):
-    if kind == "navy":
-        bg = Image.new("RGBA", (N, N), (8, 12, 18, 255))
-        g = Image.new("L", (N, N), 0)
-        ImageDraw.Draw(g).ellipse((N * .1, N * .1, N * .9, N * .9), fill=150)
-        g = g.filter(ImageFilter.GaussianBlur(N * .12))
-        tint = Image.new("RGBA", (N, N), (20, 70, 40, 255)); tint.putalpha(g)
-        bg.alpha_composite(tint)
-        return bg
-    # cover: crop around the scene, blur + darken so it stays behind the mark
-    c = cover.crop((40, 60, 1000, 1020)).resize((N, N), Image.LANCZOS)
-    c = c.filter(ImageFilter.GaussianBlur(N * .006))
-    c = ImageEnhance.Brightness(c).enhance(0.42)
-    vign = Image.new("L", (N, N), 0)
-    ImageDraw.Draw(vign).ellipse((-N * .2, -N * .2, N * 1.2, N * 1.2), fill=255)
-    vign = vign.filter(ImageFilter.GaussianBlur(N * .15))
-    dark = Image.new("RGBA", (N, N), (6, 9, 14, 255))
-    return Image.composite(c, dark, vign)
+def background():
+    bg = Image.new("RGBA", (N, N), (8, 12, 18, 255))
+    g = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(g).ellipse((N * .1, N * .1, N * .9, N * .9), fill=150)
+    g = g.filter(ImageFilter.GaussianBlur(N * .12))
+    tint = Image.new("RGBA", (N, N), (20, 70, 40, 255)); tint.putalpha(g)
+    bg.alpha_composite(tint)
+    return bg
 
-for kind in ("navy", "cover", "small"):
-    img = background("navy" if kind == "small" else kind)
+for kind in ("navy", "small"):
+    img = background()
     ox, oy = (N - three.width) // 2, (N - three.height) // 2
     glow = Image.new("RGBA", three.size, (70, 255, 80, 0))
     glow.putalpha(ImageEnhance.Brightness(tmask.filter(ImageFilter.GaussianBlur(N * .03))).enhance(1.0))

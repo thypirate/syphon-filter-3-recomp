@@ -91,6 +91,9 @@ from your own disc. No game code, disc data or BIOS dump is included.
 The defaults are 1440p, 16:9 and Smooth Motion at 60 fps. Every option is in the launcher's Settings and Mods
 pages; `HOW_TO_RUN.txt` in `build-release` describes them.
 
+The launcher comes with no cover art. To show your own, put a PNG, JPG or TGA image in
+`build-release\artwork\SCUS-94640\`. A file with `front` in its name is shown first.
+
 
 ## Quick start 
 

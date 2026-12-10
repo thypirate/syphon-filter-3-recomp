@@ -23,6 +23,9 @@ launcher.
 - **Whole-scene PGXP depth is the Smooth default.** Generated Smooth Motion frames use the same scene-depth
   tolerance and character depth pass as native frames. Background ordering also works with the Smooth Motion
   mod disabled. The PGXP depth buffer switch remains in Settings, and Classic uses the original draw order.
+- **Less Sony artwork in the project.** The launcher no longer comes with the game's cover. It shows a plain
+  placeholder, or your own cover if you put one in `build-release\artwork\SCUS-94640\`. The app icon now uses
+  the "3" emblem at every size instead of the cover. The README cover is now a 512 px image.
 
 ## [0.10.0] - 2026-12-09
 

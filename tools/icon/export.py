@@ -1,17 +1,16 @@
-"""Write the app icon files from the emblem masters and the store cover.
+"""Write the app icon files from the emblem masters.
 
-usage: export.py NAVY_MASTER SMALL_MASTER COVER ASSETS_DIR PREVIEW_PNG
+usage: export.py NAVY_MASTER SMALL_MASTER ASSETS_DIR PREVIEW_PNG
 
 NAVY_MASTER and SMALL_MASTER come from emblem.py (emblem_navy.png, emblem_small.png).
-COVER is the 1024 px square store cover (see assets/ICON_SOURCE.md).
 
-Size mix: 16-24 px bold emblem, 32-64 px emblem, 128 px and up the cover art in the
-same rounded dark tile with the green rim. psxrecomp.png (window icon, AppImage icon)
-is the 512 px cover tile; psxrecomp.svg wraps a 256 px cover tile.
+Size mix: 16-24 px bold emblem, 32 px and up the emblem. No cover art is used.
+psxrecomp.png (window icon, AppImage icon) is the 512 px emblem; psxrecomp.svg wraps
+a 256 px emblem.
 
 File size (run with: uv run --with pillow --with imagequant python -I export.py ...):
 - psxrecomp.png: 256-colour palette PNG with full alpha, quantised by libimagequant with
-  dithering (the lossless 512 px tile is ~530 KB).
+  dithering.
 - psxrecomp.ico: hand-written so each entry takes the smaller of 32-bit PNG and 32-bit
   BMP. 16-64 px are lossless. 128 and 256 px stay 32-bit RGBA PNG (the safest form for
   Windows) with each colour channel rounded to a multiple of POSTER_STEP (alpha untouched,
@@ -19,64 +18,16 @@ File size (run with: uv run --with pillow --with imagequant python -I export.py 
 - psxrecomp.svg: embeds the 256 px tile as the same palette PNG as psxrecomp.png.
 """
 import sys, base64, io, struct
-from PIL import Image, ImageDraw, ImageChops, ImageFilter
+from PIL import Image
 import imagequant
 
 navy = Image.open(sys.argv[1]).convert("RGBA")
 small = Image.open(sys.argv[2]).convert("RGBA")
-cover_src = Image.open(sys.argv[3]).convert("RGBA")
-assets, preview = sys.argv[4], sys.argv[5]
-
-N = 1024
-R = 0.19  # corner radius as a fraction of the side; matches emblem.py
-
-
-RIM = (80, 220, 90)  # same green and alpha as emblem.py's rim
-SS = 4               # supersampling factor for the cover frame
-
-
-def _ring(size, inset, width, radius, alpha):
-    """A rounded-rectangle outline as an L mask (coordinates already scaled)."""
-    m = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(m).rounded_rectangle((inset, inset, size - 1 - inset, size - 1 - inset),
-                                        radius=radius, outline=alpha, width=width)
-    return m
-
-
-def cover_tile():
-    # The cover is already square: trim a thin border so the key art (Gabe, Lian and
-    # the logo) fills the tile, then frame it like the emblem. No squashing.
-    # The frame and the rounded mask are drawn at SS x and downscaled with LANCZOS so
-    # every edge is anti-aliased; the rim feathers into the art instead of a hard line.
-    M = N * SS
-    side = cover_src.width
-    m = int(side * 0.03)
-    art = cover_src.crop((m, m, side - m, side - m)).resize((M, M), Image.LANCZOS)
-    tile = Image.new("RGBA", (M, M), (8, 12, 18, 255))
-    tile.alpha_composite(art)
-    rad = lambda inset: int(N * R * SS) - inset
-
-    # soft dark shade just inside the rim (separates it from bright art), blurred
-    shade = _ring(M, 14 * SS, 22 * SS, rad(14 * SS), 110).filter(ImageFilter.GaussianBlur(9 * SS))
-    tile.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (M, M), 0)] * 3, shade)))
-    # green glow feathering inward from the rim
-    glow = _ring(M, 6 * SS, 26 * SS, rad(6 * SS), 120).filter(ImageFilter.GaussianBlur(11 * SS))
-    tile.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (M, M), c) for c in RIM], glow)))
-    # the rim itself, crisp but anti-aliased by the downscale
-    rim = _ring(M, 6 * SS, 12 * SS, rad(6 * SS), 200)
-    tile.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (M, M), c) for c in RIM], rim)))
-
-    mask = Image.new("L", (M, M), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, M - 1, M - 1), radius=rad(0), fill=255)
-    tile.putalpha(ImageChops.multiply(tile.getchannel("A"), mask))
-    return tile.resize((N, N), Image.LANCZOS)
-
-
-cover = cover_tile()
+assets, preview = sys.argv[3], sys.argv[4]
 
 
 def at(n):
-    src = small if n <= 24 else navy if n <= 64 else cover
+    src = small if n <= 24 else navy
     return src.resize((n, n), Image.LANCZOS)
 
 
