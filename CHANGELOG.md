@@ -10,7 +10,7 @@ before v0.4.8 are grouped by the date they landed, newest first.
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-10
 
 ### Fixed
 
