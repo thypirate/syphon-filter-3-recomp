@@ -19,8 +19,9 @@ static int sf3_briefing_load(void) {
 }
 
 static void sf3_fast_loading_activate(void) {
-    /* 64x is past what any host reaches; the host is the limit. Above 1x the runtime also discards the
-     * accelerated host audio for the window, so the briefing music does not play sped up. */
+    /* 64x is past what any host reaches; the host is the limit. The runtime speeds a load up only while the
+     * game is silent, so the briefing's typing sounds and music play as on the original: on the briefing that
+     * is almost the whole load, which then runs at normal speed. */
     if (psx_mod_set_load_acceleration(64u, 0u))
         psx_mod_set_load_predicate(sf3_briefing_load);
 }

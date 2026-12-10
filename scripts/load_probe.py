@@ -70,12 +70,18 @@ def name_profile(prof, exe, top):
     return [[round(100.0 * n / total, 1), k] for k, n in sorted(per.items(), key=lambda kv: -kv[1])[:top]]
 
 
+STATE_LOG = []  # [wall ms, state] at each change of the game state
+
+
 def state(port):
     """Game state word, or None while the debug server is too busy to answer (boot runs unpaced)."""
     try:
-        return read_u32(port, STATE)
+        v = read_u32(port, STATE)
     except OSError:
         return None
+    if not STATE_LOG or STATE_LOG[-1][1] != v:
+        STATE_LOG.append([int(time.time() * 1000), v])
+    return v
 
 
 def pct(values, p):
@@ -117,16 +123,22 @@ def run(a, out):
                 return call(a.port, "ping", timeout=2).get("ok")
             except OSError:
                 return None
-        if not wait_for(up, 30):
+        if not wait_for(up, 120):
             raise RuntimeError("debug server never answered")
         if a.no_turbo:  # the load at normal speed, for comparison
             call(a.port, "turbo_loads", n=0)
         if not wait_for(lambda: state(a.port) == TITLE, 90):
             raise RuntimeError("title (state 4) not reached in 90 s")
         end = time.time() + 120
+        started = False
         while state(a.port) != BRIEFING:
             if time.time() > end:
                 raise RuntimeError("briefing (state 1) not reached in 120 s")
+            # --watch: once the new game is loading (state 3), stop pressing so the cutscene plays out.
+            started = started or (a.watch and state(a.port) == 3)
+            if started:
+                time.sleep(0.1)
+                continue
             call(a.port, "set_input", buttons=CROSS)
             time.sleep(0.2)
             call(a.port, "clear_input")
@@ -134,6 +146,7 @@ def run(a, out):
             while time.time() < t and state(a.port) != BRIEFING:
                 time.sleep(0.05)
         info["briefing_ms"] = call(a.port, "gl_present_ring", n=1).get("now_ms")
+        info["state_log"] = STATE_LOG
         poll()
         quiet_since, seen = time.time(), len(edges)
         end = time.time() + 30
@@ -145,12 +158,33 @@ def run(a, out):
             elif time.time() - quiet_since >= a.idle:
                 break
         info["turbo_frames"] = call(a.port, "turbo_loads").get("turbo_frames")
+        info["audio_sink"] = call(a.port, "turbo_audio_sink")
         # Where the host time goes while the bar fills: the always-on sampler over the briefing's guest frames.
         t0 = info["briefing_ms"]
         fr = [e["frame"] for e in edges.values() if e["host_ms"] >= t0 - 50]
         if fr:
             info["profile_frames"] = [min(fr), max(fr)]
             info["profile"] = call_all(a.port, "host_profile", frame_lo=min(fr), frame_hi=max(fr), top=400)
+        if a.leave:
+            # Let the briefing music play, press Cross to start the mission, and keep recording the hand-over.
+            time.sleep(a.leave)
+            info["leave_ms"] = call(a.port, "gl_present_ring", n=1).get("now_ms")
+            call(a.port, "set_input", buttons=CROSS)
+            time.sleep(0.2)
+            call(a.port, "clear_input")
+            t = time.time() + a.after
+            while time.time() < t:
+                time.sleep(0.5)
+                poll()
+        if a.audio:
+            # What the speakers got (T3, written by the device callback, so its end is "now" in wall time)
+            # and what the SPU made (T1), as WAVs for the load and the seconds around it.
+            info["audio_now_ms"] = call(a.port, "gl_present_ring", n=1).get("now_ms")
+            for tap, name in ((2, "host"), (0, "spu")):
+                r = call(a.port, "audio_wav", tap=tap, path=str((out / f"{name}.wav").resolve()),
+                          start=-1, count=str(44100 * a.audio))
+                info[f"audio_{name}"] = r
+            info["audio_events"] = call_all(a.port, "audio_events", count=8192).get("events")
         info["state_at_end"] = state(a.port)
         try:
             call(a.port, "quit", timeout=3)
@@ -165,7 +199,9 @@ def run(a, out):
         shutil.rmtree(cards, ignore_errors=True)
 
     t0 = info["briefing_ms"]
-    ev = [edges[k] for k in sorted(edges) if edges[k]["host_ms"] >= t0 - 50]
+    t_end = info.get("leave_ms", 1 << 62)
+    ev = [edges[k] for k in sorted(edges) if t0 - 50 <= edges[k]["host_ms"] < t_end]
+    info["edges_after_leave"] = [edges[k] for k in sorted(edges) if edges[k]["host_ms"] >= t_end]
     # The load: from the briefing appearing to the last edge (load and speed-up off: the bar is full then).
     w0 = t0
     w1 = ev[-1]["host_ms"] if ev else max(v[1] for v in presents.values())
@@ -208,6 +244,12 @@ def main():
     ap.add_argument("--port", type=int, default=4371)
     ap.add_argument("--hidden", action="store_true", help="hidden window (default: visible, as a player sees it)")
     ap.add_argument("--env", action="append", default=[], metavar="K=V")
+    ap.add_argument("--audio", type=int, default=0, metavar="SECONDS",
+                    help="dump the last SECONDS of speaker (host.wav) and SPU (spu.wav) audio, plus audio_events")
+    ap.add_argument("--leave", type=float, default=0, metavar="SECONDS",
+                    help="after the load, wait SECONDS (briefing music), press Cross and keep recording --after s")
+    ap.add_argument("--after", type=float, default=6.0)
+    ap.add_argument("--watch", action="store_true", help="stop pressing once the new game loads: watch the cutscene")
     ap.add_argument("--top", type=int, default=25, help="host functions to list from the sampler (0: none)")
     ap.add_argument("--no-turbo", action="store_true", help="switch Fast Loading off at start (turbo_loads n=0)")
     ap.add_argument("--label", default="probe")
