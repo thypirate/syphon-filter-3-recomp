@@ -849,9 +849,9 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
     static const int tris[2][3] = {{0, 1, 2}, {1, 2, 3}};
     /* Native-wide widens an axis-aligned flat quad spanning the display (fades, letterbox bars; gpu.c
      * gp0_exec_mono_quad): mark it, the extent test needs the display size (render_pair). */
-    /* With the near-clip mod the GPU draws a packet from its projection (clipped at the near plane, no size limit)
-     * when a vertex word saturated or the packet exceeds the size limit; otherwise it draws the words (or their
-     * precise positions), however near a vertex is. */
+    /* Match the native draw path for saturated, oversize and explicitly
+     * marked near-clip packets. Reconstruct the same projections for the
+     * in-between frames. */
     int sat = 0;
     int32_t pxs[4], pys[4];
     for (int v = 0; v < nv; v++) {
@@ -869,8 +869,16 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
      * sampled) while the game frames drew it clipped and filtered: the wall flickered at 20 Hz. */
     PGXPProjection lp[4];
     if (!tex) sat = 0;
-    for (int v = 0; v < nv && sat; v++)
-        if (!xya[v] || !pgxp_load_projection(xya[v], xy[v], &lp[v])) sat = 0;
+    const int marked = !sat && tex && xya[0] && psx_mod_near_clip_enabled() &&
+        psx_mod_pgxp_wide_projection_marked(xya[0], xy[0]);
+    int projections = sat || marked;
+    int near_marked = 0;
+    for (int v = 0; v < nv && projections; v++) {
+        projections = xya[v] && pgxp_load_projection(xya[v], xy[v], &lp[v]);
+        if (projections && lp[v].z < lp[v].near_z)
+            near_marked = 1;
+    }
+    sat = projections && (sat || near_marked);
     const uint8_t gpu_clip = (uint8_t)(!psx_mod_near_clip_enabled() || sat);
     int band = 0;
     if (nv == 4 && !tex && !gour) {

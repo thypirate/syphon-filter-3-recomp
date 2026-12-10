@@ -1,16 +1,16 @@
 /* Syphon Filter 3: widescreen view.
  *
  * Widescreen is mod-owned in PSXRecomp: a title package selects the display aspect at activation. This one reads
- * the package's "aspect" option (launcher: Mods > Widescreen > Aspect ratio, "4_3" or "16_9"); SF3_WIDESCREEN
- * ("16:9", "4:3") overrides it for a test run. Wider values are capped at 16:9; 4:3 keeps the original view.
+ * the package's aspect option. Fit to window starts at 16:9 and adapts from 4:3 to 21:9.
+ * SF3_WIDESCREEN sets a fixed aspect for testing, capped at 21:9.
  * The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
  * (menus, briefings and FMV stay 4:3), and [widescreen.cull] bias_sites widens the renderer's off-screen vertex
  * test (0x8001E8C4) by the revealed margin. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "mod_plugins.h"
 #include "cpu_state.h"
-#include "gpu.h"
 
 /* FUN_8001e07c's per-cell test projects each cell's bounding corners and skips the cell when every corner in
  * depth range lies beyond |SX| > $a1 on the same side (0x8001E42C..0x8001E580). $a1 is computed at run time
@@ -21,7 +21,7 @@
 #define SF3_CELL_BOUND_WORD 0x3C028012u   /* lui $v0, 0x8012 */
 static void sf3_widen_cell_bound(struct CPUState* cpu, uint32_t address) {
     (void)address;
-    cpu->gpr[5] += (uint32_t)psx_ws_x_margin();
+    cpu->gpr[5] += (uint32_t)psx_mod_widescreen_x_margin();
 }
 
 
@@ -40,30 +40,35 @@ static const uint32_t sf3_origin_test_pcs[] = { 0x8001AE1Cu, 0x80018D08u, 0x8009
  * the margin, so it is subdivided as it would be on the 4:3 screen. */
 static void sf3_widen_size_right(struct CPUState* cpu, uint32_t address) {
     (void)address;
-    cpu->gpr[14] -= (uint32_t)psx_ws_x_margin();
+    cpu->gpr[14] -= (uint32_t)psx_mod_widescreen_x_margin();
 }
 static void sf3_widen_size_left(struct CPUState* cpu, uint32_t address) {
     (void)address;
-    cpu->gpr[14] += (uint32_t)psx_ws_x_margin();
+    cpu->gpr[14] += (uint32_t)psx_mod_widescreen_x_margin();
 }
 
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
+    int adaptive = 0;
     if (aspect && *aspect) {
         if (sscanf(aspect, "%u:%u", &num, &den) != 2) return;
     } else {
         char choice[16];
-        if (!psx_mod_current_option_value("aspect", choice, sizeof choice) ||
-            sscanf(choice, "%u_%u", &num, &den) != 2)
+        if (!psx_mod_current_option_value("aspect", choice, sizeof choice)) return;
+        adaptive = strcmp(choice, "fit") == 0;
+        if (adaptive) {
+            num = 16;
+            den = 9;
+        } else if (sscanf(choice, "%u_%u", &num, &den) != 2) {
             return;
+        }
     }
     if (!num || !den) return;
-    if (num * 3u == den * 4u) return;   /* 4:3 is the original view */
-    /* Wider than 16:9 shows room geometry SF3's 4:3 room visibility never draws (black holes behind stairwell
-     * walls at 21:9), so the view is capped at 16:9. */
-    if (num * 9u > den * 16u) { num = 16u; den = 9u; }
+    if ((uint64_t)num * 3u == (uint64_t)den * 4u) return;   /* 4:3 is the original view */
+    if ((uint64_t)num * 9u > (uint64_t)den * 21u) { num = 21u; den = 9u; }
     if (!psx_mod_set_fixed_display_aspect(num, den)) return;
+    if (adaptive) (void)psx_mod_set_adaptive_display_aspect(21u, 9u);
     /* In-engine cutscenes draw their letterbox as two opaque black quads spanning -192..192 (the full 4:3
      * width at the centred draw offset); widen them over the revealed margins. The photo view's viewfinder side
      * masks (subtractive quads from past the screen edge to its window) are continued to the wide edges too. */

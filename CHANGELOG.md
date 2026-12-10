@@ -12,6 +12,11 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- **Ultrawide gameplay.** The Widescreen mod can fit the window up to 21:9.
+  At 16:9 and wider, near-wall drawing restores wall pieces on the Tokyo hotel stairs.
+
 ### Fixed
 
 - **PGXP background order.** Backgrounds preserve the game's draw order, so the sky stays outside the C-5
