@@ -50,6 +50,10 @@ python3 -I scripts/eq_gate.py --base <before>/SyphonFilter3_Recompiled.exe --new
   --profile shipped --scenario tokyo_actions --savestate tokyo_actions:2600:120 --label camera
 # Same build run several times: is it deterministic? (precondition for the gate)
 python3 -I scripts/determinism_probe.py --runs 3 --rel-frames 5400
+# Savestates of every campaign level (first gameplay frame) + the title menu, each verified in a fresh process.
+# Run on a copy of a dev build (retail BIOS); redo after code/hook changes. Library in analysis/levelsaves/library
+# (set1 = title + levels 0-10, set2 = levels 11-18, 12 slots per save folder). Test every fix on these levels.
+python3 -I scripts/make_level_saves.py --exe <build copy>/SyphonFilter3_Recompiled.exe --title
 
 # Frame rate + input latency with the real OpenGL renderer (A/B via the runtime's env knobs). Gameplay is
 # reached by pressing Cross 5x (title -> One Player -> cutscene -> briefing -> Tokyo). --window visible to
