@@ -3,8 +3,8 @@
  * The world renderer (FUN_8001E07C) transforms each cell's vertices once and
  * keeps them as packed 11-bit SX/SY words (pointers t0/t1/t2, quad 4th at
  * 4*([v1+0x3B8]&0xff) when [v1+0x3B0] < 0); the world positions sit in a
- * parallel array at s2 + (ptr - v1). A vertex behind the camera saturates its
- * SX/SY, so:
+ * parallel array at s2 + (ptr - v1). A vertex behind the camera can saturate
+ * SX/SY. It can also keep both in range and pack a zero SZ.
  *   - 8001EDA4 (bnez t7): a polygon whose vertices are all off screen on the
  *     same side is dropped. A wall running past the camera has one vertex
  *     behind it that lands on the same side, so the wall vanishes and the
@@ -18,6 +18,7 @@
  * SXY words at s3+8, +0x14, +0x20 and +0x2C. Render-only. */
 #include "cpu_state.h"
 #include "mod_plugins.h"
+#include "pgxp.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -63,9 +64,11 @@ static Proj project(const struct CPUState* cpu, uint32_t vaddr) {
 
 static uint32_t poly_v1, poly_s2, poly_ptr[4], poly_n, queued_attached;
 void sf3_scene_sub_source(uint32_t packet, unsigned n);
+static int pend_requires_projection;
 static void polygon(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     pend_n = 0;
+    pend_requires_projection = 0;
     poly_n = 0;
     if (!enabled)
         return;
@@ -81,21 +84,32 @@ static void polygon(struct CPUState* cpu, uint32_t pc) {
     memcpy(poly_ptr, ptr, sizeof ptr);
     poly_n = n;
     pend_near = 0;
-    for (unsigned i = 0; i < n; i++)
-        pend_near |= saturated(psx_mod_read_word(ptr[i]));
-    if (!pend_near)
+    unsigned zero_depth = 0;
+    for (unsigned i = 0; i < n; i++) {
+        const uint32_t word = psx_mod_read_word(ptr[i]);
+        pend_near |= saturated(word);
+        zero_depth |= (unsigned)(word >> 22 == 0) << i;
+    }
+    if (!pend_near && (!zero_depth || !pgxp_projection_tracking() ||
+                       psx_mod_widescreen_view_x_margin() <= 0))
         return;
     const double h = (uint16_t)cpu->gte_ctrl[26];
     /* The GTE's divide overflows when H >= 2 * SZ (RTPS/RTPT, FLAG bit 17): a vertex at exactly z = H/2 is clamped
      * like one behind it. With '<' that vertex was "only far past the screen edge", so the polygon was split from the
      * clamped midpoints, and the pieces did not meet: a black wedge under the ledge left of the Tokyo hotel corridor
      * painting for one game frame, its near corner at z = H/2 exactly. */
+    const int has_saturation = pend_near;
     for (unsigned i = 0; i < n; i++) {
         pend[i] = project(cpu, s2 + (ptr[i] - v1));
-        if (pend[i].z <= h / 2)
+        if (has_saturation ? pend[i].z <= h / 2 :
+            (zero_depth & (1u << i)) && pend[i].z < 0)
             pend_near = 2;
     }
-    pend_n = n;
+    /* A positive depth below eight also packs to zero. Only recover a new
+     * unsaturated polygon when the signed view transform proves a rear corner. */
+    if (pend_near)
+        pend_n = n;
+    pend_requires_projection = !has_saturation && pend_near == 2;
 }
 
 /* 8001EDA4 bnez t7: same-side off-screen cull. Keep polygons with a vertex
@@ -133,6 +147,8 @@ static void link(struct CPUState* cpu, uint32_t pc) {
         attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + off[i], w, (float)pend[i].x, (float)pend[i].y,
                                                              (float)pend[i].z, (float)(h / 2));
     }
+    if (pend_requires_projection)
+        psx_mod_pgxp_require_projection(s3 + 4, psx_mod_read_word(s3 + 4));
     pend_n = 0;
 }
 
@@ -254,12 +270,6 @@ static void object_tri(struct CPUState* cpu, uint32_t pc) {
  * the weights times their depths, so an edge midpoint stays on the drawn edge,
  * at the record's depth. The pieces then tile the source as one plane and the
  * GPU textures them perspective-correct. sf3_scene.c draws them the same way. */
-typedef struct {
-    float x, y, z, near_z;
-} NcProj;
-extern int pgxp_load_projection(uint32_t addr, uint32_t packed, NcProj* out);
-extern int pgxp_peek_precise_vertex(uint32_t addr, uint32_t packet_word, int32_t int_x, int32_t int_y, int32_t* x16,
-                                    int32_t* y16);
 static uint32_t sub_attached, sub_skipped, sub_nosrc, sub_unrec, sub_placed, sub_far;
 static int place_on = 1; /* debug: mod_cmd sf3_near p0 / p1 */
 static int partial_on = 1; /* debug: mod_cmd sf3_near r0 / r1 (records from a partly recorded source) */
@@ -297,7 +307,7 @@ static void sub_quad(struct CPUState* cpu, uint32_t pc) {
      * pieces beside it drew the same corners placed or at their precise positions: their shared edges parted by
      * a fraction of a pixel along their whole length, a dark crack along a near helicopter's rotor blade
      * (Colombia landing zone, analysis/heli/cards2), at 20 fps and in between. */
-    NcProj src[4];
+    PGXPProjection src[4];
     double su[4], sv[4], dx[4], dy[4];
     int drawn[4]; /* where the GPU draws the source corner, in front of the camera */
     int has[4], nhas = 0; /* the source corner has a record */
