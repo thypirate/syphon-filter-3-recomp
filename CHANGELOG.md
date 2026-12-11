@@ -25,6 +25,11 @@ launcher.
   shows the same scenery as on the PS1. Distant characters still keep their full model by default; the option has
   moved to Mods > Distant Characters.
 
+### Fixed
+
+- **Game speed.** The game could run below full speed, worst on monitors faster than 60 Hz. It now runs at full
+  speed in every Smooth Motion mode.
+
 ### Known issues
 
 - **On Mac, 16:9 can drop the frame rate until the game is unplayable.** We are working on a fix. Until then,
