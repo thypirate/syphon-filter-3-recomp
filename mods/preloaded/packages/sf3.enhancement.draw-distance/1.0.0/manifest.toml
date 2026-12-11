@@ -1,9 +1,9 @@
 format_version = 5
 id = "sf3.enhancement.draw-distance"
 version = "1.0.0"
-name = "Draw Distance"
+name = "Distant Characters"
 author = "syphon-filter-3-recomp"
-description = "Draws distant characters with their full model, and the level's scenery farther away, so less of it pops in as you move. Fog still hides distant scenery where a level has fog. SF3_DRAW_DISTANCE=<factor> (e.g. 1.5) and SF3_FULL_MODELS=0/1 override them for a test run."
+description = "Draws distant characters with their full model, so they no longer change shape as they come closer. The level's scenery keeps the original draw distance. SF3_FULL_MODELS=0/1 overrides it for a test run."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -12,35 +12,10 @@ game_id = "SCUS-94640"
 
 [[feature]]
 id = "draw-distance"
-name = "Draw Distance"
-description = "How far away the level's scenery is drawn, and which model distant characters use. Characters and objects keep the original draw distance."
+name = "Distant Characters"
+description = "Which model distant characters use. The level's scenery, characters and objects keep the original draw distance."
 group = "Graphics"
 default_enabled = true
-
-[[option]]
-feature = "draw-distance"
-id = "distance"
-label = "Distance"
-description = "Original keeps the PS1's distance. Far (x1.25), Farther (x1.5) and Maximum draw scenery farther away. Maximum is limited to what the game's renderer can still sort correctly."
-group = "Graphics"
-type = "choice"
-default = "original"
-
-[[option.choice]]
-value = "original"
-label = "Original (default)"
-
-[[option.choice]]
-value = "far"
-label = "Far"
-
-[[option.choice]]
-value = "farther"
-label = "Farther"
-
-[[option.choice]]
-value = "maximum"
-label = "Maximum"
 
 [[option]]
 feature = "draw-distance"

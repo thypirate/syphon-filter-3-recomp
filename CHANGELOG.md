@@ -19,6 +19,12 @@ launcher.
 - **Mouse aim.** An optional mod turns the aim with the mouse in aiming mode, with adjustable sensitivity,
   inverted Y and an optional walking turn. Motion made while L1 switches into aim mode is kept.
 
+### Changed
+
+- **Draw distance is the original again.** The Far, Farther and Maximum scenery distances are gone, so every level
+  shows the same scenery as on the PS1. Distant characters still keep their full model by default; the option has
+  moved to Mods > Distant Characters.
+
 ### Known issues
 
 - **On Mac, 16:9 can drop the frame rate until the game is unplayable.** We are working on a fix. Until then,

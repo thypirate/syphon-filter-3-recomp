@@ -136,7 +136,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Analog controller, two players | ✅ |
 | Launcher settings instead of `.cmd` files | ✅ the `recomp-ui` launcher is built in |
 | Releases | ✅ build-from-disc kits for Windows, Linux and macOS (no game code in a release); local test build after every push |
-| Higher draw distance | 🟡 experimental option (fog start moved out, cell limit raised) |
+| Higher draw distance | ➖ removed 2026-12-11: scenery keeps the original distance (faithful port) |
 | Character depth test (held guns stay in front of the leg) | ✅ default |
 | Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |
 | 60 fps (Smooth Motion) | 🟡 experimental, on by default: in-between frames for world, characters, objects, fire and particles, HUD and screen fades; 4:3 and 16:9; OpenGL only |

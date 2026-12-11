@@ -31,7 +31,7 @@ overlay toolchain. Supply your own disc and SCPH-1001 BIOS in the usual
 | Camera wall collision | Off | On, Original camera mode | `SF3_CAMERA_COLLISION`, `SF3_STEADY_CAMERA` |
 | Right-stick camera | Off | Off | `SF3_RIGHT_STICK_CAMERA` |
 | Fast Mission Loads | Off | On | `mods/state.toml` feature `sf3.enhancement.fast-loading/fast-loading` |
-| Draw distance and distant models | Original | Original distance, full models | `SF3_DRAW_DISTANCE`, `SF3_FULL_MODELS` and the package enable flag |
+| Distant character models | Original | Full models | `SF3_FULL_MODELS` and the package enable flag (`SF3_DRAW_DISTANCE=1.0` pins base builds from before the scenery distance option was removed) |
 | Near clip and character geometry | Off | Manifest defaults | `SF3_NEAR_CLIP` and the package enable flags |
 
 Both use headless software presentation at 1x, muted audio, real BIOS boot,

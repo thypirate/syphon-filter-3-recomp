@@ -56,9 +56,8 @@ Everything below is set in the game's launcher; the defaults are the recommended
   and helicopter rotors right over the camera move smoothly too.
 - **Cleaner movies**: the Enhanced filter (default, OpenGL) softens the compression blocks, rebuilds the colour
   without fringes and upscales along edges, in cutscenes and the title background. It adds no detail of its own.
-- **Draw distance**: Far, Farther or Maximum draws scenery further away, with less pop-in.
 - **Distant characters keep their full model.** The PS1 swapped far-away characters to a simpler model; they now look
-  the same at any distance (Mods > Draw Distance; off gives the original).
+  the same at any distance (Mods > Distant Characters; off gives the original).
 - **Camera wall collision**: the follow camera stays in front of walls instead of passing through them.
 - **Optional right-stick camera** (Mods > Right Stick Camera): look around your character; release the stick to
   return to the follow view.
@@ -141,7 +140,7 @@ syphon-filter-3-recomp/
 ├── seeds/, aot/, codegen_setup.*  recompiler inputs (function entry points, overlay list)
 ├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
 ├── src/                           the port's own C: Smooth Motion (sf3_scene.c), widescreen, camera collision,
-│                                  character geometry, draw distance, near-wall drawing
+│                                  character geometry, distant character models, near-wall drawing
 ├── mods/preloaded/                one option package per feature (manifest.toml: its settings and defaults)
 ├── shaders/                       the polish post-effect (polish.pfx, polish_all.pfx)
 ├── assets/                        the app icon

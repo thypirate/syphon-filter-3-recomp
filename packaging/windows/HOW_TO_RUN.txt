@@ -51,9 +51,7 @@ Settings (in the launcher)
                                   sorts a character's polygons, and the gun
                                   it holds, by depth, for a gun that shows
                                   through the leg in front of it
-    Draw Distance > Distance      Original (default); Far, Farther and
-                                  Maximum push the fog out
-    Draw Distance > Distant characters: full model
+    Distant Characters > Distant characters: full model
                                   on: far characters keep their full model
                                   instead of the PS1's simpler one
     Near Wall Drawing, Fast Mission Loads   on by default
