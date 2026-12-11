@@ -16,6 +16,8 @@ launcher.
 
 - **Ultrawide gameplay.** The Widescreen mod can fit the window up to 21:9.
   At 16:9 and wider, near-wall drawing restores wall pieces on the Tokyo hotel stairs.
+- **Mouse aim.** An optional mod turns the aim with the mouse in aiming mode, with adjustable sensitivity,
+  inverted Y and an optional walking turn. Motion made while L1 switches into aim mode is kept.
 
 ## [0.12.0] - 2026-12-10
 

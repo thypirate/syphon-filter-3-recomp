@@ -24,6 +24,9 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   code. In gameplay almost nothing is left to the interpreter.
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
+- **Keyboard and mouse**: Optional relative mouse aim with configurable sensitivity, vertical inversion and
+  walking turn. Click to capture and press Escape to release. Mouse buttons can be assigned in
+  Player 1 > Configure.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
   (the latest is [v0.12.0](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v0.12.0), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
@@ -187,7 +190,7 @@ derived from one may be committed; releases run on the bundled MIT OpenBIOS.
   TinyCC and the other libraries listed in
   [psxrecomp/THIRD_PARTY_ATTRIBUTION.md](psxrecomp/THIRD_PARTY_ATTRIBUTION.md).
 - **astromen2009** and **alexbeavs-ps1-ports**, for their Syphon Filter 3 ports (below). astromen2009's notes on the
-  camera springs and muzzle flashes pointed us to the right places in the game's code.
+  camera springs, muzzle flashes and mouse-aim call sites pointed us to the right places in the game's code.
 
 # Other Ports
 

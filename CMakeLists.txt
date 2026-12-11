@@ -125,6 +125,7 @@ psxrecomp_add_game_runtime(psx-runtime
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_draw_distance.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_scene.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_right_stick_camera.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_mouse_aim.c"
 )
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy

@@ -1,0 +1,69 @@
+format_version = 5
+id = "sf3.enhancement.mouse-aim"
+version = "1.0.0"
+name = "Mouse Aim"
+author = "syphon-filter-3-recomp"
+description = "Aim with relative mouse motion in single-player gameplay. Click to capture. Press Escape to release."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SCUS-94640"
+
+[[feature]]
+id = "mouse-aim"
+name = "Mouse Aim"
+group = "Gameplay"
+default_enabled = true
+
+[[option]]
+feature = "mouse-aim"
+id = "aim"
+label = "Mouse Aim"
+type = "choice"
+default = "off"
+
+[[option.choice]]
+value = "off"
+label = "Off"
+
+[[option.choice]]
+value = "on"
+label = "On"
+
+[[option]]
+feature = "mouse-aim"
+id = "sensitivity"
+label = "Mouse sensitivity"
+type = "choice"
+default = "normal"
+
+[[option.choice]]
+value = "slow"
+label = "Slow"
+
+[[option.choice]]
+value = "normal"
+label = "Normal"
+
+[[option.choice]]
+value = "fast"
+label = "Fast"
+
+[[option]]
+feature = "mouse-aim"
+id = "invert_y"
+label = "Invert mouse Y"
+type = "boolean"
+default = false
+
+[[option]]
+feature = "mouse-aim"
+id = "walk_turn"
+label = "Mouse turns Gabe while walking"
+type = "boolean"
+default = false
+
+[[plugin]]
+feature = "mouse-aim"
+id = "sf3.mouse-aim"
