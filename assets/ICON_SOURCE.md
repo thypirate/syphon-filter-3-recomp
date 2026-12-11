@@ -26,12 +26,11 @@ noncommercial fan port with no affiliation with Sony or Bend Studio. The logo an
 cover are used only to identify the game the port runs, and they will be removed if
 the rights holder asks.
 
-## README cover
+## README screenshot
 
-`syphon-filter3_front.jpg` is the square cover from the same store page
-(<https://image.api.playstation.com/vulcan/ap/rnd/202210/2723/bTK3DgMPjGGBLxDOBAuiQGqI.png>, served as JPEG despite
-the `.png` name), scaled from 1024x1024 to 512x512, the width the README shows it at. Nothing else is changed. It is
-used only in the README.
+The README shows no cover art. `sf3-tokyo-gameplay.jpg` is a frame of the recompiled port itself: the Tokyo level's
+hotel lobby with the default look (16:9, 1440p internal resolution), captured from the composed window output and
+scaled to 1280x720. It is used only in the README.
 
 ## Launcher cover
 

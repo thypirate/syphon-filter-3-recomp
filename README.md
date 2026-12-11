@@ -1,4 +1,7 @@
 # Syphon Filter 3 Recompiled 
+
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/3248-syphon-filter-3/)
+
 Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
 [thypirate/psxrecomp](https://github.com/thypirate/psxrecomp) for this game's fixes.
@@ -10,8 +13,8 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 
 
 <p align="center">
-  <img src="assets/syphon-filter3_front.jpg" alt="Syphon Filter 3 cover art" width="512"><br>
-  <sub>COVER ART © SONY INTERACTIVE ENTERTAINMENT LLC.</sub>
+  <img src="assets/sf3-tokyo-gameplay.jpg" alt="Gabe Logan in the Tokyo hotel lobby, running in the recompiled port at 16:9" width="800"><br>
+  <sub>Screenshot of the recompiled port (Tokyo, 16:9, 1440p internal). Syphon Filter 3 © Sony Interactive Entertainment LLC.</sub>
 </p>
 
 # Status
