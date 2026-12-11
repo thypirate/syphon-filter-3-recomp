@@ -19,6 +19,11 @@ launcher.
 - **Mouse aim.** An optional mod turns the aim with the mouse in aiming mode, with adjustable sensitivity,
   inverted Y and an optional walking turn. Motion made while L1 switches into aim mode is kept.
 
+### Known issues
+
+- **On Mac, 16:9 can drop the frame rate until the game is unplayable.** We are working on a fix. Until then,
+  set Mods > Widescreen > Aspect ratio to **4:3 (original)**: at 4:3 the game holds 60 fps.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed
