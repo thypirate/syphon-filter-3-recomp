@@ -20,6 +20,11 @@ launcher.
   every level, frames that took too long dropped sharply, sound cuts went from 13 to 0, the picture stayed exactly
   the same, and input lag did not change. **If you have played before**, the launcher remembers your old setting:
   turn on Render thread in the launcher's Settings to get this.
+- **Smooth Motion works again after loading a save state.** Since 0.16.2, loading a save state could leave
+  Smooth Motion showing only the game's own 20 pictures a second, with no in-between pictures, until the next
+  long pause. A timer that checks whether the graphics chip is keeping up was not reset with the rest of the
+  timing on a load, so it kept reporting the game as behind. It is now reset too. After a load, the in-between
+  pictures come back (398 of 400 in a test), and slow graphics chips still keep the game and music at full speed.
 
 ## [0.16.2] - 2026-12-12
 
