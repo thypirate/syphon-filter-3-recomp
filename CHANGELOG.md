@@ -19,6 +19,10 @@ launcher.
   sound buffer is and how often it ran dry, renderer, resolution, VSync and refresh rate, and how much the game
   draws each second. It updates once a second and works with the Render thread on or off. The launcher calls the
   hotkey "Performance display".
+- **Side bars on 4:3 screens.** Movies, menus and briefings stay 4:3 in the wide view, with black bars at the
+  sides as before. A new Widescreen option, "Side bars on 4:3 screens", can fill those bars with a dimmed copy of
+  the picture's edges instead: Mirror, Stretch edges or Repeat. Only the bars change; the picture is exactly the
+  same, and gameplay is not affected. Black stays the default.
 
 ### Fixed
 

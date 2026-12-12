@@ -47,6 +47,23 @@ static void sf3_widen_size_left(struct CPUState* cpu, uint32_t address) {
     cpu->gpr[14] += (uint32_t)psx_mod_widescreen_x_margin();
 }
 
+/* The bars beside 4:3 screens (movies, menus, briefings) in the wide view: black as on the PS1, or a dimmed
+ * mirror / edge stretch / repeat of the picture. SF3_SIDE_FILL overrides the option for test runs. */
+static void sf3_side_fill_activate(void) {
+    static const struct { const char* name; int mode; } modes[] = {
+        { "black", PSX_MOD_SIDE_FILL_BLACK }, { "mirror", PSX_MOD_SIDE_FILL_MIRROR },
+        { "stretch", PSX_MOD_SIDE_FILL_STRETCH }, { "repeat", PSX_MOD_SIDE_FILL_REPEAT },
+    };
+    char choice[16];
+    const char* fill = getenv("SF3_SIDE_FILL");
+    if (!fill || !*fill) {
+        if (!psx_mod_current_option_value("side_fill", choice, sizeof choice)) return;
+        fill = choice;
+    }
+    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++)
+        if (strcmp(fill, modes[i].name) == 0) { (void)psx_mod_set_side_fill(modes[i].mode); return; }
+}
+
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
@@ -73,6 +90,7 @@ static void sf3_widescreen_activate(void) {
      * width at the centred draw offset); widen them over the revealed margins. The photo view's viewfinder side
      * masks (subtractive quads from past the screen edge to its window) are continued to the wide edges too. */
     psx_mod_set_widescreen_band_extension(1);
+    sf3_side_fill_activate();
 }
 
 PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {

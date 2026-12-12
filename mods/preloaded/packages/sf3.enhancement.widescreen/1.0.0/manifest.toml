@@ -38,6 +38,31 @@ label = "16:9 (default)"
 value = "fit"
 label = "Fit to window (up to 21:9)"
 
+[[option]]
+feature = "widescreen"
+id = "side_fill"
+label = "Side bars on 4:3 screens"
+description = "What fills the bars beside movies, menus and briefings: black as on the PS1, or a dimmed copy of the picture's edges."
+group = "Video"
+type = "choice"
+default = "black"
+
+[[option.choice]]
+value = "black"
+label = "Black (original)"
+
+[[option.choice]]
+value = "mirror"
+label = "Mirror"
+
+[[option.choice]]
+value = "stretch"
+label = "Stretch edges"
+
+[[option.choice]]
+value = "repeat"
+label = "Repeat"
+
 [[plugin]]
 feature = "widescreen"
 id = "sf3.widescreen"
