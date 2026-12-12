@@ -31,7 +31,7 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   walking turn. Click to capture and press Escape to release. Mouse buttons can be assigned in
   Player 1 > Configure.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
-  (the latest is [v0.12.0](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v0.12.0), see
+  (the latest is [v0.16.2](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v0.16.2), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
   game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. Linux
   and macOS builds have not been played through.
@@ -48,7 +48,8 @@ You set everything in the game's launcher. The defaults are the recommended setu
   HUD, menus or movies.
 - **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3.
 - **60 fps Smooth Motion**: gameplay looks like 60 fps. The game still runs at its original speed, with no
-  extra input lag.
+  extra input lag. If your graphics chip can't keep up, some in-between frames are skipped so the game and music
+  stay at full speed.
 - **Cleaner movies**: less blocky cutscenes, without adding detail that wasn't there.
 - **Distant characters keep their full detail** (Mods > Distant Characters).
 - **Smarter camera**: it stays in front of walls. An optional right-stick camera lets you look around
@@ -94,7 +95,8 @@ from your own disc. No game code, disc data or BIOS dump is included.
    optionally, your `SCPH1001.BIN`. Press **Play**. Your choices are saved, so next time just press Play.
 
 The defaults are 1440p, 16:9 and Smooth Motion at 60 fps. Every option is in the launcher's Settings and Mods
-pages; `HOW_TO_RUN.txt` in `build-release` describes them.
+pages; `HOW_TO_RUN.txt` in `build-release` describes them. On slower Macs (such as an M1), 16:9 at 1440p does not
+reach a true 60 fps: choose 1080p, turn on Dynamic resolution, or play at 4:3.
 
 The launcher comes with no cover art. To show your own, put a PNG, JPG or TGA image in
 `build-release\artwork\SCUS-94640\`. A file with `front` in its name is shown first.
