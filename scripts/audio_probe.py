@@ -67,6 +67,8 @@ def main():
         d = {k: s1[k] - s0[k] for k in ("pump_calls", "pump_skips", "underruns")}
         d["out_underruns"] = s1["out"]["underruns"] - s0["out"]["underruns"]
         d["overflow_drops"] = s1["out"]["overflow_drops"] - s0["out"]["overflow_drops"]
+        if "late_vblanks" in s1:  # builds with late presentation (Smooth Motion in-betweens skipped while behind)
+            d["late_vblanks"] = s1["late_vblanks"] - s0["late_vblanks"]
         d["spu_frames_per_s"] = round((s1["taps"][0]["frames"] - s0["taps"][0]["frames"]) / a.measure)
         d["host_frames_per_s"] = round((s1["taps"][2]["frames"] - s0["taps"][2]["frames"]) / a.measure)
         for k in ("fill_ms", "target_ms", "mode", "correction"):

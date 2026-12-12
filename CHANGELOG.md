@@ -20,12 +20,12 @@ launcher.
   redraw the middle of the picture, which is copied in afterwards anyway. The picture is unchanged. On an M1 at
   1440p with Smooth Motion, 16:9 went from about 46 to 52 fps. That is still below 60, so on slower Macs choose
   1080p, turn on Dynamic resolution, or play at 4:3.
-
-### Known issues
-
-- **Music cuts out when the frame rate drops below 60.** The game slows down with the frame rate, and the music
-  slows with it, so the sound runs dry. This happens on Mac at 16:9, 1440p with Smooth Motion. Workaround: choose
-  1080p, turn on Dynamic resolution, or play at 4:3.
+- **Music no longer cuts out when the graphics chip can't keep up.** The game moved on one screen refresh per
+  picture shown, so when the graphics chip drew fewer than 60 pictures a second, the game and its music slowed
+  down and the sound ran dry. This happened on Mac at 16:9, 1440p with Smooth Motion. Now, when the game falls a
+  refresh behind, Smooth Motion skips an in-between picture and shows the game's own frame until it has caught up.
+  The game and music keep full speed; motion is less smooth on such machines. In a test with slowed in-betweens,
+  the game went from 39 to 60 fps with no sound dropouts. At normal load nothing changes.
 
 ## [0.14.1] - 2026-12-12
 

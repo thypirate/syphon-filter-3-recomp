@@ -1507,7 +1507,7 @@ static uint8_t* s_out_fix; /* per output triangle: vertices to move with the mot
 static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 3, s_hold_count;
 static struct {
-    uint64_t calls, repeated, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, unsupported, render_failed, cut;
+    uint64_t calls, repeated, late, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, unsupported, render_failed, cut;
     uint64_t handoff_cuts;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
@@ -4022,6 +4022,9 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
     s_k++;
     s_hold_count = s_k;
     if (s_k >= s_hold) return 0;
+    /* The host is late (presentation_gpu.h): the GPU could not keep up, so the game and its music would slow down.
+     * Show the game's own frame this vblank; s_k still counts it, so the next in-between keeps its alpha. */
+    if (repeated == 2) { s_pv.late++; return 0; }
     const uint64_t seq = atomic_load(&s_rt_latest);
     if (!seq) { s_pv.no_pair++; return 0; }
     const Rec* nw = &s_rec[seq % SLOTS];
@@ -4389,11 +4392,12 @@ static int command(const char* args, char* reply, int cap) {
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
     if (args && !strcmp(args, "pv"))
-        return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"rendered\":%llu,\"cut\":%llu,"
+        return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"late\":%llu,\"rendered\":%llu,\"cut\":%llu,"
                         "\"handoff_cuts\":%llu,"
                         "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu,"
                         "\"depth\":%llu}",
                         (unsigned long long)s_pv.calls, (unsigned long long)s_pv.repeated,
+                        (unsigned long long)s_pv.late,
                         (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.cut,
                         (unsigned long long)s_pv.handoff_cuts,
                         (unsigned long long)s_pv.render_failed, (unsigned long long)s_pv.screen2d,
