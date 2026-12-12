@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-12
+
 ### Added
 
 - **Ultrawide gameplay.** The Widescreen mod can fit the window up to 21:9.
@@ -32,8 +34,9 @@ launcher.
 
 ### Known issues
 
-- **On Mac, 16:9 can drop the frame rate until the game is unplayable.** We are working on a fix. Until then,
-  set Mods > Widescreen > Aspect ratio to **4:3 (original)**: at 4:3 the game holds 60 fps.
+- **On Mac, 16:9 and wider still lag**, sometimes until the game is unplayable. We are working on a fix.
+  Workaround: play at 4:3. Set Mods > Widescreen > Aspect ratio to **4:3 (original)**; at 4:3 the game holds
+  60 fps.
 
 ## [0.12.0] - 2026-12-10
 
