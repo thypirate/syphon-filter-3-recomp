@@ -38,7 +38,8 @@ GAME_STEM="SCUS_946.40"   # CMakeLists.txt GEN_MARKER / GEN_FULL_GLOB
 # or the cache keys differ and nothing hits. PSX_MOD_DEVELOPER_CHANNEL defaults by the CI environment variable, which
 # a player does not set: pin the player's value so the CI-built cache matches.
 FLAVOR=(--cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED --cmake-extra=-DPSX_SDL_BACKEND=SDL3
-        --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_MOD_DEVELOPER_CHANNEL=ON)
+        --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_MOD_DEVELOPER_CHANNEL=ON
+        --cmake-extra=-DPSX_GPU_DISPLAY_HISTORY=ON)
 
 die() { echo "build_kit_cache: error: $*" >&2; exit 1; }
 

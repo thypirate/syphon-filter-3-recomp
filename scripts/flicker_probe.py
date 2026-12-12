@@ -123,7 +123,10 @@ def capture(a, out):
         after = call(a.port, "savestate_status")
         info["savestate_status"] = after
         if after == before or re.search(r'"(error|fail|reject)', json.dumps(after), re.I):
-            print("savestate_status:", json.dumps(after)[:400])
+            # A refused state (e.g. stamped by an older build) leaves the boot running: a burst would then capture
+            # the intro instead of the saved scene, and two runs would "match" without testing anything.
+            raise RuntimeError(f"savestate slot {a.slot} did not load (restamp it with this build): "
+                               f"{json.dumps(after)[:400]}")
         state = read_u32(a.port, STATE)
         info["state_after_load"] = state
         for args in a.mod_cmd + (["mark1"] if a.mark else []):  # e.g. "u0": the src/sf3_scene.c debug switches, for A/B in one build

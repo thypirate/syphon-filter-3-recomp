@@ -12,6 +12,21 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Less lag at 16:9 on Mac.** Each frame, the game waited for the graphics chip to copy the whole PS1 video
+  memory back for a debugging history that players never see. Mac builds now keep that history on the graphics
+  chip, as Windows builds already did, so the game no longer waits. At 16:9, the extra side areas also no longer
+  redraw the middle of the picture, which is copied in afterwards anyway. The picture is unchanged. On an M1 at
+  1440p with Smooth Motion, 16:9 went from about 46 to 52 fps. That is still below 60, so on slower Macs choose
+  1080p, turn on Dynamic resolution, or play at 4:3.
+
+### Known issues
+
+- **Music cuts out when the frame rate drops below 60.** The game slows down with the frame rate, and the music
+  slows with it, so the sound runs dry. This happens on Mac at 16:9, 1440p with Smooth Motion. Workaround: choose
+  1080p, turn on Dynamic resolution, or play at 4:3.
+
 ## [0.14.1] - 2026-12-12
 
 ### Added

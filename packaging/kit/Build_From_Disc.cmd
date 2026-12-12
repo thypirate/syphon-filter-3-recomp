@@ -36,7 +36,7 @@ if not "%BIOS%"=="" %PY% psxrecomp\psxrecomp_cli.py generate --config game.toml 
 if errorlevel 1 goto failed
 
 rem Same flavor as the Windows packages: PGXP hooks built in (Smooth modes), ENHANCED execution, SDL3.
-%PY% psxrecomp\psxrecomp_cli.py rebuild --config game.toml --project-root "%CD%" --build-dir build-release --exe-basename SyphonFilter3_Recompiled --no-pgo --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED --cmake-extra=-DPSX_SDL_BACKEND=SDL3 --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_GAME_VERSION=%VERSION%
+%PY% psxrecomp\psxrecomp_cli.py rebuild --config game.toml --project-root "%CD%" --build-dir build-release --exe-basename SyphonFilter3_Recompiled --no-pgo --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED --cmake-extra=-DPSX_SDL_BACKEND=SDL3 --cmake-extra=-DPSX_PGXP_VARIANT=OFF --cmake-extra=-DPSX_GPU_DISPLAY_HISTORY=ON --cmake-extra=-DBUILD_TESTING=OFF --cmake-extra=-DPSX_GAME_VERSION=%VERSION%
 if errorlevel 1 goto failed
 if not exist "build-release\SyphonFilter3_Recompiled.exe" goto failed
 

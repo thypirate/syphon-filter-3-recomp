@@ -92,6 +92,7 @@ GEN_ARGS=(generate --config game.toml --project-root "${KIT}" --disc "${DISC}")
   --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
   --cmake-extra=-DPSX_SDL_BACKEND=SDL3 \
   --cmake-extra=-DPSX_PGXP_VARIANT=OFF \
+  --cmake-extra=-DPSX_GPU_DISPLAY_HISTORY=ON \
   --cmake-extra=-DBUILD_TESTING=OFF \
   "--cmake-extra=-DPSX_GAME_VERSION=${VERSION}"
 

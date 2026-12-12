@@ -12,6 +12,7 @@ static const char* const kRebuildCmakeExtra[] = {
     "-DPSX_EXECUTION_PROFILE=ENHANCED",
     "-DPSX_SDL_BACKEND=SDL3",
     "-DPSX_PGXP_VARIANT=OFF",
+    "-DPSX_GPU_DISPLAY_HISTORY=ON",
     "-DBUILD_TESTING=OFF",
     NULL,
 };
