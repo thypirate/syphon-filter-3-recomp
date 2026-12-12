@@ -12,6 +12,14 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- **Performance display.** The FPS hotkey (F by default) now shows a small panel instead of a single number: game,
+  present and display frame rate, frame times (typical, slow and slowest), hitches and late frames, how full the
+  sound buffer is and how often it ran dry, renderer, resolution, VSync and refresh rate, and how much the game
+  draws each second. It updates once a second and works with the Render thread on or off. The launcher calls the
+  hotkey "Performance display".
+
 ### Fixed
 
 - **Steadier 60 fps and fewer sound cuts on heavy levels.** The game now draws its pictures on a separate
