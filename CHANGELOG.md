@@ -10,7 +10,7 @@ before v0.4.8 are grouped by the date they landed, newest first.
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
-## [Unreleased]
+## [0.16.2] - 2026-12-12
 
 ### Fixed
 
@@ -24,8 +24,11 @@ launcher.
   picture shown, so when the graphics chip drew fewer than 60 pictures a second, the game and its music slowed
   down and the sound ran dry. This happened on Mac at 16:9, 1440p with Smooth Motion. Now, when the game falls a
   refresh behind, Smooth Motion skips an in-between picture and shows the game's own frame until it has caught up.
-  The game and music keep full speed; motion is less smooth on such machines. In a test with slowed in-betweens,
-  the game went from 39 to 60 fps with no sound dropouts. At normal load nothing changes.
+  The game and music keep full speed. The trade-off: on such machines, such as an M1 Mac at 16:9, Smooth Motion
+  does not reach a true 60 fps. Some in-betweens are skipped, so motion is less smooth and the frame rate can
+  still read below 60. For smoother motion there, choose 1080p, turn on Dynamic resolution, or play at 4:3. In a
+  test with slowed in-betweens, the game ran at full speed again (60 instead of 39 game refreshes a second), with
+  no sound dropouts. At normal load nothing changes.
 
 ## [0.14.1] - 2026-12-12
 
