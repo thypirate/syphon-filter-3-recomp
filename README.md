@@ -38,34 +38,25 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 
 # Features
 
-Everything below is set in the game's launcher; the defaults are the recommended setup.
+You set everything in the game's launcher. The defaults are the recommended setup.
 
-- **Native PC build**: the game's code recompiled to native code on your computer, from your own disc, by the
-  release's build kit (Windows, Linux, macOS); runs with your own BIOS dump or OpenBIOS.
-- **High resolution**: 720p, 1080p, 1440p, 4K and more, in a window or fullscreen.
-- **Smooth rendering** (default): the same models and textures, without the PS1's wobble. Sub-pixel geometry
-  (PGXP) with a depth buffer for the whole scene, perspective-correct textures, gentle texture filtering, a finer
-  dither and a light polish shader on 3D only. "Faithful" switches back to the original PS1 look in one click.
-- **Colour presets**: Off (the original picture), Polish (default), Vivid, Cinematic and Crisp, or your own `.pfx`
-  file. They change only the 3D world; the HUD, menus, text and movies keep the game's exact pixels.
-- **Widescreen up to 21:9** in 3D gameplay, with a fixed 16:9 option and a Fit to window mode.
-  Menus, briefings and movies stay 4:3 and the HUD stays centred. v0.12.0 has 16:9; 21:9 comes in the next release.
-- **Smooth Motion, 60 fps**: two in-between frames for every 20 fps game frame, so the world,
-  characters, objects and HUD move at 60 fps. The game still runs at its original speed with no added input lag.
-  Works in 4:3 and widescreen, with or without vsync (OpenGL). Screen fades (night vision, infrared, cutscenes)
-  and helicopter rotors right over the camera move smoothly too.
-- **Cleaner movies**: the Enhanced filter (default, OpenGL) softens the compression blocks, rebuilds the colour
-  without fringes and upscales along edges, in cutscenes and the title background. It adds no detail of its own.
-- **Distant characters keep their full model.** The PS1 swapped far-away characters to a simpler model; they now look
-  the same at any distance (Mods > Distant Characters; off gives the original).
-- **Camera wall collision**: the follow camera stays in front of walls instead of passing through them.
-- **Optional right-stick camera** (Mods > Right Stick Camera): look around your character; release the stick to
-  return to the follow view.
-- **Keyboard and controller remapping** (Player 1 > Configure), with conflicting bindings highlighted.
-- **Characters** drawn with the same sub-pixel correction as the world, without holes in faces; the original PS1
-  shape is an option.
-- **Near wall drawing**: walls right next to the camera no longer vanish.
-- **Fast mission loads**: briefings load faster, while keeping their typing sounds and music as on the original.
+- **Runs natively on PC**: the build kit turns your own disc into a Windows, Linux or macOS game. Use your own
+  BIOS or the free OpenBIOS.
+- **High resolution**: up to 4K and beyond, windowed or fullscreen.
+- **Smooth graphics** (default): no more PS1 wobble or warped textures. Pick "Faithful" for the original look.
+- **Colour presets**: Polish (default), Vivid, Cinematic, Crisp or Off. They only change the 3D world, not the
+  HUD, menus or movies.
+- **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3.
+- **60 fps Smooth Motion**: gameplay looks like 60 fps. The game still runs at its original speed, with no
+  extra input lag.
+- **Cleaner movies**: less blocky cutscenes, without adding detail that wasn't there.
+- **Distant characters keep their full detail** (Mods > Distant Characters).
+- **Smarter camera**: it stays in front of walls. An optional right-stick camera lets you look around
+  (Mods > Right Stick Camera).
+- **Mouse aim**, optional (Mods > Mouse Aim).
+- **Remap keys and buttons** (Player 1 > Configure).
+- **Fewer visual glitches**: no holes in faces, and walls next to the camera stop vanishing.
+- **Faster mission loads**, with the original briefing sounds and music.
 
 |           |             |
 | --------- | ----------- |
