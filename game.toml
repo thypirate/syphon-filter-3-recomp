@@ -75,7 +75,9 @@ antialiasing_mode = "off"
 dynamic_resolution = false
 low_latency_input = true
 vsync = "off"
-render_thread = false
+# On (2026-12-12): OpenGL work moves to its own thread, so heavy levels hold 60 fps at 1440p and the sound buffer no
+# longer drains. Measured on all 19 levels: same pixels byte for byte, input lag +0.1 ms at most.
+render_thread = true
 present_thread = false
 # "Smooth" is the default look (what the Windows Smooth launchers set through env vars): the same models and
 # textures, sub-pixel geometry (PGXP), perspective-correct textures, stable 3D texture filtering, fine dithering

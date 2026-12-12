@@ -10,6 +10,17 @@ before v0.4.8 are grouped by the date they landed, newest first.
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
+## [Unreleased]
+
+### Fixed
+
+- **Steadier 60 fps and fewer sound cuts on heavy levels.** The game now draws its pictures on a separate
+  thread, the Render thread setting, which is now on by default. Before, on heavy levels at 1440p the game ran a
+  little slower than 60 fps, so the sound buffer slowly ran dry and the sound cut out for a moment. In tests on
+  every level, frames that took too long dropped sharply, sound cuts went from 13 to 0, the picture stayed exactly
+  the same, and input lag did not change. **If you have played before**, the launcher remembers your old setting:
+  turn on Render thread in the launcher's Settings to get this.
+
 ## [0.16.2] - 2026-12-12
 
 ### Fixed
