@@ -1,7 +1,7 @@
 """Boot smoke test: launch the recompiled runtime headless and watch it through the debug server.
 
 Usage (from the repo root):
-  python3 scripts/smoke_boot.py [--seconds 90] [--max-seconds 600] [--bios bios/SCPH1001.BIN] [--port 4370]
+  python3 scripts/smoke_boot.py [--seconds 90] [--max-seconds 600] [--bios bios/SCPH1001.BIN] [--port 0]
                                 [--out analysis/smoke]
                                 [--exe build-win-pgxp/SyphonFilter3_Recompiled.exe] [--quit-wait 120]
 
@@ -80,6 +80,26 @@ def read_le(client, addr, size):
     return int.from_bytes(bytes.fromhex(hexdata[: size * 2]), "little") if hexdata else None
 
 
+def free_port():
+    """A loopback port nobody listens on now, from the OS (bind to port 0).
+
+    The runtime binds its debug port exclusively (SO_EXCLUSIVEADDRUSE on Windows): on an occupied port its
+    server does not start, and a client on that port talks to whatever holds it. A fixed 4370 met another
+    session's game there (2026-12-13, test build of fe0e5c6: connection refused mid-run).
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def port_in_use(port):
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
 def connect(port, proc, deadline):
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -125,7 +145,8 @@ def main():
                          "(default %(default)s)")
     ap.add_argument("--interval", type=float, default=10)
     ap.add_argument("--bios", type=Path, default=ROOT / "bios" / "SCPH1001.BIN")
-    ap.add_argument("--port", type=int, default=4370)
+    ap.add_argument("--port", type=int, default=0,
+                    help="debug port; 0 (default) picks a free one, so a game already on 4370 is never involved")
     ap.add_argument("--exe", type=Path, default=EXE, help="runtime to test (default: %(default)s)")
     ap.add_argument("--out", type=Path, default=ROOT / "analysis" / "smoke")
     ap.add_argument("--env", action="append", default=[], metavar="K=V",
@@ -138,6 +159,13 @@ def main():
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     exe = a.exe.resolve()
+    if a.port == 0:
+        a.port = free_port()
+    elif port_in_use(a.port):
+        # Never watch, or send quit to, a runtime this test did not start.
+        print(f"FAIL: debug port {a.port} is already in use by another process", file=sys.stderr)
+        return 1
+    print(f"debug port {a.port}")
 
     cmd = [str(exe), "--headless", "--no-launcher", "--bios", str(a.bios.resolve()),
            "--disc", str(DISC), "--debug-port", str(a.port)]
