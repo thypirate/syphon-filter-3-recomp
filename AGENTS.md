@@ -57,8 +57,11 @@ python3 scripts/beetle_framelock.py --schedule inputs/entry_cross.txt --rel-fram
   --native-exe build-reference/SyphonFilter3_Recompiled   # input-locked, frames from game entry 0x800FB368
 python3 scripts/perf_probe.py --label NAME --window visible ...   # fps + input latency
 
-# Windows x64 package (cross-built on macOS with mingw-w64, PGXP flavor)
-ninja -C build-windows && scripts/package_windows.sh   # -> SyphonFilter3-Windows-x64.zip
+# Windows x64 (native build with the retcomm cmake-clang-v1 pack, PGXP flavor; see CLAUDE.md "Windows build")
+python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --build-dir build-win-pgxp --no-pgo \
+  --no-toolchain-download --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
+  --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=ON --cmake-extra=-DBUILD_TESTING=OFF
+scripts/package_windows.sh build-win-pgxp build-win-x64-native SyphonFilter3-Windows-x64.zip   # local playtest only
 ```
 
 Framework tests live in `psxrecomp/runtime/tests/` (C/C++) and `psxrecomp/tools/tests/` (Python). Tests skip when the
@@ -83,7 +86,7 @@ scripts.
 
 ## Layout
 
-- `disc/` and `bios/`: symlinks to the owner's dump in `~/Downloads` (gitignored).
+- `disc/` and `bios/`: the owner's dump and BIOS (copies on Windows, symlinks on macOS; gitignored).
 - `game.toml`, `catalog_identity.json`, `disc_probe.json`, `seeds/`, `symbols.toml`, `CMakeLists.txt`: the
   title's config, edited by hand as evidence comes in.
 - `aot/overlays.json`: ahead-of-time overlay images, including declared runtime patches.

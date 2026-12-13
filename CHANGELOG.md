@@ -12,6 +12,13 @@ launcher.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+The first full release. Every mission has been played through again on this version, on Windows, with no
+crashes, and the Mac build has been checked on an Apple M1. Since 0.16.2: a performance display, filled side
+bars for 4:3 screens, steadier 60 fps by default, and fixes for the AUG and silenced sniper scopes, Smooth Motion
+after a save-state load, and Gabe turning see-through near walls.
+
 ### Added
 
 - **Performance display.** The FPS hotkey (F by default) now shows a small panel instead of a single number: game,

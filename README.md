@@ -31,10 +31,10 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   walking turn. Click to capture and press Escape to release. Mouse buttons can be assigned in
   Player 1 > Configure.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
-  (the latest is [v0.16.2](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v0.16.2), see
+  (the latest is [v1.0.0](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.0.0), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
-  game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. Linux
-  and macOS builds have not been played through.
+  game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. The Mac
+  build is tested on an Apple M1; Linux and macOS builds have not been played through.
 
 # Features
 
@@ -46,7 +46,8 @@ You set everything in the game's launcher. The defaults are the recommended setu
 - **Smooth graphics** (default): no more PS1 wobble or warped textures. Pick "Faithful" for the original look.
 - **Colour presets**: Polish (default), Vivid, Cinematic, Crisp or Off. They only change the 3D world, not the
   HUD, menus or movies.
-- **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3.
+- **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3, with black side bars or, optionally, a dimmed
+  copy of the picture's edges (Mods > Widescreen > Side bars on 4:3 screens).
 - **60 fps Smooth Motion**: gameplay looks like 60 fps. The game still runs at its original speed, with no
   extra input lag. If your graphics chip can't keep up, some in-between frames are skipped so the game and music
   stay at full speed.
@@ -58,6 +59,8 @@ You set everything in the game's launcher. The defaults are the recommended setu
 - **Remap keys and buttons** (Player 1 > Configure).
 - **Fewer visual glitches**: no holes in faces, and walls next to the camera stop vanishing.
 - **Faster mission loads**, with the original briefing sounds and music.
+- **Performance display**: press F in game for frame rate, frame times, sound buffer and renderer details
+  (rebind it on the launcher's Hotkeys page).
 
 |           |             |
 | --------- | ----------- |
@@ -116,14 +119,9 @@ python3 psxrecomp/psxrecomp_cli.py rebuild \
   --config game.toml --project-root . --build-dir build-release --no-pgo
 ```
 
-Official optimized Windows/Linux releases use the maintained shared builder
-with the title disc available. Commit the desired `VERSION`, source and
-framework pins, then run:
+Releases are the build kits made by `.github/workflows/release.yml`; see
+[docs/RELEASING.md](docs/RELEASING.md) for versions, the test build and publishing.
 
-```bash
-scripts/package_release.sh --channel public
-# Use --channel playtest for a non-public package; --platform selects Windows/Linux.
-```
 # Folder structure
 
 ```text
@@ -135,18 +133,18 @@ syphon-filter-3-recomp/
 ├── src/                           the port's own C: Smooth Motion (sf3_scene.c), widescreen, camera collision,
 │                                  character geometry, distant character models, near-wall drawing
 ├── mods/preloaded/                one option package per feature (manifest.toml: its settings and defaults)
-├── shaders/                       the polish post-effect (polish.pfx, polish_all.pfx)
-├── assets/                        the app icon
+├── shaders/                       the colour presets (polish, vivid, cinematic, crisp) and polish_all.pfx
+├── assets/                        the app icon and the README screenshot
 ├── packaging/
-│   ├── windows/                   HOW_TO_RUN.txt and config.ini shipped in the Windows zip
+│   ├── windows/                   HOW_TO_RUN.txt (copied next to the built game) and config.ini
 │   └── kit/                       BUILD_FROM_DISC.txt and the build-from-disc scripts for the release kits
 ├── scripts/                       our tools: packaging, boot smoke test, flicker and performance probes,
 │                                  differential runs against Beetle PSX, disc extraction
 ├── tools/                         symbol sync and icon export
 ├── inputs/                        scripted pad input for test runs
 ├── docs/                          RELEASING.md and notes
-├── .github/workflows/            check-release.yml checks each published zip; release.yml builds source kits
-│                                  on demand
+├── .github/workflows/            release.yml builds, checks and publishes the build kits; check-release.yml
+│                                  checks a published release holds only kits
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
 ├── CHANGELOG.md, PROGRESS.md      changes per release; coverage and feature status
 └── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)

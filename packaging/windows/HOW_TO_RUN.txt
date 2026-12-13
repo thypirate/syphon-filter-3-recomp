@@ -20,6 +20,8 @@ Settings (in the launcher)
                         smoothly; 1080p if 1440p stutters.
     Texture filtering, Dithering, Post-effect chain (.pfx)
     Picture preset      "Faithful" = the original PS1 look in one click
+    Render thread       on by default: draws on its own thread for a
+                        steadier 60 fps and no sound cuts on heavy levels
 
   Settings > PGXP
     PGXP vertex correction        on = Smooth (no wobble), off = PS1 geometry
@@ -27,9 +29,18 @@ Settings (in the launcher)
     PGXP tuning > PGXP depth buffer   on by default for Smooth; turn it off here to compare
 
   Mods
-    Widescreen > Aspect ratio     16:9 (default) or 4:3 (original). 16:9 widens 3D
+    Widescreen > Aspect ratio     16:9 (default), 4:3 (original), or Fit to
+                                  window (up to 21:9). Wide views widen 3D
                                   gameplay; menus, briefings and movies stay
                                   4:3 and the HUD stays centred.
+    Widescreen > Side bars on 4:3 screens
+                                  Black (original), or fill the bars beside
+                                  4:3 screens with a dimmed copy of the
+                                  picture's edges: Mirror, Stretch edges or
+                                  Repeat. The picture itself is unchanged.
+    Mouse Aim                     Off by default. On: aim with the mouse
+                                  (sensitivity, Invert mouse Y). Click to
+                                  capture the mouse, Escape releases it.
     Camera Wall Collision         on: the follow camera stays in front of
                                   walls. Off: the game's original camera.
     Right Stick Camera            Original controls by default. Choose Orbit
@@ -101,6 +112,10 @@ mapping when you press Play. Reset to Defaults restores the selected device.
 Esc cancels capture. With a controller, press the launcher Back button
 (B on Xbox or Circle on PlayStation) to cancel keyboard capture. Hold and
 release it to cancel a gamepad capture, or tap it to bind that button.
+
+Performance display: press F in game (rebind it on the launcher's Hotkeys
+page) for game and display frame rate, frame times, hitches, the sound
+buffer, renderer, resolution and VSync.
 
 VERSION.txt names the source revision this build was made from.
 

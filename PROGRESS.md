@@ -1,6 +1,6 @@
 # Progress
 
-Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-07.
+Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-13 (v1.0.0).
 
 This project is a **static recompilation**, not a source decompilation: [PSXRecomp](psxrecomp/) translates
 the game's MIPS code into C automatically, so the game runs natively without the original code being
@@ -15,7 +15,7 @@ rewritten by hand. "Decomp" progress below therefore tracks two things:
 | Area | Status |
 |---|---|
 | Boots to title, menus, briefings, movies | ✅ |
-| Gameplay | ✅ Every mission played start to finish on Windows, game beaten with no crashes |
+| Gameplay | ✅ Every mission played start to finish on Windows, game beaten with no crashes (again on v1.0.0) |
 | Code compiled ahead of time | ✅ 10 775 native entries across the boot executable and 11 overlay images |
 | Code still interpreted in gameplay | ✅ Negligible: the game's object stubs only (~118 calls / 2 min) |
 | Level overlays covered | ✅ All five: GENERIC, JUNGLE3, AFRICA1, AFRICA2 and ARENA1 (all 20 arenas) |
@@ -126,7 +126,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 
 | Feature | Status |
 |---|---|
-| Widescreen 16:9 in 3D gameplay | ✅ (menus, briefings and movies stay 4:3) |
+| Widescreen 16:9 and up to 21:9 in 3D gameplay | ✅ (menus, briefings and movies stay 4:3; side bars black or filled) |
 | Geometry correction (PGXP), perspective-correct textures | ✅ |
 | Characters: full sub-pixel correction without face holes (precise culling) | ✅ default |
 | Characters: original PS1 shape with perspective-correct textures | ✅ option |
@@ -139,19 +139,19 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Higher draw distance | ➖ removed 2026-12-11: scenery keeps the original distance (faithful port) |
 | Character depth test (held guns stay in front of the leg) | ✅ default |
 | Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |
-| 60 fps (Smooth Motion) | 🟡 experimental, on by default: in-between frames for world, characters, objects, fire and particles, HUD and screen fades; 4:3 and 16:9; OpenGL only |
+| 60 fps (Smooth Motion) | ✅ on by default: in-between frames for world, characters, objects, fire and particles, HUD, scopes and screen fades; 4:3 to 21:9; OpenGL only; in-betweens are skipped when the GPU can't keep up |
+| Render thread | ✅ on by default: steadier 60 fps, no sound cuts on heavy levels |
+| Mouse aim, right-stick camera, key and button remapping | ✅ options |
+| Performance display (F) | ✅ frame rate, frame times, sound buffer, renderer |
 | SMAA and FXAA anti-aliasing | ✅ SMAA in the best picture preset |
 | Colour presets (Polish, Vivid, Cinematic, Crisp) | ✅ 3D world only; HUD, text and movies keep their pixels |
 | Smoother movies (bicubic filter) | ✅ default |
 
 ## Next steps
 
-1. Recheck two playtest reports on the current build: joystick input lag, and the shoot button sometimes not
-   responding.
+1. After v1.0: a Vulkan renderer option, and selective decompilation of the routines the enhancements rely on.
 2. Keep `symbols.toml` in step with new findings; promote entries to `emit = true` only where a host hook needs them.
 3. Decode `.HOG` and `.RFF`.
-4. After the bug fixes: right-stick camera, ultrawide 21:9, controller and keyboard remapping, a movie
-   upscaler, and a Vulkan renderer option.
 
 ## Updating this file
 
