@@ -30,6 +30,11 @@ launcher.
   of the screen, as in the original game (checked against the Beetle PSX emulator). With Smooth Motion on, the box
   and the dot showed on only one frame in three, so they flickered. They now stay on screen every frame, and the
   dot blinks at the same pace as in the original.
+- **Silenced sniper scope no longer pulses with Smooth Motion.** The default picture look (sharpening and a little
+  colour) is meant for 3D surfaces only, never for the HUD. In the in-between pictures it used the previous game
+  picture's idea of where the 3D was, so the scope's rotating reticle lines got the look on two pictures out of
+  three and pulsed brighter and greener. The in-between pictures now work out their own 3D areas the same way the
+  game's pictures do, so the look lands on the same places and moving HUD pieces stay steady.
 - **Steadier 60 fps and fewer sound cuts on heavy levels.** The game now draws its pictures on a separate
   thread, the Render thread setting, which is now on by default. Before, on heavy levels at 1440p the game ran a
   little slower than 60 fps, so the sound buffer slowly ran dry and the sound cut out for a moment. In tests on

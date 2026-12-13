@@ -612,6 +612,7 @@ typedef struct {
     uint32_t grp;              /* the drawing call's instance of its tagged corners (SrcV.grp; 0: none) */
     float f[2];                /* and its projection's focal lengths (gte_focal) */
 } Tri;
+static uint32_t presentation_mark(const Tri* t); /* the in-between's mask3d mark of t (below) */
 typedef struct {
     _Atomic uint64_t seq;      /* frame number; changes when the slot is reused */
     uint32_t ntris, dropped, unsupported;
@@ -2863,7 +2864,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
             memset(o, 0, sizeof *o);
             o->identity = (1ull << 32) | i;
             o->resource = n;
-            o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+            o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
             for (int k = 0; k < 3; k++) {
                 PsxPresentationDrawVertex* v = &o->vertices[k];
                 v->x = tv[k]->p.x / tv[k]->p.z + t->dx + ox;
@@ -3066,6 +3067,32 @@ static void emit_depth(PsxPresentationTriangle* out, const Tri* t) {
     out->flags |= t->depth;
     s_pv.depth++;
 }
+/* The "3D on top" mark (mask3d) under t's pixels, as the native draw of its primitive leaves it (gpu_gl_renderer.c b3d,
+ * bcls_wash): a 3D polygon (PGXP depth at every corner, pgxp_tri_is_3d) sets it, a see-through 2D wash keeps it (a
+ * textured polygon, or a primitive covering 1/32 of the drawing area or more), any other 2D clears it. The post shader
+ * (polish.pfx) changes only marked pixels; an in-between that reused the native frame's marks polished the silenced
+ * sniper's rotating reticle lines wherever the older frame had 3D under them: a star pulsing at 20 Hz. */
+static uint32_t presentation_mark(const Tri* t) {
+    if (t->kind == 1 && t->native_sz[0] > 0 && t->native_sz[1] > 0 && t->native_sz[2] > 0)
+        return PSX_PRESENTATION_MARK_3D;
+    if (t->m.semi < 0 || t->kind == 4) return 0;
+    if (t->kind == 1 && t->textured) return PSX_PRESENTATION_MARK_KEEP;
+    int x0 = t->sx[0], x1 = t->sx[0], y0 = t->sy[0], y1 = t->sy[0];
+    for (int k = 1; k < 3; k++) {
+        if (t->sx[k] < x0) x0 = t->sx[k];
+        if (t->sx[k] > x1) x1 = t->sx[k];
+        if (t->sy[k] < y0) y0 = t->sy[k];
+        if (t->sy[k] > y1) y1 = t->sy[k];
+    }
+    x0 += t->dx; x1 += t->dx; y0 += t->dy; y1 += t->dy; /* area-relative, as the clip */
+    if (x0 < t->m.clip[0]) x0 = t->m.clip[0];
+    if (y0 < t->m.clip[1]) y0 = t->m.clip[1];
+    if (x1 > t->m.clip[2] + 1) x1 = t->m.clip[2] + 1;
+    if (y1 > t->m.clip[3] + 1) y1 = t->m.clip[3] + 1;
+    const long area = (long)(t->m.clip[2] + 1 - t->m.clip[0]) * (long)(t->m.clip[3] + 1 - t->m.clip[1]);
+    return x1 > x0 && y1 > y0 && area > 0 && 32L * (long)(x1 - x0) * (long)(y1 - y0) >= area
+               ? PSX_PRESENTATION_MARK_KEEP : 0;
+}
 
 static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0, int cx1,
                           int h, int wide_w, uint32_t n) {
@@ -3118,7 +3145,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     memset(o, 0, sizeof *o);
     o->identity = (3ull << 32) | s_gone[j].old;
     o->resource = n;
-    o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
     emit_depth(o, t);
     for (int k = 0; k < 3; k++) {
         PsxPresentationDrawVertex* v = &o->vertices[k];
@@ -3304,7 +3331,7 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     memset(o, 0, sizeof *o);
     o->identity = (4ull << 32) | s_sdie[j].old;
     o->resource = n;
-    o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
     for (int k = 0; k < 3; k++) {
         PsxPresentationDrawVertex* v = &o->vertices[k];
         v->x = t->p[k].x / t->p[k].z + t->dx + ox;
@@ -3421,7 +3448,7 @@ static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m
         memset(triangle, 0, sizeof *triangle);
         triangle->identity = identity;
         triangle->resource = n;
-        triangle->flags = s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+        triangle->flags = (s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
         for (int k = 0; k < 3; k++) {
             const ClipV* a = corners[k];
             PsxPresentationDrawVertex* v = &triangle->vertices[k];
@@ -3530,7 +3557,7 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
         memset(o, 0, sizeof *o);
         o->identity = (5ull << 32) | i;
         o->resource = n;
-        o->flags = PSX_PRESENTATION_AFFINE_UV;
+        o->flags = PSX_PRESENTATION_AFFINE_UV | presentation_mark(t);
         for (int k = 0; k < 3; k++) {
             PsxPresentationDrawVertex* v = &o->vertices[k];
             v->x = (float)(t->sx[k] + t->dx + sx + ox);
@@ -3664,7 +3691,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         memset(o, 0, sizeof *o);
         o->identity = i;
         o->resource = n;
-        o->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+        o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
         float uv[3][2];
         if (t->textured) {
             m.texture_version = nw->texture;
@@ -3849,7 +3876,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     memset(oc, 0, sizeof *oc);
                     oc->identity = i;
                     oc->resource = n;
-                    oc->flags = persp ? 0 : PSX_PRESENTATION_AFFINE_UV;
+                    oc->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
                     uint8_t fix = 0;
                     for (int k = 0; k < 3; k++) {
                         PsxPresentationDrawVertex* v = &oc->vertices[k];
