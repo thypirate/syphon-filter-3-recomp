@@ -37,6 +37,12 @@ launcher.
   long pause. A timer that checks whether the graphics chip is keeping up was not reset with the rest of the
   timing on a load, so it kept reporting the game as behind. It is now reset too. After a load, the in-between
   pictures come back (398 of 400 in a test), and slow graphics chips still keep the game and music at full speed.
+- **Gabe no longer turns see-through when camera collision moves the camera in.** Like the original, the game
+  makes the player see-through when the camera comes very close. Camera collision keeps the camera 40 units from
+  walls, and in a few tight spots, such as the first corridor of the Washington senate, that pulled it just past
+  the game's see-through line, where the game's own camera had kept Gabe solid. In those spots the camera may now
+  sit a little closer to the wall instead, never nearer than 16 units, so Gabe stays solid. Where the game's own
+  camera is that close, he still turns see-through, as in the original. `SF3_CAMERA_FADE=0` turns this off.
 
 ## [0.16.2] - 2026-12-12
 

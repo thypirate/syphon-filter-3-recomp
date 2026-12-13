@@ -26,6 +26,7 @@ static Vec cross(Vec a, Vec b) {
 static int enabled;
 static uint32_t follow_node, runs, hits;
 static double fraction = 1.0, shown = -1;
+static double applied = -1; /* pivot->eye distance written for the frames being drawn (-1: none); see fade_value */
 static int settle;
 static int ram(uint32_t p, uint32_t size) { return !(p & 3) && p >= 0x80000000u && p <= 0x80200000u - size; }
 static Vec read_pos(uint32_t p) {
@@ -315,7 +316,7 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
     uint32_t model = psx_mod_read_word(FOLLOW);
     if (!enabled || !node || !model || psx_mod_read_word(node + 12) != model) {
         fraction = 1;
-        shown = -1;
+        shown = applied = -1;
         box_valid = 0;
         return;
     }
@@ -368,7 +369,7 @@ static void collect_faces(struct CPUState* cpu, uint32_t pc) {
  * the segment really crosses, then back off until the camera is MARGIN units
  * from every wall (a wall the player is already closer to is tolerated at 0.9x
  * her own distance). */
-static double clear_limit(Vec pivot, Vec ray) {
+static double clear_limit_at(Vec pivot, Vec ray, double margin) {
     const double len = sqrt(dot(ray, ray));
     double limit = 1;
     for (unsigned i = 0; i < face_count; ++i) {
@@ -383,8 +384,8 @@ static double clear_limit(Vec pivot, Vec ray) {
     } near[MAX_TESTED];
     unsigned near_count = 0;
     const Vec eye = add(pivot, ray);
-    const Vec lo = {fmin(pivot.x, eye.x) - MARGIN, fmin(pivot.y, eye.y) - MARGIN, fmin(pivot.z, eye.z) - MARGIN};
-    const Vec hi = {fmax(pivot.x, eye.x) + MARGIN, fmax(pivot.y, eye.y) + MARGIN, fmax(pivot.z, eye.z) + MARGIN};
+    const Vec lo = {fmin(pivot.x, eye.x) - margin, fmin(pivot.y, eye.y) - margin, fmin(pivot.z, eye.z) - margin};
+    const Vec hi = {fmax(pivot.x, eye.x) + margin, fmax(pivot.y, eye.y) + margin, fmax(pivot.z, eye.z) + margin};
     for (unsigned i = 0; i < face_count; ++i) {
         const Vec* v = faces[i].vertices;
         for (unsigned k = 1; k + 1 < faces[i].count && near_count < MAX_TESTED; k++) {
@@ -398,7 +399,7 @@ static double clear_limit(Vec pivot, Vec ray) {
                 fmax(a.z, fmax(b.z, c.z)) < lo.z || fmin(a.z, fmin(b.z, c.z)) > hi.z)
                 continue;
             near[near_count].a = a, near[near_count].b = b, near[near_count].c = c, near[near_count].n = n;
-            near[near_count++].need2 = fmin(MARGIN * MARGIN, 0.81 * face_dist2(pivot, a, b, c, n));
+            near[near_count++].need2 = fmin(margin * margin, 0.81 * face_dist2(pivot, a, b, c, n));
         }
     }
     double t = limit < 1 ? limit - STEP / len : 1;
@@ -411,6 +412,37 @@ static double clear_limit(Vec pivot, Vec ray) {
             break;
     }
     return fmax(0, t);
+}
+static double clear_limit(Vec pivot, Vec ray) { return clear_limit_at(pivot, ray, MARGIN); }
+
+/* The game's own player fade. Each frame it projects the followed character's origin (RTPS on a zero vector,
+ * 8001ADC4) and keeps 3/4 of its view depth SZ (stored at 80019FC0, gp+0x134); below 70 (slti at 8001A6C8) the
+ * character is drawn semi-transparent (8001A740 sets bit 0x20 of its byte +0xB9). The wall margin pulled the view
+ * across that line where the game's own camera stayed outside it: Washington senate (level 17) first gameplay
+ * frame, the game's eye 128 units out with a wall just behind it, the margin put the view at 88, value 99 -> 69,
+ * and Gabe turned see-through. So when the game's own eye keeps the character solid and the margin would not, the
+ * view may come nearer the wall than MARGIN, as far as the fade line needs but never nearer than FADE_MARGIN.
+ * Pulling the view in moves the character's depth by the same distance (level 17: 132 -> 92 for 128 -> 88), so
+ * the depth for a view distance d is d + fade_offset, with the offset measured from the game's last value. The
+ * last measured offset is kept across cuts and loads: the first update after one has no value of its own yet, and
+ * waiting for it showed the character see-through for that update (level 17, about 4 units). Before any value,
+ * 0 keeps the view a little further out than needed. */
+#define FADE_DEPTH 96.0  /* 3*SZ/4 >= 70 needs SZ >= 94; two units to spare for the value's rounding */
+#define FADE_MARGIN 16.0 /* the nearest the view may then come to a wall */
+static int fade_aware = 1;     /* SF3_CAMERA_FADE=0 = the margin alone (A/B) */
+static double fade_offset;     /* character depth minus that distance */
+static int fade_measured;      /* fade_offset comes from a value of the game's */
+static uint32_t fade_hits;     /* debug: updates the fade line moved the view out */
+static void fade_value(struct CPUState* cpu, uint32_t pc) {
+    (void)pc;
+    const int32_t v = (int32_t)cpu->gpr[2];
+    if (!enabled || applied < 0 || v <= 0 || v > 1000 || cpu->gpr[16] != psx_mod_read_word(FOLLOW) + 0xB0u)
+        return;
+    const double offset = (4.0 * v + 2) / 3 - applied; /* SZ is within 2/3 of (4v + 2) / 3 */
+    /* A change within the value's rounding keeps the old offset, so the view does not twitch by a unit. */
+    if (!fade_measured || fabs(offset - fade_offset) > 1.5)
+        fade_offset = offset;
+    fade_measured = 1;
 }
 
 /* Last camera updates for the debug command: ray length, hard wall limit and
@@ -442,7 +474,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     follow_model = 0;
     if (model != psx_mod_read_word(FOLLOW)) {
         fraction = 1;
-        shown = -1;
+        shown = applied = -1;
         return;
     }
     Vec eye = read_pos(camera + 0x14);
@@ -450,7 +482,7 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     double len2 = dot(ray, ray);
     if (len2 < 32 * 32 || len2 > 1800 * 1800) {
         fraction = 1;
-        shown = -1;
+        shown = applied = -1;
         box_valid = 0;
         return;
     }
@@ -528,7 +560,18 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
     /* Last update showed the game's own distance (nothing pulled it in). */
     const int following = prev_len < 0 || shown < 0 || shown >= prev_len - 0.5;
     prev_len = len;
-    const double wall = limit * len;
+    double wall = limit * len;
+    /* The fade line (see fade_value): only when the game's own eye keeps the character solid. fade_hold is the
+     * nearest the view may come this update (0: no fade rule). */
+    double fade_hold = 0;
+    if (fade_aware && len + fade_offset >= FADE_DEPTH && wall < FADE_DEPTH - fade_offset) {
+        fade_hold = fmin(FADE_DEPTH - fade_offset, clear_limit_at(follow_pivot, ray, FADE_MARGIN) * len);
+        if (fade_hold > wall) {
+            wall = fade_hold;
+            fade_hits++;
+        } else
+            fade_hold = 0;
+    }
     double target;
     const double before = shown;
     if (smoothing == 0) {
@@ -663,13 +706,20 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
      * limit above, and it follows the game's eye in once that comes nearer. The walk bob (+-5) does not count. */
     if (before >= 0 && shown > before && grow < -OUT_RATE)
         shown = before;
+    /* Pacing and Steady's look-ahead plan with the full margin; they must not pull the view back across the fade
+     * line that the wall limit above already allows for. fade_hold is within that limit and the game's own eye. */
+    if (fade_hold > 0)
+        shown = fmax(shown, fade_hold);
     fraction = steady ? shown / len : fmin(1, shown / len);
     trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown, (int)fmin(smoothing ? ahead_hit : ahead, 9999),
                                      {(int)pred[1], (int)pred[2], (int)pred[3], (int)pred[4], (int)pred[5], (int)pred[6]},
                                      (int)fmin(pace, 9999),
                                      {(int)follow_pivot.x, (int)follow_pivot.y, (int)follow_pivot.z}, {(int)eye.x, (int)eye.y, (int)eye.z}};
-    if (fabs(fraction - 1) < 1e-4 || enabled == 2) /* 2 = measure only (debug command) */
+    if (fabs(fraction - 1) < 1e-4 || enabled == 2) { /* 2 = measure only (debug command) */
+        applied = len;
         return;
+    }
+    applied = len * fraction;
     Vec corrected = add(follow_pivot, scale(ray, fraction));
     psx_mod_write_word(camera + 0x14, (uint32_t)(int32_t)lround(corrected.x));
     psx_mod_write_word(camera + 0x18, (uint32_t)(int32_t)lround(corrected.y));
@@ -726,7 +776,7 @@ static int command(const char* args, char* reply, int cap) {
         enabled = args[0] - '0';
         clear_request = 1; /* the cache belongs to the emulation thread */
         fraction = 1;
-        shown = -1;
+        shown = applied = -1;
         follow_node = 0;
         follow_model = 0;
     }
@@ -759,8 +809,11 @@ static int command(const char* args, char* reply, int cap) {
             n += snprintf(reply + n, (size_t)(cap - n), "]}");
         return n;
     }
-    return snprintf(reply, (size_t)cap, "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u,\"objects\":%u}",
-                    enabled, (int)lround(4096 * fraction), runs, hits, face_count, object_faces);
+    return snprintf(reply, (size_t)cap,
+                    "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u,\"objects\":%u,"
+                    "\"fade\":%d,\"fade_hits\":%u,\"fade_offset\":%.1f,\"fade_measured\":%d,\"applied\":%.1f}",
+                    enabled, (int)lround(4096 * fraction), runs, hits, face_count, object_faces, fade_aware, fade_hits,
+                    fade_offset, fade_measured, applied);
 }
 static void read_steady(void) {
     char v[32];
@@ -783,10 +836,12 @@ static void activate(void) {
     e = getenv("SF3_CAMERA_PACE"); /* step threshold in units, 0 = no pacing (A/B) */
     if (e && *e)
         pace_rate = atof(e);
+    e = getenv("SF3_CAMERA_FADE"); /* 0 = the wall margin alone, the character may fade (A/B) */
+    fade_aware = !e || e[0] != '0';
     read_steady();
     cache_clear();
     fraction = 1;
-    shown = -1;
+    shown = applied = -1;
     follow_node = 0;
 }
 PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
@@ -798,5 +853,6 @@ PSX_MOD_CONSTRUCTOR(sf3_register_camera_collision) {
     (void)psx_mod_register_instruction_plugin(ID, 0x80018D28u, 0x27BDFF94u, object_begin);
     (void)psx_mod_register_instruction_plugin(ID, 0x80018FE8u, 0x31E10020u, object_face);
     (void)psx_mod_register_instruction_plugin(ID, 0x800357C4u, 0x8FBF0020u, apply_camera);
+    (void)psx_mod_register_instruction_plugin(ID, 0x80019FC0u, 0xAF820134u, fade_value);
     (void)psx_mod_register_command("sf3_camera", command);
 }
