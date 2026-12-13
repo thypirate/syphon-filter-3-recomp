@@ -16,8 +16,8 @@ launcher.
 
 The first full release. Every mission has been played through again on this version, on Windows, with no
 crashes, and the Mac build has been checked on an Apple M1. Since 0.16.2: a performance display, filled side
-bars for 4:3 screens, steadier 60 fps by default, and fixes for the AUG and silenced sniper scopes, Smooth Motion
-after a save-state load, and Gabe turning see-through near walls.
+bars for 4:3 screens, steadier 60 fps by default, and fixes for the AUG and silenced sniper scopes, the subway car
+walls in the Washington senate, Smooth Motion after a save-state load, and Gabe turning see-through near walls.
 
 ### Added
 
@@ -51,6 +51,10 @@ after a save-state load, and Gabe turning see-through near walls.
   every level, frames that took too long dropped sharply, sound cuts went from 13 to 0, the picture stayed exactly
   the same, and input lag did not change. **If you have played before**, the launcher remembers your old setting:
   turn on Render thread in the launcher's Settings to get this.
+- **Subway car walls no longer flicker with Smooth Motion.** In the Washington senate subway car, the walls and
+  ceiling flickered with Smooth Motion on; the original at 20 fps does not. Where the game cuts a wall at the
+  camera, the in-between pictures moved its new corners too little, so the walls bent and a crack opened in the
+  ceiling. Those corners now move with the corners next to them, and copies of one corner stay joined.
 - **Smooth Motion works again after loading a save state.** Since 0.16.2, loading a save state could leave
   Smooth Motion showing only the game's own 20 pictures a second, with no in-between pictures, until the next
   long pause. A timer that checks whether the graphics chip is keeping up was not reset with the rest of the
