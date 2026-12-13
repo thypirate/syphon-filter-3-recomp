@@ -17,6 +17,11 @@
 # from the disc with that commit's game.toml, and only again when the inputs of generate change. Uncommitted work
 # in this checkout never reaches a test build.
 set -euo pipefail
+# A push from a linked worktree runs the hook with GIT_DIR set to that worktree's absolute git dir, and this script
+# inherits it: every git -C <submodule> then acted on the pushing worktree's superproject instead (2026-12-13: the
+# psxrecomp check fetched into it, failed on its uninitialised recomp-ui and said a pinned commit already on GitHub
+# was not). Drop the repository-local variables so each git command finds its repository from its directory.
+unset $(git rev-parse --local-env-vars)
 # SELF: the checkout this script came from, whose scripts run (the hook starts the pushing checkout's copy).
 # ROOT: the repository's main checkout, whichever worktree pushed. The test tree, the lock, the disc and BIOS and the
 # submodule sources live there. A linked worktree as ROOT nested the test tree inside it, with no disc/ or bios/,
