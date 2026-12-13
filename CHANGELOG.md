@@ -26,6 +26,10 @@ launcher.
 
 ### Fixed
 
+- **AUG scope no longer flickers with Smooth Motion.** Aiming the AUG draws a black box with a red dot in the middle
+  of the screen, as in the original game (checked against the Beetle PSX emulator). With Smooth Motion on, the box
+  and the dot showed on only one frame in three, so they flickered. They now stay on screen every frame, and the
+  dot blinks at the same pace as in the original.
 - **Steadier 60 fps and fewer sound cuts on heavy levels.** The game now draws its pictures on a separate
   thread, the Render thread setting, which is now on by default. Before, on heavy levels at 1440p the game ran a
   little slower than 60 fps, so the sound buffer slowly ran dry and the sound cut out for a moment. In tests on

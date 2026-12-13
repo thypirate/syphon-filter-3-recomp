@@ -56,6 +56,7 @@ extern uint32_t sf3_right_stick_camera_handoff(void);
 static int s_on;
 static int on(void) { return s_on; }
 static int s_render_on = 1, s_walk_on = 1, s_field_on = 1, s_pair_on = 1; /* debug: mod_cmd sf3_scene r0/r1, w0/w1 */
+static int s_overlay_on = 1; /* debug: o0/o1, the newer frame's draws onto the shown buffer (overlay_emit) */
 static int s_filter; /* the native renderer's texture filter, read per in-between (render_pair); see tri_filter */
 
 /* ------------------------------------------------------------------------------------------------------------ */
@@ -1274,6 +1275,31 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
     s_pkt_cur = 0;
 }
 
+/* Words the game writes to the GPU port itself (0x800F5AB8: a0 = words, a1 = count; the loop at 0x800F5AD4 stores
+ * them to GP0), not through a list. The AUG scope's red centre dot (a 4x4 0x60 rectangle, colour 0x000064, inside
+ * the box on the shown buffer) is sent this way on the frames it blinks on. Not recorded, the in-betweens left it
+ * out: the dot showed on one present in three. Only drawing commands are recorded (overlay_emit draws them); any
+ * other upload is left alone and does not mark the frame unsupported. */
+static struct { uint64_t calls, drawn, skipped; } s_direct;
+static void direct_gp0(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!on() || !s_rec || !s_walk_on) return;
+    s_direct.calls++;
+    const uint32_t len = cpu->gpr[5], base = cpu->gpr[4] & 0x1FFFFCu;
+    uint32_t w[16], wa[16];
+    if (!len || len > 16) { s_direct.skipped++; return; }
+    for (uint32_t k = 0; k < len; k++) {
+        wa[k] = 0x80000000u | ((base + 4 * k) & 0x1FFFFCu);
+        w[k] = psx_mod_read_word(wa[k]);
+    }
+    const uint32_t cmd = w[0] >> 24;
+    if (cmd < 0x20 || cmd >= 0x80) { s_direct.skipped++; return; }
+    if (!s_fill) s_fill = rec_begin();
+    if (!packet(w, wa, len)) { s_direct.skipped++; return; }
+    s_pkt_cur++;
+    s_direct.drawn++;
+}
+
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Sealing a frame (emulation thread) and its VRAM snapshot (render thread)                                     */
 
@@ -1508,6 +1534,7 @@ static PsxPresentationMaterial* s_out_mat;
 static int s_k, s_hold = 3, s_hold_count;
 static struct {
     uint64_t calls, repeated, late, rendered, wide, near, fixed, kept, paired, pair_moved, no_pair, screen2d, wrong_area, unsupported, render_failed, cut;
+    uint64_t overlay; /* triangles drawn by overlay_emit */
     uint64_t handoff_cuts;
     uint64_t verts, verts_lerped;
     uint64_t build_ns, gpu_ns, max_ns;
@@ -3456,6 +3483,74 @@ static uint32_t spin_emit_source(const Spin* spin, const Tri* anchor, const SubS
     return n;
 }
 
+/* Draws a newer frame makes onto the picture on screen. The game draws most of a frame into the hidden buffer, but
+ * some of it into the buffer being shown, at the start of its list: the AUG scope's black box (a 0x60 rectangle at
+ * VRAM 112,80 of the shown buffer, then that buffer's own scene clipped to the box). On the PS1 the box appears on
+ * the shown frame right away and stays there until the next swap, so it is on screen during both repeated vblanks.
+ * The in-betweens drew the newer buffer's triangles only and left the box out: box on one present in three, the
+ * flicker. Such a triangle (all corners inside the older frame's display region) is drawn after the in-between,
+ * where the game put it: it covers the older frame, not interpolated. Where it lands decides, not its draw area: the
+ * box rectangle opens the draw area to all of VRAM (origin 0,0), which is also the top buffer's origin, so when the
+ * newer frame is drawn in the top buffer the box looks like one of its own triangles. Original game look confirmed
+ * in Beetle (same box, user card, level 5). */
+static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y, int cx0, int cx1, int h,
+                             int wide_w, uint32_t n) {
+    for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
+        const Tri* t = &nw->tris[i];
+        if (t->zero || t->skip) continue;
+        /* Corners relative to the older frame's display region: area origin + offset - region origin. */
+        const int sx = t->ax - old->ax, sy = t->ay - old->ay;
+        int inside = 1;
+        for (int k = 0; k < 3 && inside; k++) {
+            const int vx = t->sx[k] + t->dx + sx, vy = t->sy[k] + t->dy + sy;
+            inside = vx >= 0 && vx < w && vy >= 0 && vy < h;
+        }
+        if (!inside) continue;
+        PsxPresentationMaterial m = t->m;
+        int c0 = m.clip[0] + sx + ox, c1 = m.clip[1] + sy + y, c2 = m.clip[2] + sx + ox, c3 = m.clip[3] + sy + y;
+        if (wide_w > 0 && c0 <= ox && c2 >= ox + w - 1) { /* a full-width clip spans the wide output */
+            c0 = cx0;
+            c2 = cx1;
+        }
+        if (c0 < cx0) c0 = cx0;
+        if (c1 < y) c1 = y;
+        if (c2 > cx1) c2 = cx1;
+        if (c3 > y + h - 1) c3 = y + h - 1;
+        if (c2 < c0 || c3 < c1) continue;
+        m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        float uv[3][2];
+        if (t->textured) {
+            m.texture_version = nw->texture;
+            tri_limits(t, 0, &m, uv);
+            m.filter = tri_filter(t);
+        } else {
+            for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
+        }
+        PsxPresentationTriangle* o = &s_out_tri[n];
+        memset(o, 0, sizeof *o);
+        o->identity = (5ull << 32) | i;
+        o->resource = n;
+        o->flags = PSX_PRESENTATION_AFFINE_UV;
+        for (int k = 0; k < 3; k++) {
+            PsxPresentationDrawVertex* v = &o->vertices[k];
+            v->x = (float)(t->sx[k] + t->dx + sx + ox);
+            v->y = (float)(t->sy[k] + t->dy + sy + y);
+            v->reciprocal_z = 1.0;
+            v->depth = presentation_depth(t, k, 1.0f);
+            v->uv[0] = uv[k][0];
+            v->uv[1] = uv[k][1];
+            vertex_color(t, k, v->color);
+            v->color[3] = 1.0f;
+        }
+        emit_depth(o, t);
+        s_out_fix[n] = 0;
+        s_out_mat[n] = m;
+        s_pv.overlay++;
+        n++;
+    }
+    return n;
+}
+
 static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x, int y, int w, int h, int wide_w,
                        int wide_off) {
     uint32_t n = 0, lerped = 0, tokened = 0;
@@ -3983,6 +4078,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
             n++;
         }
     }
+    if (s_overlay_on) n = overlay_emit(old, nw, w, ox, y, cx0, cx1, h, wide_w, n); /* on top: drawn last */
     if (s_field_on && field_solve())
         for (uint32_t i = 0; i < n; i++) {
             if (!s_out_fix[i]) continue;
@@ -4083,10 +4179,12 @@ static int command(const char* args, char* reply, int cap) {
     if (args && args[0] == 'w' && (args[1] == '0' || args[1] == '1')) s_walk_on = args[1] == '1';
     if (args && args[0] == 'f' && (args[1] == '0' || args[1] == '1') && !args[2]) s_field_on = args[1] == '1';
     if (args && args[0] == 'p' && (args[1] == '0' || args[1] == '1') && !args[2]) s_pair_on = args[1] == '1';
+    if (args && args[0] == 'o' && (args[1] == '0' || args[1] == '1') && !args[2]) s_overlay_on = args[1] == '1';
     if (args && !strcmp(args, "reset")) {
         memset(&s_pv, 0, sizeof s_pv);
         memset(&s_cap, 0, sizeof s_cap);
         memset(&s_walk, 0, sizeof s_walk);
+        memset(&s_direct, 0, sizeof s_direct);
         memset(&s_tag, 0, sizeof s_tag);
         memset(&s_fade, 0, sizeof s_fade);
     }
@@ -4395,14 +4493,16 @@ static int command(const char* args, char* reply, int cap) {
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"late\":%llu,\"rendered\":%llu,\"cut\":%llu,"
                         "\"handoff_cuts\":%llu,"
                         "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu,"
-                        "\"depth\":%llu}",
+                        "\"depth\":%llu,\"overlay\":%llu,\"direct\":[%llu,%llu,%llu]}",
                         (unsigned long long)s_pv.calls, (unsigned long long)s_pv.repeated,
                         (unsigned long long)s_pv.late,
                         (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.cut,
                         (unsigned long long)s_pv.handoff_cuts,
                         (unsigned long long)s_pv.render_failed, (unsigned long long)s_pv.screen2d,
                         (unsigned long long)(s_pv.build_ns / 1000), (unsigned long long)(s_pv.gpu_ns / 1000),
-                        (unsigned long long)(s_pv.max_ns / 1000), (unsigned long long)s_pv.depth);
+                        (unsigned long long)(s_pv.max_ns / 1000), (unsigned long long)s_pv.depth, (unsigned long long)s_pv.overlay,
+                        (unsigned long long)s_direct.calls, (unsigned long long)s_direct.drawn,
+                        (unsigned long long)s_direct.skipped);
     if (args && !strcmp(args, "how")) {
         const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu,\"R\":%llu}",
                                (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],
@@ -4551,6 +4651,7 @@ PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
     }
     (void)psx_mod_register_instruction_plugin(ID, 0x800142F4u, 0x27BDFF48u, frame_end);
     (void)psx_mod_register_instruction_plugin(ID, 0x800F5AF8u, 0x3C030400u, ot_dma);      /* lui v1,0x400 */
+    (void)psx_mod_register_instruction_plugin(ID, 0x800F5AB8u, 0x24A6FFFFu, direct_gp0);  /* addiu a2,a1,-1 */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001E07Cu, 0x27BDFF94u, world_entry);
     (void)psx_mod_register_instruction_plugin(ID, 0x8001E8ACu, 0x12000003u, world_rtpt);  /* beqz s0 */
     (void)psx_mod_register_instruction_plugin(ID, 0x8001EC64u, 0x8D180000u, world_face);  /* lw t8,(t0) */
