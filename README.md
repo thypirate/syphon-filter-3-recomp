@@ -27,9 +27,6 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
   code. In gameplay almost nothing is left to the interpreter.
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
-- **Keyboard and mouse**: Optional relative mouse aim with configurable sensitivity, vertical inversion and
-  walking turn. Click to capture and press Escape to release. Mouse buttons can be assigned in
-  Player 1 > Configure.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
   (the latest is [v1.0.0](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.0.0), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
@@ -40,27 +37,15 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 
 You set everything in the game's launcher. The defaults are the recommended setup.
 
-- **Runs natively on PC**: the build kit turns your own disc into a Windows, Linux or macOS game. Use your own
-  BIOS or the free OpenBIOS.
 - **High resolution**: up to 4K and beyond, windowed or fullscreen.
-- **Smooth graphics** (default): no more PS1 wobble or warped textures. Pick "Faithful" for the original look.
-- **Colour presets**: Polish (default), Vivid, Cinematic, Crisp or Off. They only change the 3D world, not the
-  HUD, menus or movies.
-- **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3, with black side bars or, optionally, a dimmed
-  copy of the picture's edges (Mods > Widescreen > Side bars on 4:3 screens).
-- **60 fps Smooth Motion**: gameplay looks like 60 fps. The game still runs at its original speed, with no
-  extra input lag. If your graphics chip can't keep up, some in-between frames are skipped so the game and music
-  stay at full speed.
-- **Cleaner movies**: less blocky cutscenes, without adding detail that wasn't there.
-- **Distant characters keep their full detail** (Mods > Distant Characters).
-- **Smarter camera**: it stays in front of walls. An optional right-stick camera lets you look around
-  (Mods > Right Stick Camera).
-- **Mouse aim**, optional (Mods > Mouse Aim).
-- **Remap keys and buttons** (Player 1 > Configure).
-- **Fewer visual glitches**: no holes in faces, and walls next to the camera stop vanishing.
-- **Faster mission loads**, with the original briefing sounds and music.
-- **Performance display**: press F in game for frame rate, frame times, sound buffer and renderer details
-  (rebind it on the launcher's Hotkeys page).
+- **Widescreen up to 21:9** in gameplay. Menus and movies stay 4:3.
+- **60 fps Smooth Motion**: gameplay looks like 60 fps, while the game runs at its original speed with no extra
+  input lag.
+- **Smooth graphics**: no more PS1 wobble or warped textures. Pick "Faithful" for the original look.
+- **Right-stick camera**, optional.
+- **Mouse aim and remappable controls**, both optional.
+
+More options, such as colour presets, are in the launcher's Settings and Mods pages.
 
 |           |             |
 | --------- | ----------- |
