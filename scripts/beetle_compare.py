@@ -36,7 +36,10 @@ from smoke_boot import DISC, EXE, ROOT, Client, read_le  # noqa: E402
 # Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
 MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
 
-BEETLE = ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle"
+# Windows build (build-win-beetle, retcomm pack) or the macOS one (build-beetle).
+BEETLE = next((p for p in (ROOT / "psxrecomp" / "runtime" / "build-win-beetle" / "psx-beetle.exe",
+                           ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle") if p.exists()),
+              ROOT / "psxrecomp" / "runtime" / "build-beetle" / "psx-beetle")
 ORACLE_BIOS = ROOT / "analysis" / "oracle" / "bios" / "scph5501.bin"
 CROSS = 0xBFFF
 STATE, LEVEL = 0x80121B88, 0x8012E2C4
