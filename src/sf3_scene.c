@@ -1259,18 +1259,22 @@ static void ot_dma(struct CPUState* cpu, uint32_t a) {
     sprite_bind();
     uint32_t p = cpu->gpr[4] & 0x1FFFFCu;
     uint32_t w[256], wa[256];
-    for (int guard = 0; guard < 65536 && p != 0xFFFFFCu && p < 0x200000u; guard++) {
+    /* As the GPU DMA follows the list: a next address with bit 23 set ends it, any other wraps into the 2 MB of RAM. The
+     * AUG scope's box links its stack-built area packets through 0x7FFDA8 (a mirror of 0x1FFDA8); stopping there left
+     * the box's scene out of the record. */
+    for (int guard = 0; guard < 65536; guard++) {
         const uint32_t tag = psx_mod_read_word(0x80000000u | p), len = tag >> 24;
         if (len) {
             for (uint32_t k = 0; k < len && k < 256; k++) {
-                wa[k] = 0x80000000u | (p + 4 * (k + 1));
+                wa[k] = 0x80000000u | ((p + 4 * (k + 1)) & 0x1FFFFCu);
                 w[k] = psx_mod_read_word(wa[k]);
             }
             s_walk.packets++;
             if (len > 255 || !packet(w, wa, len)) { s_fill->unsupported++; s_walk.unsupported_cmds++; }
             s_pkt_cur++;
         }
-        p = tag & 0xFFFFFCu;
+        if (tag & 0x800000u) break;
+        p = tag & 0x1FFFFCu;
     }
     if (s_list_cur < 255) s_list_cur++;
     s_pkt_cur = 0;
@@ -1409,15 +1413,18 @@ static void retarget(Rec* r) {
 }
 static void seal(Rec* r) {
     retarget(r);
-    /* The frame's buffer: the draw area holding the most triangles (the main list). */
+    /* The frame's buffer: the draw area holding the most triangles (the main list). Only an area as wide as a display
+     * (256 or more) can be a buffer: the AUG box (160 x 80) redraws the shown frame's scene, as many triangles. */
     int16_t cand[4][2];
     uint32_t cnt[4] = {0, 0, 0, 0}, nc = 0;
-    for (uint32_t i = 0; i < r->ntris; i++) {
-        uint32_t c = 0;
-        while (c < nc && !(cand[c][0] == r->tris[i].ax && cand[c][1] == r->tris[i].ay)) c++;
-        if (c == nc && nc < 4) { cand[nc][0] = r->tris[i].ax; cand[nc][1] = r->tris[i].ay; nc++; }
-        if (c < nc) cnt[c]++;
-    }
+    for (int any = 0; any < 2 && !nc; any++) /* no area that wide: all of them, as before */
+        for (uint32_t i = 0; i < r->ntris; i++) {
+            if (!any && r->tris[i].m.clip[2] - r->tris[i].m.clip[0] < 255) continue;
+            uint32_t c = 0;
+            while (c < nc && !(cand[c][0] == r->tris[i].ax && cand[c][1] == r->tris[i].ay)) c++;
+            if (c == nc && nc < 4) { cand[nc][0] = r->tris[i].ax; cand[nc][1] = r->tris[i].ay; nc++; }
+            if (c < nc) cnt[c]++;
+        }
     uint32_t best = 0;
     for (uint32_t c = 1; c < nc; c++) if (cnt[c] > cnt[best]) best = c;
     r->ax = nc ? cand[best][0] : 0;
@@ -3716,13 +3723,70 @@ static uint32_t spin_emit_source(const Spin* spin, const Tri* anchor, const SubS
  * VRAM 112,80 of the shown buffer, then that buffer's own scene clipped to the box). On the PS1 the box appears on
  * the shown frame right away and stays there until the next swap, so it is on screen during both repeated vblanks.
  * The in-betweens drew the newer buffer's triangles only and left the box out: box on one present in three, the
- * flicker. Such a triangle (all corners inside the older frame's display region) is drawn after the in-between,
- * where the game put it: it covers the older frame, not interpolated. Where it lands decides, not its draw area: the
- * box rectangle opens the draw area to all of VRAM (origin 0,0), which is also the top buffer's origin, so when the
- * newer frame is drawn in the top buffer the box looks like one of its own triangles. Original game look confirmed
+ * flicker. Such a triangle (all corners, or its draw area, inside the older frame's display region) is drawn after
+ * the in-between, where the game put it: it covers the older frame, not interpolated. Where it lands decides, not
+ * its area origin: the box rectangle opens the draw area to all of VRAM (origin 0,0), which is also the top buffer's
+ * origin, so when the newer frame is drawn in the top buffer the box looks like one of its own triangles. Original game look confirmed
  * in Beetle (same box, user card, level 5). */
+/* The box's copy of the shown scene is the older frame's own packets, resent: same packet address, same corner
+ * words. So each copied triangle is one of the older frame's triangles, and the in-between has already drawn that
+ * triangle's partner in the newer frame (the same pairing the scene uses) at the in-between moment. The copy takes
+ * those corners and texture coordinates, keeping its own blend, colour and box: the box then moves with the scene at
+ * 60 fps instead of 20. Its corners' tags cannot be used: the copy is walked after the newer frame was built, so
+ * most of the older packets' tags are gone. A copy without a partner (a triangle the newer frame lost, or one the
+ * in-between cut into pieces at the camera) stays where the game drew it. */
+#define OV_HASH 65536u
+static int32_t s_ov_out[MAX_TRIS];  /* newer frame triangle -> its single in-between triangle, -1 none, -2 several */
+static int32_t s_ov_rev[MAX_TRIS];  /* older frame triangle -> its partner in the newer frame, or -1 */
+static int32_t s_ov_hash[OV_HASH];  /* packet address + corner words -> older frame triangle + 1 */
+static struct { uint64_t moved, held; } s_ov;
+static uint32_t ov_key(const Tri* t) {
+    uint64_t x = t->addr * 0x9E3779B97F4A7C15ull;
+    for (int k = 0; k < 3; k++)
+        x = (x ^ ((uint32_t)(uint16_t)t->sx[k] | (uint32_t)(uint16_t)t->sy[k] << 16)) * 0xC2B2AE3D27D4EB4Full;
+    return (uint32_t)(x ^ (x >> 29) ^ (x >> 47)) & (OV_HASH - 1);
+}
+static int ov_same(const Tri* a, const Tri* b) {
+    if (a->addr != b->addr) return 0;
+    for (int k = 0; k < 3; k++)
+        if (a->sx[k] != b->sx[k] || a->sy[k] != b->sy[k]) return 0;
+    return 1;
+}
+static void ov_index(const Rec* old, const Rec* nw, uint32_t n_main) {
+    for (uint32_t i = 0; i < nw->ntris; i++) s_ov_out[i] = -1;
+    for (uint32_t j = 0; j < n_main; j++) {
+        const uint64_t id = s_out_tri[j].identity;
+        if (id >> 32 || id >= nw->ntris) continue;
+        s_ov_out[id] = s_ov_out[id] == -1 ? (int32_t)j : -2;
+    }
+    for (uint32_t i = 0; i < old->ntris; i++) s_ov_rev[i] = -1;
+    otri_build(old);
+    for (uint32_t i = 0; i < nw->ntris; i++) {
+        if (s_ov_out[i] < 0) continue;
+        const Tri* ot = otri_find(old, &nw->tris[i]);
+        if (ot) s_ov_rev[ot - old->tris] = (int32_t)i;
+    }
+    memset(s_ov_hash, 0, sizeof s_ov_hash);
+    for (uint32_t i = 0; i < old->ntris; i++) {
+        const Tri* t = &old->tris[i];
+        if (s_ov_rev[i] < 0 || !t->addr) continue;
+        uint32_t h = ov_key(t);
+        for (uint32_t probe = 0; probe < 64 && s_ov_hash[h]; probe++) h = (h + 1) & (OV_HASH - 1);
+        if (!s_ov_hash[h]) s_ov_hash[h] = (int32_t)i + 1;
+    }
+}
+static int32_t ov_find(const Rec* old, const Tri* t) { /* the older frame's triangle this copy resends, or -1 */
+    if (!t->addr) return -1;
+    uint32_t h = ov_key(t);
+    for (uint32_t probe = 0; probe < 64 && s_ov_hash[h]; probe++, h = (h + 1) & (OV_HASH - 1))
+        if (ov_same(t, &old->tris[s_ov_hash[h] - 1])) return s_ov_hash[h] - 1;
+    return -1;
+}
+
 static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y, int cx0, int cx1, int h,
                              int wide_w, uint32_t n) {
+    int indexed = 0;
+    const uint32_t n_main = n;
     for (uint32_t i = 0; i < nw->ntris && n < MAX_TRIS; i++) {
         const Tri* t = &nw->tris[i];
         if (t->zero || t->skip) continue;
@@ -3733,6 +3797,11 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
             const int vx = t->sx[k] + t->dx + sx, vy = t->sy[k] + t->dy + sy;
             inside = vx >= 0 && vx < w && vy >= 0 && vy < h;
         }
+        /* Or a draw area inside the region: the scene the game redraws into the box is clipped to it (area 112,80 to
+         * 271,159 of the shown buffer), but its big ground and wall triangles reach past the screen. Left out, the box
+         * was see-through on the game's own frames and solid black on the in-betweens: it flickered over lit ground. */
+        if (!inside)
+            inside = t->m.clip[0] + sx >= 0 && t->m.clip[2] + sx < w && t->m.clip[1] + sy >= 0 && t->m.clip[3] + sy < h;
         if (!inside) continue;
         PsxPresentationMaterial m = t->m;
         int c0 = m.clip[0] + sx + ox, c1 = m.clip[1] + sy + y, c2 = m.clip[2] + sx + ox, c3 = m.clip[3] + sy + y;
@@ -3746,6 +3815,40 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
         if (c3 > y + h - 1) c3 = y + h - 1;
         if (c2 < c0 || c3 < c1) continue;
         m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        if (t->kind == 1 && (t->ax != nw->ax || t->ay != nw->ay)) { /* a copy of the scene: move it with the scene */
+            if (!indexed) { ov_index(old, nw, n_main); indexed = 1; }
+            const int32_t oi = ov_find(old, t);
+            const int32_t q = oi >= 0 ? s_ov_rev[oi] : -1;
+            if (q >= 0) {
+                const Tri* ot = &old->tris[oi];
+                const Tri* u = &nw->tris[q];
+                const PsxPresentationTriangle* src = &s_out_tri[s_ov_out[q]];
+                PsxPresentationTriangle* o = &s_out_tri[n];
+                memset(o, 0, sizeof *o);
+                o->identity = (5ull << 32) | i;
+                o->resource = n;
+                o->flags = (src->flags & PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+                for (int k = 0; k < 3; k++) {
+                    int kk = 0; /* corner k of the copy = corner k of the older triangle, paired by its tag */
+                    while (kk < 2 && u->tok[kk] != ot->tok[k]) kk++;
+                    o->vertices[k] = src->vertices[kk];
+                    o->vertices[k].depth = 1.0f;
+                    vertex_color(t, k, o->vertices[k].color);
+                    o->vertices[k].color[3] = 1.0f;
+                }
+                PsxPresentationMaterial mm = s_out_mat[s_ov_out[q]];
+                mm.semi = m.semi;
+                mm.texpage = m.texpage;
+                memcpy(mm.clip, m.clip, sizeof mm.clip);
+                s_out_fix[n] = 0; s_out_path[n] = 0;
+                s_out_mat[n] = mm;
+                s_pv.overlay++;
+                s_ov.moved++;
+                n++;
+                continue;
+            }
+            s_ov.held++;
+        }
         float uv[3][2];
         if (t->textured) {
             m.texture_version = nw->texture;
@@ -3764,13 +3867,14 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
             v->x = (float)(t->sx[k] + t->dx + sx + ox);
             v->y = (float)(t->sy[k] + t->dy + sy + y);
             v->reciprocal_z = 1.0;
-            v->depth = presentation_depth(t, k, 1.0f);
+            v->depth = 1.0f;
             v->uv[0] = uv[k][0];
             v->uv[1] = uv[k][1];
             vertex_color(t, k, v->color);
             v->color[3] = 1.0f;
         }
-        emit_depth(o, t);
+        /* No depth test: the game drew these over the finished frame in list order, and the box scene's PGXP depth
+         * would hide it behind the in-between's own copy of the same walls and ground. */
         s_out_fix[n] = 0; s_out_path[n] = 0;
         s_out_mat[n] = m;
         s_pv.overlay++;
@@ -4843,6 +4947,9 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
+    if (args && !strcmp(args, "ov")) /* box copies of the scene: moved with it, or held where the game drew them */
+        return snprintf(reply, (size_t)cap, "{\"moved\":%llu,\"held\":%llu}", (unsigned long long)s_ov.moved,
+                        (unsigned long long)s_ov.held);
     if (args && !strcmp(args, "pv"))
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"late\":%llu,\"rendered\":%llu,\"cut\":%llu,"
                         "\"handoff_cuts\":%llu,"

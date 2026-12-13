@@ -36,7 +36,10 @@ after a save-state load, and Gabe turning see-through near walls.
 - **AUG scope no longer flickers with Smooth Motion.** Aiming the AUG draws a black box with a red dot in the middle
   of the screen, as in the original game (checked against the Beetle PSX emulator). With Smooth Motion on, the box
   and the dot showed on only one frame in three, so they flickered. They now stay on screen every frame, and the
-  dot blinks at the same pace as in the original.
+  dot blinks at the same pace as in the original. Over lit ground or walls the box is not fully black: the game
+  draws a dim, see-through copy of the scene in it. The in-between pictures left that copy out, so the box
+  flickered between see-through and black (seen in Lian's first mission in Australia). They now draw it too, and
+  the picture in the box moves with the rest of the scene at 60 fps instead of 20.
 - **Silenced sniper scope no longer pulses with Smooth Motion.** The default picture look (sharpening and a little
   colour) is meant for 3D surfaces only, never for the HUD. In the in-between pictures it used the previous game
   picture's idea of where the 3D was, so the scope's rotating reticle lines got the look on two pictures out of
