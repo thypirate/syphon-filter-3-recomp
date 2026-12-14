@@ -106,6 +106,12 @@ scripts/package_source_kit.sh --platform windows-x64 --version X.Y.Z --setup-hos
 # dist/SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip
 ```
 
+`--allow-dirty` on both `package_source_kit.sh` calls packs the working copy instead of `HEAD` (through a temporary
+index; nothing is committed), for testing the tooling itself. The submodule pins come from that working copy too, so
+an uncommitted pin bump (`psxrecomp/` checked out at the new commit, nothing staged) is packed and named in
+`KIT_MANIFEST.txt`; each submodule is still archived at a commit, without its own uncommitted edits. Never publish
+such a kit.
+
 The Windows kit also ships `build-recompiler/` (the recompiler, prebuilt) and `kit-cache/ccache/` (the runtime,
 launcher, shared cores, third-party libraries and OpenBIOS, already compiled with the kit's flags), so a player's
 first build compiles little more than the game C. `build_kit_cache.sh` makes them from a kit made without them

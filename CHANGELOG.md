@@ -12,6 +12,13 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- Contributors: `scripts/package_source_kit.sh --allow-dirty` packs a build kit from the working copy (uncommitted
+  edits, new files that are not ignored, and a submodule checked out at an uncommitted new pin), for testing the
+  release tooling. The real index and branch are not touched, and `KIT_MANIFEST.txt` names the kit
+  `<commit>+worktree-<tree>`. Such a kit is for local tests only, never for a release.
+
 ### Fixed
 
 - Thin diagonal HUD lines (the radar pointer, the "JUMP" hint's leader line) no longer shimmer at 60 fps: the
