@@ -16,6 +16,13 @@ launcher.
 
 - Thin diagonal HUD lines (the radar pointer, the "JUMP" hint's leader line) no longer shimmer at 60 fps: the
   in-between frames now draw a line on the same pixels as the game frames.
+- The Windows setup (`SyphonFilter3.exe`, Generate & rebuild) no longer copies its build tools into your user
+  folder on every rebuild. It copied the 795 MB build toolchain from where setup installed it into
+  `%USERPROFILE%\.local\share`, and deleted and copied it again on every later rebuild (a file in use could leave
+  it half deleted). It now uses the toolchain where setup installed it, copies nothing, and never deletes a
+  toolchain folder in use.
+- Two-player split screen in a wide view (16:9 up to 21:9): the right player's view stopped at the old 4:3 edge,
+  and the strip beyond it showed a piece of the left player's view. Each player's view now fills its own side.
 
 ## [1.0.0] - 2026-12-13
 
