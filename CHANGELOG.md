@@ -23,6 +23,12 @@ launcher.
   toolchain folder in use.
 - Two-player split screen in a wide view (16:9 up to 21:9): the right player's view stopped at the old 4:3 edge,
   and the strip beyond it showed a piece of the left player's view. Each player's view now fills its own side.
+- The game no longer writes two freeze report files (`psx_freeze_dump_*.json`, about 2 MB each) every time it
+  starts. A short pause at start-up looked like a freeze to the freeze watchdog; it now waits until the game is
+  running before it reports anything. A real freeze is still reported.
+- The pause of about 3 seconds at the start of every launch, on a black window before the BIOS screen, is gone.
+  The replay recorder read the whole disc image to name it before the first frame; it now does that in the
+  background while the game starts. Replays and their files are unchanged.
 
 ## [1.0.0] - 2026-12-13
 
