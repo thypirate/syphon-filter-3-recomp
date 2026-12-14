@@ -1055,6 +1055,24 @@ static void line(uint32_t p0, uint32_t p1, uint32_t c0, uint32_t c1, uint32_t cm
     const int wx = xmajor ? 0 : 1, wy = xmajor ? 1 : 0;
     const int qx[4] = {sx0, sx1, sx0 + wx, sx1 + wx}, qy[4] = {sy0, sy1, sy0 + wy, sy1 + wy};
     const uint32_t qc[4] = {c0, c1, c0, c1};
+    /* Drawn where the GPU draws it above 1x (gpu_gl_renderer.c line_to_quad), same corner order: pixel centres p0..p1
+     * extended half a pixel along the major axis at both ends, +-0.5 px across the minor axis. The integer quad above
+     * (kept for pairing) has another slope on a diagonal, dy / (dx + 1): the in-betweens drew a diagonal HUD line
+     * (the radar pointer, the JUMP hint) on other pixels than the game frames and it shimmered at 20 Hz. */
+    const float fdx = (float)(x1 - x0), fdy = (float)(y1 - y0);
+    float lex, ley, lnx, lny;
+    if (xmajor) {
+        const float s = fdx < 0.0f ? -1.0f : 1.0f;
+        lex = 0.5f * s; ley = fdx != 0.0f ? 0.5f * s * fdy / fdx : 0.0f;
+        lnx = 0.0f; lny = 0.5f;
+    } else {
+        const float s = fdy < 0.0f ? -1.0f : 1.0f;
+        ley = 0.5f * s; lex = 0.5f * s * fdx / fdy;
+        lnx = 0.5f; lny = 0.0f;
+    }
+    const float lax = (float)x0 + 0.5f - lex, lay = (float)y0 + 0.5f - ley;
+    const float lbx = (float)x1 + 0.5f + lex, lby = (float)y1 + 0.5f + ley;
+    const float gq[4] = {lax - lnx, lbx - lnx, lax + lnx, lbx + lnx}, hq[4] = {lay - lny, lby - lny, lay + lny, lby + lny};
     static const int tris[2][3] = {{0, 1, 2}, {1, 2, 3}};
     for (int q = 0; q < 2; q++) {
         Tri* t = new_tri();
@@ -1066,7 +1084,10 @@ static void line(uint32_t p0, uint32_t p1, uint32_t c0, uint32_t c1, uint32_t cm
             t->sx[k] = (int16_t)qx[v];
             t->sy[k] = (int16_t)qy[v];
             t->rgb[k] = qc[v] & 0xFFFFFFu;
+            t->gx[k] = gq[v];
+            t->gy[k] = hq[v];
         }
+        t->drawn = 7;
     }
 }
 
