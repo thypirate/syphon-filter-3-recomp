@@ -4,7 +4,7 @@
 #
 #   scripts/package_source_kit.sh --platform windows-x64|linux-x64|macos-universal \
 #       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules] \
-#       [--setup-host DIR | --no-setup-host] [--kit-cache DIR]
+#       [--setup-host DIR | --no-setup-host] [--kit-cache DIR] [--allow-dirty]
 #
 # Writes dist/SyphonFilter3-v<version>-<platform>-build-kit.{zip|tar.gz} (one folder, SyphonFilter3-<version>/)
 # and a .sha256 beside it.
@@ -29,6 +29,12 @@
 # assets/, mods/bundled/ and bios/ (OpenBIOS only). It holds no game or retail BIOS code; DIR/SETUP_HOST_BUILD.txt
 # must say so, match --version and match the exe's SHA-256, or the kit is refused.
 #
+# --allow-dirty (local tests only, never for a release): the kit holds this checkout's working copy, every tracked
+# file plus every new file that is not ignored, taken through a temporary index (the real index, branch and history
+# are not touched). KIT_MANIFEST.txt then names the title as <HEAD>+worktree-<tree>. The gates below apply as usual.
+# The top-level submodule pins come from that same tree, so an uncommitted pin bump (a submodule checked out at
+# another commit) is packed and recorded; each submodule is still archived at a commit, never its uncommitted edits.
+#
 # --kit-cache DIR (windows-x64, optional): what scripts/build_kit_cache.sh wrote to DIR from a kit of this same commit
 # made with --no-setup-host: build-recompiler/ (prebuilt emitters, stamped with the framework sources' digest) and
 # kit-cache/ccache/ (the framework objects, compiled with the kit's flags). They make the player's first build compile
@@ -47,6 +53,7 @@ ALLOW_MOVED=0
 SETUP_HOST=""
 NO_SETUP_HOST=0
 KIT_CACHE=""
+ALLOW_DIRTY=0
 PRODUCT="SyphonFilter3"
 # Pinned archives the runtime build would otherwise download (psxrecomp/third_party/deps.manifest).
 VENDOR_DEPS=(SDL3 psx_zlib psx_libwebp)
@@ -64,7 +71,8 @@ while [[ $# -gt 0 ]]; do
     --setup-host) SETUP_HOST="${2:?}"; shift 2 ;;
     --no-setup-host) NO_SETUP_HOST=1; shift ;;
     --kit-cache) KIT_CACHE="${2:?}"; shift 2 ;;
-    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --allow-dirty) ALLOW_DIRTY=1; shift ;;
+    -h|--help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -93,33 +101,56 @@ mkdir -p "${OUT_DIR}"
 OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 git rev-parse --verify -q HEAD >/dev/null || die "${ROOT} is not a git checkout"
 [[ -f psxrecomp/runtime/runtime.cmake ]] || die "psxrecomp submodule missing: git submodule update --init --recursive"
-if ! git diff --quiet HEAD -- 2>/dev/null; then
+# REV: what the kit holds. HEAD, or with --allow-dirty a tree of the working copy written through a temporary index.
+REV="HEAD"
+TITLE_ID="$(git rev-parse HEAD)"
+if [[ "${ALLOW_DIRTY}" == 1 ]]; then
+  TMP_INDEX="$(mktemp)"; rm -f "${TMP_INDEX}"   # an empty file is not a valid index
+  GIT_INDEX_FILE="${TMP_INDEX}" git read-tree HEAD
+  GIT_INDEX_FILE="${TMP_INDEX}" git add -A -- .
+  REV="$(GIT_INDEX_FILE="${TMP_INDEX}" git write-tree)"
+  rm -f "${TMP_INDEX}"
+  TITLE_ID="${TITLE_ID}+worktree-${REV:0:12}"
+  echo "package_source_kit: warning: --allow-dirty: the kit holds the working copy (${TITLE_ID}); local tests only" >&2
+elif ! git diff --quiet HEAD -- 2>/dev/null; then
   echo "package_source_kit: note: uncommitted changes are NOT part of the kit (it is built from HEAD)" >&2
 fi
 
 # --- Submodules: archive each at the commit the parent pins, never a moved checkout. ---
+# pin_of SM: the commit the kit archives for submodule SM. A top-level submodule's pin comes from REV, the tree the kit
+# packs: HEAD, or with --allow-dirty the working copy's tree, whose gitlink is the commit checked out (so an uncommitted
+# pin bump is packed, not the old pin). A nested submodule's pin comes from its parent submodule's HEAD, which the
+# check below holds at the parent's own pin; the parent is archived from a commit, never its working copy.
+pin_of() {
+  local parent
+  parent="$(dirname "$1")"
+  if [[ "${parent}" == "." ]]; then
+    git -C "${ROOT}" ls-tree "${REV}" -- "$1" | awk '{print $3}'
+  else
+    git -C "${ROOT}/${parent}" ls-tree HEAD -- "$(basename "$1")" | awk '{print $3}'
+  fi
+}
 SUBMODULES=()
 while IFS= read -r sm; do
   [[ -n "${sm}" ]] && SUBMODULES+=("${sm}")
 done < <(git submodule foreach --recursive --quiet 'printf "%s\n" "$displaypath"')
 [[ " ${SUBMODULES[*]} " == *" psxrecomp "* ]] || die "psxrecomp is not an initialised submodule"
 for sm in "${SUBMODULES[@]}"; do
-  parent="$(dirname "${sm}")"
-  base="$(basename "${sm}")"
-  [[ "${parent}" == "." ]] && parent=""
-  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "${base}" | awk '{print $3}')"
+  pinned="$(pin_of "${sm}")"
   actual="$(git -C "${ROOT}/${sm}" rev-parse HEAD)"
+  pin_src="HEAD"
+  [[ "${ALLOW_DIRTY}" == 1 && "$(dirname "${sm}")" == "." ]] && pin_src="the working copy"
   if [[ "${pinned}" != "${actual}" ]]; then
     if [[ "${ALLOW_MOVED}" == 1 ]]; then
       echo "package_source_kit: warning: ${sm} is at ${actual}, pinned ${pinned}; archiving the pin" >&2
     else
-      die "${sm} is checked out at ${actual} but HEAD pins ${pinned} (git submodule update --recursive)"
+      die "${sm} is checked out at ${actual} but ${pin_src} pins ${pinned} (git submodule update --recursive)"
     fi
   fi
 done
 
 # --- Gate 1: nothing disc-derived or proprietary may be COMMITTED in the title repo. ---
-TRACKED_BAD="$(git ls-files | grep -iE \
+TRACKED_BAD="$(git ls-tree -r --name-only "${REV}" | grep -iE \
   '^(generated|disc|bios|isos|prepared_disc|saves|evidence|analysis|gameplay-recording|build[^/]*|dist|release-stage)/|^scratchpad\.md$|^plan\.md$|\.(bin|cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4|zip)$|(^|/)SCPH[^/]*$' \
   || true)"
 [[ -z "${TRACKED_BAD}" ]] || die "refusing: disc-derived/private files are tracked in this repo:
@@ -137,11 +168,9 @@ mkdir -p "${STAGE}" "${OUT_DIR}"
 
 # core.autocrlf=false: on Windows, git archive would otherwise write CRLF line endings into the kit (a CI kit,
 # made on Linux, has LF), and vendor_deps.sh then reads every URL with a trailing carriage return.
-git -c core.autocrlf=false archive --format=tar HEAD | tar -xf - -C "${STAGE}"
+git -c core.autocrlf=false archive --format=tar "${REV}" | tar -xf - -C "${STAGE}"
 for sm in "${SUBMODULES[@]}"; do
-  parent="$(dirname "${sm}")"
-  [[ "${parent}" == "." ]] && parent=""
-  pinned="$(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+  pinned="$(pin_of "${sm}")"
   mkdir -p "${STAGE}/${sm}"
   git -c core.autocrlf=false -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
 done
@@ -174,7 +203,8 @@ if [[ "${VENDOR}" == 1 ]]; then
 fi
 
 # --- Player-facing build entry points and instructions. ---
-KIT_SRC="${ROOT}/packaging/kit"
+# From the staged tree, not the working copy: the kit holds what REV holds, with its line endings (.gitattributes).
+KIT_SRC="${STAGE}/packaging/kit"
 [[ -f "${KIT_SRC}/BUILD_FROM_DISC.txt" ]] || die "missing ${KIT_SRC}/BUILD_FROM_DISC.txt"
 case "${PLATFORM}" in
   windows-x64)
@@ -202,7 +232,7 @@ case "${PLATFORM}" in
       cinfo() { sed -n "s/^$1=//p" "${CINFO}" | tr -d '\r'; }
       [[ "$(cinfo kit_cache)" == 1 ]] || die "${CINFO}: not a kit cache build"
       [[ "$(cinfo version)" == "${VERSION}" ]] || die "${CINFO}: built for v$(cinfo version), kit is v${VERSION}"
-      [[ "$(cinfo title_commit)" == "$(git rev-parse HEAD)" ]] || die "${CINFO}: built from $(cinfo title_commit), kit is $(git rev-parse HEAD)"
+      [[ "$(cinfo title_commit)" == "${TITLE_ID}" ]] || die "${CINFO}: built from $(cinfo title_commit), kit is ${TITLE_ID}"
       [[ "$(cinfo verify_hits)" =~ ^[0-9]+$ ]] || die "${CINFO}: the cache was not verified (build_kit_cache.sh without --no-verify)"
       cp -r "${KIT_CACHE}/build-recompiler" "${STAGE}/build-recompiler"
       mkdir -p "${STAGE}/kit-cache"
@@ -239,10 +269,9 @@ fi
 printf '%s\n' "${VERSION}" > "${STAGE}/VERSION"
 {
   echo "${PRODUCT} build kit v${VERSION} (${PLATFORM})"
-  echo "title $(git rev-parse HEAD)"
+  echo "title ${TITLE_ID}"
   for sm in "${SUBMODULES[@]}"; do
-    parent="$(dirname "${sm}")"; [[ "${parent}" == "." ]] && parent=""
-    echo "${sm} $(git -C "${ROOT}/${parent:-.}" ls-tree HEAD "$(basename "${sm}")" | awk '{print $3}')"
+    echo "${sm} $(pin_of "${sm}")"
   done
   echo "contains: sources committed at the commits above; no game data, no generated game C, no BIOS dump"
   if [[ -n "${KIT_CACHE}" ]]; then
