@@ -1,6 +1,7 @@
 # Syphon Filter 3 Recompiled 
 
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/3248-syphon-filter-3/)
+[![Listed on Decomp Buddy](https://decompbuddy.com/badge.svg)](https://decompbuddy.com/games/syphon-filter-3-playstation-thypirate)
 
 Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 [psxrecomp](https://github.com/mstan/psxrecomp), using the fork
