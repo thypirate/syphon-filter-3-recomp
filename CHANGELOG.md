@@ -12,6 +12,11 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- Thin diagonal HUD lines (the radar pointer, the "JUMP" hint's leader line) no longer shimmer at 60 fps: the
+  in-between frames now draw a line on the same pixels as the game frames.
+
 ## [1.0.0] - 2026-12-13
 
 The first full release. Every mission has been played through again on this version, on Windows, with no
