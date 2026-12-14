@@ -167,17 +167,10 @@ derived from one may be committed; releases run on the bundled MIT OpenBIOS.
 - **[SDL3](https://github.com/libsdl-org/SDL)**, libchdr, zlib, libwebp, toml11, stb_image, xxHash, json11,
   TinyCC and the other libraries listed in
   [psxrecomp/THIRD_PARTY_ATTRIBUTION.md](psxrecomp/THIRD_PARTY_ATTRIBUTION.md).
-- **astromen2009** and **alexbeavs-ps1-ports**, for their Syphon Filter 3 ports (below). astromen2009's notes on the
+- **astromen2009** ([Syphon-Filter-3-pc-port](https://github.com/astromen2009/Syphon-Filter-3-pc-port)) and
+  **alexbeavs-ps1-ports** ([syphon-filter-3-recomp](https://github.com/alexbeavs-ps1-ports/syphon-filter-3-recomp)),
+  for their Syphon Filter 3 ports. astromen2009's notes on the
   camera springs, muzzle flashes and mouse-aim call sites pointed us to the right places in the game's code.
-
-# Other Ports
-
-Other Syphon Filter 3 PC ports worth checking out. I think they've done an amazing job:
-
-- [syphon-filter-3-recomp](https://github.com/alexbeavs-ps1-ports/syphon-filter-3-recomp) by alexbeavs-ps1-ports:
-  a static recompilation of Syphon Filter 3.
-- [Syphon-Filter-3-pc-port](https://github.com/astromen2009/Syphon-Filter-3-pc-port) by astromen2009: a PC port
-  for Windows.
 
 
 # Disclaimer
