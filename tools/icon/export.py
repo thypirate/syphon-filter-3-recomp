@@ -2,7 +2,8 @@
 
 usage: export.py NAVY_MASTER SMALL_MASTER ASSETS_DIR PREVIEW_PNG
 
-NAVY_MASTER and SMALL_MASTER come from emblem.py (emblem_navy.png, emblem_small.png).
+NAVY_MASTER and SMALL_MASTER come from emblem.py (emblem_navy.png, emblem_small.png), which draws them from
+plain shapes: no logo, cover or game art.
 
 Size mix: 16-24 px bold emblem, 32 px and up the emblem. No cover art is used.
 psxrecomp.png (window icon, AppImage icon) is the 512 px emblem; psxrecomp.svg wraps
@@ -99,7 +100,7 @@ for n, _ in ico_entries:
 b64 = base64.b64encode(palette_png(at(256))).decode()
 svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
        'viewBox="0 0 512 512" role="img" aria-label="Syphon Filter 3">\n'
-       '  <!-- Raster icon; see assets/ICON_SOURCE.md. Artwork (c) Sony Interactive Entertainment. -->\n'
+       '  <!-- Raster icon drawn from plain shapes by tools/icon/emblem.py; see assets/ICON_SOURCE.md. -->\n'
        f'  <image width="512" height="512" xlink:href="data:image/png;base64,{b64}"/>\n</svg>\n')
 open(f"{assets}/psxrecomp.svg", "w").write(svg)
 

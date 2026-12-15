@@ -12,6 +12,12 @@ launcher.
 
 ## [Unreleased]
 
+### Changed
+
+- New app icon, our own drawing: a green "3" in seven-segment digits inside a targeting reticle. The old icon was cut
+  from the official Syphon Filter 3 logo; the repository and the release no longer hold any official logo or box
+  art (`assets/ICON_SOURCE.md`).
+
 ### Added
 
 - Contributors: `scripts/package_source_kit.sh --allow-dirty` packs a build kit from the working copy (uncommitted
