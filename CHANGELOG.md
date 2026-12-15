@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-15
+
 ### Changed
 
 - New app icon, our own drawing: a green "3" in seven-segment digits inside a targeting reticle. The old icon was cut
