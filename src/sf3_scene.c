@@ -88,10 +88,29 @@ static struct { uint64_t sources, no_projection, bound, bind_full, cache_miss; }
 typedef struct { float x, y, z; } P3;
 /* A transformed source vertex: its tag and its exact homogeneous projection, read from the GTE right after the
  * RTPT that produced it. */
-typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp; uint16_t sz; uint8_t affine, world, sprite, derived; } SrcV; /* nz: projection near
+typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp, call; uint16_t sz; uint8_t affine, world, sprite, derived; } SrcV; /* nz: projection near
  * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine:
  * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
- * sprite_sort) */
+ * sprite_sort); call: the renderer call of this frame that transformed it (split views, below; 0: unknown) */
+
+/* Two-player split screen. The arena draws the frame twice, once per player, each into its half of the frame (draw
+ * areas the left and the right half), with the same rooms, instances and models through each player's camera: every
+ * vertex both players see is transformed twice under one tag, and the tags of one half paired with the other half's
+ * copies (ambiguous in the frame's map, or the older frame's copy from the other camera). Each half is its own view: a
+ * triangle's tags carry its half (view_tok), so tags pair only within one player's view, and the camera map (rep_fit)
+ * is fitted per half. The half is known when the lists are walked (the draw area); vertices the lists do not draw
+ * (staged, subdivision corners) learn it from their renderer call: every call draws into one view only. */
+#define CALL_CAP 8192u
+static uint32_t s_call = 1;           /* this frame's renderer calls (world, character, object entries), from 1 */
+static uint8_t s_call_view[CALL_CAP]; /* each call's view as the walk saw it: bit 0 left, bit 1 right */
+static uint64_t view_tok(uint64_t tok, uint8_t view) { return view && tok ? mix(tok, 0x5649u + view) | 1u : tok; }
+static uint8_t call_view(uint32_t call) { /* 1 or 2: the call's half; 0 none or both (not usable) */
+    const uint8_t v = call && call < CALL_CAP ? s_call_view[call] : 0;
+    return v == 1 || v == 2 ? v : 0;
+}
+static void call_begin(void) {
+    if (s_call < CALL_CAP) s_call++;
+}
 
 /* The renderers keep transformed vertices in a cache (8-byte entries) and build packets from it later, through
  * arithmetic (packed depth|y|x words), so the tag cannot ride on the word itself: it is kept here by the cache
@@ -157,7 +176,10 @@ static int bound(uint32_t addr, uint32_t word, SrcV* out) {
         if (e->addr == addr) {
             if (e->word != word) return 0; /* rewritten since (e.g. near-plane clipping) */
             *out = e->v;
-            if (e->gen != s_gen) out->tok = aged_tok(out->tok, s_gen - e->gen);
+            if (e->gen != s_gen) {
+                out->tok = aged_tok(out->tok, s_gen - e->gen);
+                out->call = 0; /* an older frame's call */
+            }
             return 1;
         }
     }
@@ -178,6 +200,7 @@ static SrcV gte_vertex(const struct CPUState* cpu, uint32_t k, uint64_t tok) {
     /* Behind the camera too (signed z): the in-between clips at the near plane after interpolating. */
     if (pgxp_get_gte_projection(k, cpu->gte_data[12 + k], &p) && fabsf(p.z) > 0.01f) {
         s.tok = tok ? tok : 1;
+        s.call = s_call;
         s.p.x = p.x; s.p.y = p.y; s.p.z = p.z;
         s.nz = p.near_z;
         s.sz = (uint16_t)cpu->gte_data[17 + k];
@@ -224,6 +247,7 @@ static SrcV s_face[4];
 static void world_entry(struct CPUState* cpu, uint32_t a) {
     (void)a;
     if (!on()) return;
+    call_begin();
     s_room = cpu->gpr[4];
     s_room_a3 = cpu->gpr[7];
 }
@@ -276,7 +300,12 @@ static void world_quad(struct CPUState* cpu, uint32_t a) { /* 0x8001F0D4 / 0x800
 }
 
 /* Characters: each model vertex (instance, address of its data) -> cache at t9 + 8k; triangles read t3,t4,t5. */
-static void actor_entry(struct CPUState* cpu, uint32_t a) { (void)a; if (on()) s_actor_inst = cpu->gpr[7]; }
+static void actor_entry(struct CPUState* cpu, uint32_t a) {
+    (void)a;
+    if (!on()) return;
+    call_begin();
+    s_actor_inst = cpu->gpr[7];
+}
 static void actor_rtpt(struct CPUState* cpu, uint32_t a) { /* 0x8001B350 / 0x8001BE18 */
     (void)a;
     if (!on()) return;
@@ -308,6 +337,7 @@ static void actor_pkt_c(struct CPUState* cpu, uint32_t a) { (void)a; if (on()) a
 static void object_entry(struct CPUState* cpu, uint32_t a) {
     (void)a;
     if (!on()) return;
+    call_begin();
     s_obj_model = cpu->gpr[4];
     s_obj_inst = cpu->gpr[20];
 }
@@ -346,7 +376,7 @@ static void object_pkt(struct CPUState* cpu, uint32_t a) { /* 0x80018FE8 */
  * game re-subdivides every frame by size, so a polygon can gain or lose a level between two frames and a corner of
  * the newer one may have no older counterpart. It is then rebuilt in the older frame from its parents, as the game
  * would have built it there (render_pair, old_vertex). */
-typedef struct { uint64_t tok, par[4]; float w[4]; uint8_t homog; } Deriv;
+typedef struct { uint64_t tok, par[4]; float w[4]; uint32_t call; uint8_t homog; } Deriv; /* call: its source's */
 #define DERIV_CAP 8192u
 static Deriv s_deriv[DERIV_CAP];
 static uint32_t s_nderiv;
@@ -538,6 +568,7 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
             Deriv* dv = &s_deriv[s_nderiv++];
             dv->tok = tok;
             dv->homog = (uint8_t)near;
+            dv->call = s_sub.v[0].call;
             for (int j = 0; j < 4; j++) {
                 dv->par[j] = w[j] > 0 ? s_sub.v[j].tok : 0;
                 dv->w[j] = w[j] > 0 ? w[j] : 0;
@@ -545,6 +576,7 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
         }
         d.world = (uint8_t)world;
         d.grp = s_sub.v[0].grp;
+        d.call = s_sub.v[0].call;
         d.f[0] = s_sub.v[0].f[0];
         d.f[1] = s_sub.v[0].f[1];
         if (corner >= 0) d = s_sub.v[corner]; /* a source corner: the same vertex as its neighbours' */
@@ -611,6 +643,7 @@ typedef struct {
     uint8_t sprite_life;       /* SPR_FIRST / SPR_LAST: the first / last game frame of the sprite's particle's life */
     uint32_t grp;              /* the drawing call's instance of its tagged corners (SrcV.grp; 0: none) */
     float f[2];                /* and its projection's focal lengths (gte_focal) */
+    uint8_t view;              /* split screen: 1 the left half's view, 2 the right half's (split_view); 0 the frame */
 } Tri;
 static uint32_t presentation_mark(const Tri* t); /* the in-between's mask3d mark of t (below) */
 typedef struct {
@@ -670,8 +703,15 @@ static Rec* rec_begin(void) {
     return r;
 }
 
+/* A packet's frame buffer: its draw area's top-left corner. The two-player split screen (ARENA, level 29) draws the
+ * right player's view with the draw area's right half of the frame (192..383 of a 384-wide frame at x 0, lists 4 and
+ * 6; the left view 0..191, lists 3 and 5): it belongs to the frame at x 0 and its clip says which half. Keyed on its
+ * own corner, it was a second "buffer" that seal() dropped, so the in-betweens drew no right view: at 4:3 the right
+ * half was black but for the shared HUD text, in a wide view the left player's camera filled it. */
+int gpu_ws_display_width(void); /* gpu.c: the game's display width */
 static void area_of(int16_t* ax, int16_t* ay) {
-    *ax = (int16_t)(s_e3 & 0x3FF);
+    const int left = (int)(s_e3 & 0x3FF), right = (int)(s_e4 & 0x3FF);
+    *ax = (int16_t)(left > 0 && right + 1 == 2 * left && 2 * left == gpu_ws_display_width() ? 0 : left);
     *ay = (int16_t)((s_e3 >> 10) & 0x1FF);
 }
 static void clip_of(Tri* t) {
@@ -679,6 +719,15 @@ static void clip_of(Tri* t) {
     t->m.clip[1] = (int16_t)(((s_e3 >> 10) & 0x1FF) - t->ay);
     t->m.clip[2] = (int16_t)((s_e4 & 0x3FF) - t->ax);
     t->m.clip[3] = (int16_t)(((s_e4 >> 10) & 0x1FF) - t->ay);
+}
+/* The split-screen half a packet draws into: its clip exactly the left or the right half of the frame (as
+ * wide_clip_x tests it), else 0. */
+static uint8_t split_view(const Tri* t) {
+    const int w = gpu_ws_display_width(), half = w / 2;
+    if (w < 2 || (w & 1)) return 0;
+    if (t->m.clip[0] == 0 && t->m.clip[2] == half - 1) return 1;
+    if (t->m.clip[0] == half && t->m.clip[2] == w - 1) return 2;
+    return 0;
 }
 static Tri* new_tri(void) {
     if (!s_fill || s_fill->ntris >= MAX_TRIS) {
@@ -694,6 +743,7 @@ static Tri* new_tri(void) {
     t->dx = (int16_t)(sext11(s_e5) - t->ax);
     t->dy = (int16_t)(sext11(s_e5 >> 11) - t->ay);
     clip_of(t);
+    t->view = split_view(t);
     t->m.semi = -1;
     t->m.texture_window = s_e2 & 0xFFFFFu;
     if (s_e6 & 1) t->m.flags |= PSX_PRESENTATION_MASK_SET;
@@ -798,7 +848,8 @@ static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, ui
                 t->sprite_life |= (uint8_t)(b.sprite & (SPR_FIRST | SPR_LAST));
             }
             native_position(t, k, addr, word, &t->p[k]);
-            t->tok[k] = b.tok;
+            t->tok[k] = view_tok(b.tok, t->view);
+            if (t->view && b.call && b.call < CALL_CAP) s_call_view[b.call] |= t->view;
             t->proj |= (uint8_t)(1u << k);
             s_fill->proj_verts++;
             s_fill->tok_verts++;
@@ -1466,11 +1517,22 @@ static void seal(Rec* r) {
         if (i && (m->semi >= 0 || !(m->flags & PSX_PRESENTATION_TEXTURED) ||
                   memcmp(m->clip, r->tris[i - 1].m.clip, sizeof m->clip))) r->n_breaks++;
     }
+    /* Split screen: the subdivision corners and the staged vertices take their call's view (view_tok), like the
+     * drawn tags; those of a call the walk did not place in one half are left out. */
+    int split = 0;
+    for (uint32_t i = 0; i < r->ntris && !split; i++) split = r->tris[i].view != 0;
     memset(r->dv, 0, sizeof r->dv);
     for (uint32_t i = 0; i < s_nderiv; i++) {
-        uint32_t h = (uint32_t)(s_deriv[i].tok ^ (s_deriv[i].tok >> 32)) & (DERIV_CAP * 2 - 1);
-        while (r->dv[h].tok && r->dv[h].tok != s_deriv[i].tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
-        r->dv[h] = s_deriv[i];
+        Deriv d = s_deriv[i];
+        if (split) {
+            const uint8_t v = call_view(d.call);
+            if (!v) continue;
+            d.tok = view_tok(d.tok, v);
+            for (int j = 0; j < 4; j++) d.par[j] = view_tok(d.par[j], v);
+        }
+        uint32_t h = (uint32_t)(d.tok ^ (d.tok >> 32)) & (DERIV_CAP * 2 - 1);
+        while (r->dv[h].tok && r->dv[h].tok != d.tok) h = (h + 1) & (DERIV_CAP * 2 - 1);
+        r->dv[h] = d;
     }
     memset(r->key, 0, sizeof r->key);
     for (uint32_t i = 0; i < r->ntris; i++) {
@@ -1502,9 +1564,14 @@ static void seal(Rec* r) {
     }
     /* Then the vertices transformed but not drawn (amb 2: staged; a drawn vertex keeps its GPU position). */
     r->staged = 0;
-    for (uint32_t i = 0; i < s_nstage; i++) stage_put(r, s_stage[i].tok, &s_stage[i].p);
-    /* And night vision's trail layers: the character vertices of the frames they were built in (trail_stage). */
-    for (uint32_t age = 1; age < BIND_AGES; age++) {
+    for (uint32_t i = 0; i < s_nstage; i++) {
+        const uint8_t v = split ? call_view(s_stage[i].call) : 0;
+        if (split && !v) continue;
+        stage_put(r, view_tok(s_stage[i].tok, v), &s_stage[i].p);
+    }
+    /* And night vision's trail layers: the character vertices of the frames they were built in (trail_stage); not
+     * in a split screen, whose older calls' views are gone. */
+    for (uint32_t age = 1; age < BIND_AGES && !split; age++) {
         const Trail* t = &s_trail[(s_gen - age) % BIND_AGES];
         if (t->gen != s_gen - age) continue;
         for (uint32_t i = 0; i < t->n; i++) stage_put(r, aged_tok(t->v[i].tok, age), &t->v[i].p);
@@ -1529,6 +1596,8 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     (void)a;
     if (!on() || !s_rec || !s_fill) {
         s_nstage = s_nderiv = s_nsub_sources = s_sub_source = 0;
+        memset(s_call_view, 0, s_call);
+        s_call = 1;
         if (++s_sub_gen == 0) s_sub_gen = 1;
         return;
     }
@@ -1543,6 +1612,8 @@ static void frame_end(struct CPUState* cpu, uint32_t a) {
     memcpy(r->sub_sources, s_sub_sources, (size_t)s_nsub_sources * sizeof *s_sub_sources);
     seal(r);
     s_nstage = s_nderiv = 0;
+    memset(s_call_view, 0, s_call);
+    s_call = 1;
     s_nsub_sources = s_sub_source = 0;
     if (++s_sub_gen == 0) s_sub_gen = 1;
     s_nspr_pend = 0;
@@ -2196,10 +2267,13 @@ static int old_drawn_derived(const Rec* old, const Rec* nw, uint64_t tok, int de
  * h*MAC1, OFY*z + h*MAC2, z), and level geometry is static, so between two frames every level vertex's older
  * record is one affine map of its newer one. The map is fitted, per frame pair, to the level vertices both frames
  * hold (weighted by 1/z, so the error is in screen pixels; one pass dropping the outliers: doors, lifts), and
- * applied to the level vertices that only the newer frame has. */
+ * applied to the level vertices that only the newer frame has. A split screen's halves are two cameras: one map per
+ * view (Tri.view), each fitted to its own half's vertices. */
 #define REP_SAMPLES 8192
 #define REP_SCALE 1024.0
-static struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } s_rep;
+typedef struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } RepFit;
+static RepFit s_repv[3];
+static const RepFit* rep_of(const Tri* t) { return &s_repv[t->view < 3 ? t->view : 0]; }
 static struct { uint64_t fits, ok; } s_reps;
 static P3 s_rep_a[REP_SAMPLES], s_rep_b[REP_SAMPLES]; /* newer, older */
 static float s_rep_e[REP_SAMPLES];
@@ -2266,17 +2340,18 @@ static float rep_errors(const double m[3][4], uint32_t n) { /* screen px; return
     qsort(sorted, n, sizeof *sorted, cmp_float);
     return n ? sorted[n / 2] : 1e9f;
 }
-static void rep_fit(const Rec* old, const Rec* nw) {
+static void rep_fit_view(const Rec* old, const Rec* nw, uint8_t view) {
+    RepFit* const rp = &s_repv[view];
     const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
-    if (s_rep.old_seq == os && s_rep.nw_seq == ns) return;
-    s_rep.old_seq = os;
-    s_rep.nw_seq = ns;
-    s_rep.ok = s_rep.inv_ok = 0;
+    if (rp->old_seq == os && rp->nw_seq == ns) return;
+    rp->old_seq = os;
+    rp->nw_seq = ns;
+    rp->ok = rp->inv_ok = 0;
     s_reps.fits++;
     uint32_t n = 0;
     for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
         const Tri* t = &nw->tris[i];
-        if (!t->world || t->ax != nw->ax || t->ay != nw->ay) continue;
+        if (!t->world || t->ax != nw->ax || t->ay != nw->ay || t->view != view) continue;
         for (int k = 0; k < 3 && n < REP_SAMPLES; k++) {
             if (!(t->world & (1u << k)) || !t->tok[k] || t->p[k].z < 16.0f) continue;
             const uint32_t hh = map_find(old, t->tok[k]);
@@ -2294,11 +2369,11 @@ static void rep_fit(const Rec* old, const Rec* nw) {
     const float lim = fmaxf(1.0f, 3.0f * med);
     for (uint32_t i = 0; i < n; i++) use[i] = s_rep_e[i] <= lim;
     if (!rep_solve(use, n, m)) return;
-    s_rep.median = rep_errors(m, n);
-    s_rep.n = n;
-    if (s_rep.median > 1.0f) return; /* not one camera motion: leave it to the field */
-    memcpy(s_rep.m, m, sizeof m);
-    s_rep.ok = 1;
+    rp->median = rep_errors(m, n);
+    rp->n = n;
+    if (rp->median > 1.0f) return; /* not one camera motion: leave it to the field */
+    memcpy(rp->m, m, sizeof m);
+    rp->ok = 1;
     s_reps.ok++;
     /* The inverse (older record -> newer) carries level geometry that only the older frame drew forward. */
     const double a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0],
@@ -2309,10 +2384,19 @@ static void rep_fit(const Rec* old, const Rec* nw) {
                             {(f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det},
                             {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
     for (int o = 0; o < 3; o++) {
-        for (int j = 0; j < 3; j++) s_rep.inv[o][j] = r[o][j];
-        s_rep.inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
+        for (int j = 0; j < 3; j++) rp->inv[o][j] = r[o][j];
+        rp->inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
     }
-    s_rep.inv_ok = 1;
+    rp->inv_ok = 1;
+}
+static void rep_fit(const Rec* old, const Rec* nw) {
+    uint8_t views = 1; /* the whole frame's map always, as before; a half's when the newer frame has that half */
+    for (uint32_t i = 0; i < nw->ntris && views != 7; i++)
+        views |= (uint8_t)(1u << (nw->tris[i].view < 3 ? nw->tris[i].view : 0));
+    for (uint8_t v = 0; v < 3; v++) {
+        if (views >> v & 1) rep_fit_view(old, nw, v);
+        else s_repv[v].ok = s_repv[v].inv_ok = 0;
+    }
 }
 /* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
  * level geometry moved back with the camera, 'A' ambiguous, 'T' none. */
@@ -2380,8 +2464,8 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
          * from the camera's motion. Drawn at the newer position instead, a door frame's corner left a dark sliver
          * beside its lerped neighbours in between. */
         if (old->amb[hh] == 1) {
-            if (!world || !s_rep.ok) return 'A';
-            rep_apply(s_rep.m, pn, q);
+            if (!world || !rep_of(t)->ok) return 'A';
+            rep_apply(rep_of(t)->m, pn, q);
             return 'R';
         }
         *q = old->val[hh];
@@ -2398,8 +2482,8 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
             return 'D';
         }
     }
-    if (world && s_rep.ok) {
-        rep_apply(s_rep.m, pn, q);
+    if (world && rep_of(t)->ok) {
+        rep_apply(rep_of(t)->m, pn, q);
         return 'R';
     }
     return 'T';
@@ -2938,6 +3022,23 @@ static int triset_has(uint64_t k) { return triset_find(k) != UINT32_MAX; }
 static struct { uint32_t old, anchor; } s_late[LATE_CAP];
 static uint32_t s_nlate, s_late_at;
 static uint8_t s_late_mark[MAX_TRIS];
+/* Native-wide: a packet's clip widens to the wide surface's sides, except the inner edge of a split-screen half (its
+ * draw area exactly the left or right half of the frame: the two-player arenas), which the native frames keep too
+ * (psxrecomp gpu_gl_renderer.c wide_split_cols). Without it the left player's view spilled over the right margin and
+ * the right player's view stopped at the 4:3 edge. ox: output column of display column 0; [cx0, cx1]: the wide
+ * output columns. */
+static void wide_clip_x(const PsxPresentationMaterial* m, int ox, int cx0, int cx1, int* c0, int* c2) {
+    const int native_w = cx1 + 1 - cx0 - 2 * (ox - cx0);
+    *c0 = cx0;
+    *c2 = cx1;
+    if (native_w < 2 || (native_w & 1)) return;
+    const int half = native_w / 2;
+    if (m->clip[0] == 0 && m->clip[2] == half - 1)
+        *c2 = ox + half - 1;
+    else if (m->clip[0] == half && m->clip[2] == native_w - 1)
+        *c0 = ox + half;
+}
+
 /* only < 0: every older-only triangle but the late ones; else that one late triangle. */
 static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, int y, int cx0, int cx1, int h,
                          int wide_w, uint32_t n, int only) {
@@ -2990,9 +3091,9 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
                     dxs[k] = nw->gx[hh] + nw->odx[hh] - gx;
                     dys[k] = nw->gy[hh] + nw->ody[hh] - gy;
                     has[k] = 1;
-                } else if ((t->proj >> k & 1) && t->p[k].z > 16.0f && s_rep.inv_ok) {
+                } else if ((t->proj >> k & 1) && t->p[k].z > 16.0f && rep_of(t)->inv_ok) {
                     P3 pn;
-                    rep_apply(s_rep.inv, &t->p[k], &pn);
+                    rep_apply(rep_of(t)->inv, &t->p[k], &pn);
                     if (pn.z > 16.0f) {
                         dxs[k] = pn.x / pn.z - t->p[k].x / t->p[k].z;
                         dys[k] = pn.y / pn.z - t->p[k].y / t->p[k].z;
@@ -3015,7 +3116,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
                 P3 pn;
                 const uint32_t hh = t->tok[k] ? map_find(nw, t->tok[k]) : MAP_SIZE;
                 if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn = nw->val[hh];
-                else if (s_rep.inv_ok) rep_apply(s_rep.inv, &q, &pn);
+                else if (rep_of(t)->inv_ok) rep_apply(rep_of(t)->inv, &q, &pn);
                 else { s_under.no_map++; ok = 0; break; }
                 cv[k].p.x = (float)(q.x + (pn.x - q.x) * alpha);
                 cv[k].p.y = (float)(q.y + (pn.y - q.y) * alpha);
@@ -3028,10 +3129,8 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         if (behind && !(clip && t->near_z > 0)) continue;
         PsxPresentationMaterial m = t->m;
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
-        if (wide_w > 0 && t->band != 3) {
-            c0 = cx0;
-            c2 = cx1;
-        }
+        if (wide_w > 0 && t->band != 3)
+            wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
         if (c0 < cx0) c0 = cx0;
         if (c1 < y) c1 = y;
         if (c2 > cx1) c2 = cx1;
@@ -3169,7 +3268,7 @@ static uint32_t late_anchor(const Tri* t, const Rec* old, const Rec* nw, uint32_
     for (int k = 0; k < 3; k++) {
         const uint32_t hh = map_find(nw, t->tok[k]);
         if (hh != MAP_SIZE && nw->key[hh] == t->tok[k] && nw->amb[hh] != 1) pn[k] = nw->val[hh];
-        else if (s_rep.inv_ok) rep_apply(s_rep.inv, &t->p[k], &pn[k]);
+        else if (rep_of(t)->inv_ok) rep_apply(rep_of(t)->inv, &t->p[k], &pn[k]);
         else return UINT32_MAX;
     }
     LatePts sn, so;
@@ -3184,7 +3283,7 @@ static uint32_t late_anchor(const Tri* t, const Rec* old, const Rec* nw, uint32_
         for (int k = 0; k < 3 && ok; k++) {
             const uint32_t hh = u->tok[k] ? map_find(old, u->tok[k]) : MAP_SIZE;
             if (hh != MAP_SIZE && old->key[hh] == u->tok[k] && old->amb[hh] != 1) uo[k] = old->val[hh];
-            else if (s_rep.ok) rep_apply(s_rep.m, &u->p[k], &uo[k]);
+            else if (rep_of(u)->ok) rep_apply(rep_of(u)->m, &u->p[k], &uo[k]);
             else ok = 0;
         }
         if (ok && late_covers(uo, &so)) return j;
@@ -3323,10 +3422,8 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     if (s0 * sa <= 0.0f) { s_gn.turned++; return n; } /* faces away here too */
     PsxPresentationMaterial m = t->m;
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
-    if (wide_w > 0 && t->band != 3) {
-        c0 = cx0;
-        c2 = cx1;
-    }
+    if (wide_w > 0 && t->band != 3)
+        wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
     if (c0 < cx0) c0 = cx0;
     if (c1 < y) c1 = y;
     if (c2 > cx1) c2 = cx1;
@@ -3537,10 +3634,8 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
         if (t->p[k].z < 1.0f) return n;
     PsxPresentationMaterial m = t->m;
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
-    if (wide_w > 0) {
-        c0 = cx0;
-        c2 = cx1;
-    }
+    if (wide_w > 0)
+        wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
     if (c0 < cx0) c0 = cx0;
     if (c1 < y) c1 = y;
     if (c2 > cx1) c2 = cx1;
@@ -3983,12 +4078,11 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         PsxPresentationMaterial m = t->m;
         const int band = wide_w > 0 && t->band ? widened(t, w, h) : 0; /* the sides it widens to */
         /* Draw area relative -> the display region, clipped to it. Native-wide draws past the draw area's x range
-         * into the revealed margins (the wide mirror's scissor is the whole wide width); fills keep their rect. */
+         * into the revealed margins (the wide mirror's scissor is the whole wide width, except a split-screen half's
+         * inner edge: wide_clip_x); fills keep their rect. */
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
-        if (wide_w > 0 && (t->band != 3 || band)) {
-            c0 = cx0;
-            c2 = cx1;
-        }
+        if (wide_w > 0 && (t->band != 3 || band))
+            wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
         if (c0 < cx0) c0 = cx0;
         if (c1 < y) c1 = y;
         if (c2 > cx1) c2 = cx1;
@@ -5077,7 +5171,7 @@ static int command(const char* args, char* reply, int cap) {
         (unsigned long long)(r ? r->texture : 0), r ? r->n_check : 0, r ? r->n_set : 0, r ? r->n_semi : 0,
         r ? r->n_flat : 0, r ? r->n_breaks : 0, (unsigned long long)s_nat.verts, (unsigned long long)s_nat.moved,
         (unsigned long long)s_nat.far, (unsigned long long)s_nat.welded, (unsigned long long)s_clip.tris,
-        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_rep.n, (double)s_rep.median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
+        (unsigned long long)s_clip.out, (unsigned long long)s_scr_near, (unsigned long long)s_der.tried, (unsigned long long)s_der.rebuilt, (unsigned long long)s_reps.fits, (unsigned long long)s_reps.ok, s_repv[0].n, (double)s_repv[0].median, (unsigned long long)s_subs.calls, (unsigned long long)s_subs.ctx,
         (unsigned long long)s_subs.corners, (unsigned long long)s_subs.tagged, (unsigned long long)s_subs.unplaced,
         (unsigned long long)s_pv.calls,
         (unsigned long long)s_pv.repeated, (unsigned long long)s_pv.rendered, (unsigned long long)s_pv.wide, (unsigned long long)s_pv.near, (unsigned long long)s_pv.fixed, (unsigned long long)s_pv.kept, (unsigned long long)s_pv.paired, (unsigned long long)s_pv.pair_moved,

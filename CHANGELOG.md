@@ -30,6 +30,9 @@ launcher.
   toolchain folder in use.
 - Two-player split screen in a wide view (16:9 up to 21:9): the right player's view stopped at the old 4:3 edge,
   and the strip beyond it showed a piece of the left player's view. Each player's view now fills its own side.
+- Two-player split screen with Smooth Motion: some in-between frames showed the right half without the right
+  player's view and HUD bars (black at 4:3, the left player's view in a wide view). Smooth Motion now treats the
+  two halves as two separate views, each with its own camera, so both players' views move smoothly.
 - The game no longer writes two freeze report files (`psx_freeze_dump_*.json`, about 2 MB each) every time it
   starts. A short pause at start-up looked like a freeze to the freeze watchdog; it now waits until the game is
   running before it reports anything. A real freeze is still reported.
