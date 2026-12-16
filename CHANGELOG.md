@@ -12,6 +12,18 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Near walls, floors and paintings bending and stretching.** Walls, floors and paintings close to the camera bent,
+  stretched and cracked at seams that moved with the camera (the Tokyo hotel corridors and their paintings). The
+  game cut each big near polygon into smaller pieces with corners placed on the flat screen, and the pieces did not
+  line up. With PGXP geometry on, these polygons are now drawn whole, so their textures stay straight. Classic mode
+  keeps the game's own cutting. `SF3_SUBDIV_WHOLE=0` restores the cutting for a test run, and
+  `SF3_SUBDIV_WHOLE_CLAMPED=0` restores it only for polygons with a corner far past the screen edge.
+- **Black wedge in the Smooth Motion in-between frames.** Walking along a near wall could leave a black wedge where the
+  wall meets the ceiling, in the in-between frames only. Smooth Motion took the wall's triangle for an empty one when
+  two of its corners beside the camera landed on the same screen point.
+
 ## [1.0.1] - 2026-12-15
 
 ### Changed

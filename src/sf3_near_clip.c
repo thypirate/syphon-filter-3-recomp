@@ -218,10 +218,27 @@ static void halves(struct CPUState* cpu, uint32_t pc) {
  * midpoints, far from the wall, and the GPU's near clip has nothing true to clip. Keep a polygon with a vertex behind
  * the camera whole: the GPU draws it from the records link() attached and clips it at the camera plane. One that is
  * only far past the screen edge is still split: whole, the long painting in the Tokyo hotel corridor flashed dark. */
+static int whole_all = 1; /* w0: split polygons with no vertex behind the camera, as the game does */
+/* c0: split a polygon with a vertex clamped far past the screen edge (pend_near 1), as the game does. Split, its
+ * pieces come from the clamped corner and do not meet (SF1 SUBWAY: slabs of the wall beside the camera). */
+static int whole_clamped = 1;
+static uint32_t unsplit_all, unsplit_clamped;
 static void no_split(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
-    if (enabled && poly_n && pend_near == 2 && cpu->gpr[2])
+    if (!enabled || !poly_n || !cpu->gpr[2])
+        return;
+    if (pend_near == 2)
         cpu->gpr[2] = 0, unsplit++;
+    /* Every other polygon the size test passes is kept whole too when the GPU corrects texture perspective: the
+     * pieces' screen-midpoint corners bent and broke near walls and floors at every piece edge, and the bends moved
+     * with the camera (Tokyo hotel corridor; ported from SF1 37aed5d, where whole polygons fixed the same bends).
+     * The cutters (dispatcher FUN_8001FD38: quad 0x8001FECC, triangle 0x80021588) run no GTE command: their only cop2
+     * use is MAC1/MAC2 as scratch and SXY loads for the recursive size test, so a whole polygon loses no shading.
+     * size_test attached a record to every corner, so one past the GPU's size limit is drawn from its projection.
+     * whole_clamped keeps a polygon with a clamped vertex whole too: the Tokyo corridor painting once flashed dark
+     * that way, before the z = H/2 and widescreen-margin fixes above; check it there. */
+    else if (whole_all && (pend_near != 1 || whole_clamped) && gte_geometry_correction_enabled())
+        cpu->gpr[2] = 0, unsplit_all++, unsplit_clamped += (uint32_t)(pend_near == 1);
 }
 
 /* Second renderer (8001xxxx object/section path): RTPT at 80018EA4, SXY0-2
@@ -416,14 +433,22 @@ static int command(const char* args, char* reply, int cap) {
         partial_on = args[1] == '1';
     if (args && args[0] == 'm' && args[1] >= '0' && args[1] <= '9')
         place_max = atoi(args + 1);
+    if (args && args[0] == 'w' && (args[1] == '0' || args[1] == '1'))
+        whole_all = args[1] == '1';
+    if (args && args[0] == 'c' && (args[1] == '0' || args[1] == '1'))
+        whole_clamped = args[1] == '1';
     return snprintf(reply, (size_t)cap,
-                    "{\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"refaced\":%u,\"halved\":%u,\"unsplit\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, refaced, halved, unsplit, attached, attached_obj, checked, mismatched, kx);
+                    "{\"unsplit_all\":%u,\"unsplit_clamped\":%u,\"whole_all\":%d,\"whole_clamped\":%d,\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"refaced\":%u,\"halved\":%u,\"unsplit\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    unsplit_all, unsplit_clamped, whole_all, whole_clamped, queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, refaced, halved, unsplit, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
     enabled = !e || e[0] != '0';
     psx_mod_set_near_clip(enabled);
+    const char* w = getenv("SF3_SUBDIV_WHOLE"); /* A/B: 0 = split polygons with no vertex behind the camera */
+    whole_all = !w || w[0] != '0';
+    const char* wc = getenv("SF3_SUBDIV_WHOLE_CLAMPED"); /* A/B: 0 = split polygons with a clamped vertex */
+    whole_clamped = !wc || wc[0] != '0';
     const char* p = getenv("SF3_SUBDIV_PLACE"); /* A/B: 0 = the game's screen-space corners */
     place_on = !p || p[0] != '0';
     const char* r = getenv("SF3_SUBDIV_PARTIAL"); /* A/B: 0 = no records from a partly recorded source */
