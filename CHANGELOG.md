@@ -14,6 +14,11 @@ launcher.
 
 ### Fixed
 
+- **Black band where the ground stops in TRIAGE1 and TRIAGE2.** In the open desert camps a dark band hid the ground
+  a short way ahead, and trucks, tents and fires stood on black. The original game draws the hills backdrop first and
+  paints the ground over it, but the OpenGL renderer's depth buffer treated a few of the backdrop's nearer triangles
+  as solid and hid the ground drawn after them. The backdrop was meant to skip the depth test already; the check
+  that finds it never matched. It now does, so the ground runs on into the fog as on the PS1.
 - **Near walls, floors and paintings bending and stretching.** Walls, floors and paintings close to the camera bent,
   stretched and cracked at seams that moved with the camera (the Tokyo hotel corridors and their paintings). The
   game cut each big near polygon into smaller pieces with corners placed on the flat screen, and the pieces did not
