@@ -277,8 +277,21 @@ static int background_mark_enabled(void) {
 /* The background call at 0x8001D640 selects world model type 0xF0 and
  * links its completed packets into the far OT bucket. The title's PGXP
  * observers share the link sites with the optional Smooth Motion hooks. */
+/* $ra cannot tell the background call apart: the world renderer's own calls (0x8001E84C, 0x8001E85C, 0x8001E8B4)
+ * overwrite it before any packet is written, so the check never matched and the backdrop's near triangles (SZ >= 1024)
+ * stayed depth-tested. They then hid the ground drawn after them (the TRIAGE black bar). Track the call instead:
+ * set just before the jal at 0x8001D640, cleared at its return address. */
+static int s_background_call;
+static void background_call_begin(const struct CPUState* cpu, uint32_t address) {
+    (void)cpu; (void)address;
+    s_background_call = 1;
+}
+static void background_call_end(const struct CPUState* cpu, uint32_t address) {
+    (void)cpu; (void)address;
+    s_background_call = 0;
+}
 static void mark_background_packet(const struct CPUState* cpu, uint32_t address) {
-    if (cpu->gpr[31] != 0x8001D648u || cpu->gpr[T0] - cpu->gpr[S4] != 0x1FF8u) return;
+    if (!s_background_call || cpu->gpr[T0] - cpu->gpr[S4] != 0x1FF8u) return;
     const unsigned corners = (address & 0x1FFFFFFFu) == 0x1EEF0u ? 3 : 4;
     const uint32_t packet = cpu->gpr[S3];
     for (unsigned i = 0; i < corners; i++)
@@ -5244,6 +5257,8 @@ static void activate(void) {
 
 #define ID "sf3.scene"
 PSX_MOD_CONSTRUCTOR(sf3_register_scene) {
+    (void)psx_game_register_pgxp_instruction(0x8001D640u, 0x0C00781Fu, background_call_begin, background_mark_enabled);
+    (void)psx_game_register_pgxp_instruction(0x8001D648u, 0x8FB900E0u, background_call_end, background_mark_enabled);
     (void)psx_game_register_pgxp_instruction(0x8001EEF0u, 0xAD130000u, mark_background_packet, background_mark_enabled);
     (void)psx_game_register_pgxp_instruction(0x8001F0D4u, 0xAD130000u, mark_background_packet, background_mark_enabled);
     (void)psx_game_register_pgxp_instruction(0x8001F120u, 0xAD130000u, mark_background_packet, background_mark_enabled);
