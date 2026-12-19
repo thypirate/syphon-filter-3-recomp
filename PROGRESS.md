@@ -1,6 +1,6 @@
 # Progress
 
-Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-13 (v1.0.0).
+Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-19 (v1.0.2).
 
 This project is a **static recompilation**, not a source decompilation: [PSXRecomp](psxrecomp/) translates
 the game's MIPS code into C automatically, so the game runs natively without the original code being
