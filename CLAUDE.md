@@ -226,7 +226,7 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having
   observed execution.
-- **Remote.** GitHub `thypirate/syphon-filter-3-recomp` (being made public). Push only when the user asks; when
+- **Remote.** GitHub `thypirate/syphon-filter-3-recomp` (public). Push only when the user asks; when
   main's submodule pointer moved, push the fork first so main never references a commit GitHub lacks. History
   was rewritten on 2026-11-29 to drop the once-tracked `scratchpad.md`; nothing disc-derived has ever been
   committed. Non-commercial use only (PolyForm NC): players bring their own disc and BIOS. With

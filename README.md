@@ -132,6 +132,7 @@ syphon-filter-3-recomp/
 ├── .github/workflows/            release.yml builds, checks and publishes the build kits; check-release.yml
 │                                  checks a published release holds only kits
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
+├── recomp-ui/                     the launcher (submodule: thypirate/recomp-ui fork)
 ├── CHANGELOG.md, PROGRESS.md      changes per release; coverage and feature status
 └── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)
 ```
