@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-19
+
 ### Fixed
 
 - **Black band where the ground stops in TRIAGE1 and TRIAGE2.** In the open desert camps a dark band hid the ground

@@ -29,7 +29,7 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
-  (the latest is [v1.0.1](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.0.1), see
+  (the latest is [v1.0.2](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.0.2), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
   game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. The Mac
   build is tested on an Apple M1; Linux and macOS builds have not been played through.
