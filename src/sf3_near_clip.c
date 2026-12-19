@@ -122,6 +122,23 @@ static void same_side(struct CPUState* cpu, uint32_t pc) {
     }
 }
 
+/* A near polygon is drawn from the records attached here, its neighbour on the same wall from the positions the GTE
+ * shadowed. project() rounds the view coordinates and takes the widescreen factor from kx, an estimate, so a shared
+ * corner landed a fraction of a pixel apart and the wall opened along the edge: a dotted black line in the game's own
+ * frames, not in the Smooth Motion ones, flickering as the player ran along the wall (Tokyo hotel corridor). A corner
+ * in front of the camera that is not clamped takes the GTE's position, the one the GPU draws the neighbour with. */
+static int share_on = 1; /* g0: project()'s own position */
+static uint32_t shared_corners;
+static void share_corner(Proj* p, uint32_t addr, uint32_t w, double h) {
+    const int32_t x = (int32_t)(w << 21) >> 21, y = (int32_t)(w << 5) >> 21; /* the packet's fields, as the GPU */
+    int32_t x16, y16;
+    if (!share_on || !gte_geometry_correction_enabled() || p->z <= h / 2 || x <= -1023 || x >= 1023 || y <= -1023 ||
+        y >= 1023 || pgxp_peek_precise_vertex(addr, w, x, y, &x16, &y16) == PGXP_SRC_NATIVE)
+        return;
+    p->x = x16 / 65536.0 * p->z;
+    p->y = y16 / 65536.0 * p->z;
+    shared_corners++;
+}
 static void link(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     if (!enabled || !pend_n)
@@ -144,6 +161,7 @@ static void link(struct CPUState* cpu, uint32_t pc) {
     }
     for (unsigned i = 0; i < pend_n; i++) {
         const uint32_t w = psx_mod_read_word(s3 + off[i]);
+        share_corner(&pend[i], s3 + off[i], w, h);
         attached += (uint32_t)psx_mod_pgxp_attach_projection(s3 + off[i], w, (float)pend[i].x, (float)pend[i].y,
                                                              (float)pend[i].z, (float)(h / 2));
     }
@@ -165,7 +183,8 @@ static void size_test(struct CPUState* cpu, uint32_t pc) {
     sf3_scene_sub_source(pkt, poly_n);
     const double h = (uint16_t)cpu->gte_ctrl[26];
     for (unsigned i = 0; i < poly_n; i++) {
-        const Proj p = pend_n ? pend[i] : project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));
+        Proj p = pend_n ? pend[i] : project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));
+        share_corner(&p, pkt + off[i], psx_mod_read_word(pkt + off[i]), h);
         queued_attached += (uint32_t)psx_mod_pgxp_attach_projection(pkt + off[i], psx_mod_read_word(pkt + off[i]),
                                                                     (float)p.x, (float)p.y, (float)p.z,
                                                                     (float)(h / 2));
@@ -184,13 +203,52 @@ static uint32_t refaced, halved, unsplit;
 static double det3(const Proj* a, const Proj* b, const Proj* c) {
     return a->x * (b->y * c->z - b->z * c->y) - a->y * (b->x * c->z - b->z * c->x) + a->z * (b->x * c->y - b->y * c->x);
 }
+/* Precise culling (sf3_character_geometry.c) gives NCLIP the sign of the exact positions, both ways: it keeps the thin
+ * faces whose whole-pixel corners look edge-on, which characters need, and it drops the faces that the whole-pixel
+ * test keeps although their exact corners turn just past edge-on. The world renderer drops a quad whole when its first
+ * triangle does that, and the level has nothing behind it: a black slit between ceiling and wall opened and closed as
+ * the player ran (JUNGLE2, Lian's tunnels). So the world keeps a face that either test keeps. */
+static int keep_native = 1; /* k0: the exact sign alone */
+static uint32_t kept_native;
+static int32_t native_nclip(uint32_t a, uint32_t b, uint32_t c) { /* NCLIP on SXY words, as the GTE */
+    return lo16(a) * (hi16(b) - hi16(c)) + lo16(b) * (hi16(c) - hi16(a)) + lo16(c) * (hi16(a) - hi16(b));
+}
+static void keep_face(struct CPUState* cpu, unsigned reg, uint32_t a, uint32_t b, uint32_t c) {
+    if ((int32_t)cpu->gpr[reg] >= 0)
+        return;
+    const int32_t n = native_nclip(a, b, c);
+    if (n >= 0)
+        cpu->gpr[reg] = (uint32_t)n, kept_native++;
+}
+/* The test at 8001EDCC also reads the first triangle of a quad alone. A quad is rarely flat: seen almost edge-on, its
+ * second triangle (v2, v1, v3) can face the camera while the first faces away, and the whole quad went (the same slit
+ * a few steps further). The vertex cache holds every corner projected here (t0, t1, t2, t9), so that triangle is
+ * tested too, and the quad goes on when it faces the camera; the test of the halves below then drops the first.
+ * Classic mode (no geometry correction) keeps the game's test. */
+static int keep_bent = 1; /* b0: the first triangle decides for the quad, as the game does */
+static uint32_t kept_bent;
+static int bent_on(void) { return keep_bent && gte_geometry_correction_enabled(); }
+static uint32_t cache_sxy(uint32_t vaddr) { /* vertex cache word (x 0-10, y 11-21) as an SXY word (8001EC70) */
+    const uint32_t w = psx_mod_read_word(vaddr);
+    return (uint32_t)((int32_t)(w << 10) >> 21) << 16 | ((uint32_t)((int32_t)(w << 21) >> 21) & 0xFFFFu);
+}
 /* 8001EDC8: t7 is NCLIP's MAC0 (mfc2 at 8001EDC0); bltz t7 at 8001EDCC sends a back-facing polygon down the other
  * path (8001F82C), past the tests below, so a front face whose clamped vertex flipped the winding never got them. */
 static void facing(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
-    if (!enabled || pend_n < 3 || !pend_near)
+    if (!enabled || pend_n < 3 || !pend_near) {
+        if (keep_native && pgxp_culling())
+            keep_face(cpu, 15, cpu->gte_data[12], cpu->gte_data[13], cpu->gte_data[14]);
+        if (bent_on() && (int32_t)cpu->gpr[15] < 0 && (int32_t)cpu->gpr[24] < 0) { /* t8 bit 31: a quad */
+            const int32_t n = native_nclip(cpu->gte_data[14], cpu->gte_data[13], cache_sxy(cpu->gpr[25]));
+            if (n > 0)
+                cpu->gpr[15] = (uint32_t)n, kept_bent++;
+        }
         return;
-    const double d = det3(&pend[0], &pend[1], &pend[2]);
+    }
+    double d = det3(&pend[0], &pend[1], &pend[2]);
+    if (bent_on() && d < 0 && pend_n == 4 && det3(&pend[2], &pend[1], &pend[3]) > 0)
+        d = 1, kept_bent++;
     const int32_t mac0 = (int32_t)cpu->gpr[15];
     if (d > 0 && mac0 < 0)
         cpu->gpr[15] = 1, refaced++;
@@ -198,11 +256,17 @@ static void facing(struct CPUState* cpu, uint32_t pc) {
         cpu->gpr[15] = (uint32_t)-1, refaced++;
 }
 /* 8001F288, a linked quad's halves: a3 is NCLIP's MAC0 for (v0, v1, v2) (8001F278), t0 its MAC0 for (v2, v1, v3)
- * (8001F280..F284). One half facing away drops a vertex (8001F29C, 8001F2D4); both empty the packet (8001EF1C). */
+ * (8001F280..F284). One half facing away drops a vertex (8001F29C, 8001F2D4); both empty the packet (8001EF1C).
+ * The GTE's FIFO holds v2, v1, v3 here, and t2 the word of v0 (8001F264). */
 static void halves(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
-    if (!enabled || poly_n != 4 || !pend_near)
+    if (!enabled || poly_n != 4 || !pend_near) {
+        if (keep_native && pgxp_culling()) {
+            keep_face(cpu, 7, cpu->gpr[10], cpu->gte_data[13], cpu->gte_data[12]);
+            keep_face(cpu, 8, cpu->gte_data[12], cpu->gte_data[13], cpu->gte_data[14]);
+        }
         return;
+    }
     Proj p[4];
     for (unsigned i = 0; i < 4; i++)
         p[i] = project(cpu, poly_s2 + (poly_ptr[i] - poly_v1));
@@ -437,9 +501,15 @@ static int command(const char* args, char* reply, int cap) {
         whole_all = args[1] == '1';
     if (args && args[0] == 'c' && (args[1] == '0' || args[1] == '1'))
         whole_clamped = args[1] == '1';
+    if (args && args[0] == 'k' && (args[1] == '0' || args[1] == '1'))
+        keep_native = args[1] == '1';
+    if (args && args[0] == 'b' && (args[1] == '0' || args[1] == '1'))
+        keep_bent = args[1] == '1';
+    if (args && args[0] == 'g' && (args[1] == '0' || args[1] == '1'))
+        share_on = args[1] == '1';
     return snprintf(reply, (size_t)cap,
-                    "{\"unsplit_all\":%u,\"unsplit_clamped\":%u,\"whole_all\":%d,\"whole_clamped\":%d,\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"refaced\":%u,\"halved\":%u,\"unsplit\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
-                    unsplit_all, unsplit_clamped, whole_all, whole_clamped, queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, refaced, halved, unsplit, attached, attached_obj, checked, mismatched, kx);
+                    "{\"keep_native\":%d,\"kept_native\":%u,\"keep_bent\":%d,\"kept_bent\":%u,\"share\":%d,\"shared\":%u,\"unsplit_all\":%u,\"unsplit_clamped\":%u,\"whole_all\":%d,\"whole_clamped\":%d,\"queued\":%u,\"sub\":%u,\"placed\":%u,\"far\":%u,\"max\":%d,\"place\":%d,\"partial\":%d,\"subskip\":%u,\"nosrc\":%u,\"unrec\":%u,\"enabled\":%d,\"kept\":%u,\"refaced\":%u,\"halved\":%u,\"unsplit\":%u,\"attached\":%u,\"obj\":%u,\"checked\":%u,\"mismatched\":%u,\"kx\":%.4f}",
+                    keep_native, kept_native, keep_bent, kept_bent, share_on, shared_corners, unsplit_all, unsplit_clamped, whole_all, whole_clamped, queued_attached, sub_attached, sub_placed, sub_far, place_max, place_on, partial_on, sub_skipped, sub_nosrc, sub_unrec, enabled, kept, refaced, halved, unsplit, attached, attached_obj, checked, mismatched, kx);
 }
 static void activate(void) {
     const char* e = getenv("SF3_NEAR_CLIP");
@@ -449,6 +519,8 @@ static void activate(void) {
     whole_all = !w || w[0] != '0';
     const char* wc = getenv("SF3_SUBDIV_WHOLE_CLAMPED"); /* A/B: 0 = split polygons with a clamped vertex */
     whole_clamped = !wc || wc[0] != '0';
+    const char* k = getenv("SF3_WALL_KEEP"); /* A/B: 0 = facing rules and shared corners off (k0, b0, g0) */
+    keep_native = keep_bent = share_on = !k || k[0] != '0';
     const char* p = getenv("SF3_SUBDIV_PLACE"); /* A/B: 0 = the game's screen-space corners */
     place_on = !p || p[0] != '0';
     const char* r = getenv("SF3_SUBDIV_PARTIAL"); /* A/B: 0 = no records from a partly recorded source */

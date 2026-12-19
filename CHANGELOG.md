@@ -28,6 +28,14 @@ launcher.
 - **Black wedge in the Smooth Motion in-between frames.** Walking along a near wall could leave a black wedge where the
   wall meets the ceiling, in the in-between frames only. Smooth Motion took the wall's triangle for an empty one when
   two of its corners beside the camera landed on the same screen point.
+- **Walls flickering while running along them.** Two causes, both with PGXP geometry on. In tunnels and narrow rooms a
+  black slit opened and closed where the ceiling or floor meets the wall (Lian's tunnels in Costa Rica): precise
+  back-face culling dropped wall pieces seen almost edge-on that the PS1 test keeps, and the game drops a bent
+  four-cornered piece whole when only its first half faces away. The level renderer now keeps a piece when either test
+  or either half faces the camera. In the Tokyo hotel corridor a dotted black line flashed down the wall beside the
+  player: a wall piece close to the camera and the next piece placed their shared corners a fraction of a pixel apart.
+  They now use the same corner. Classic mode keeps the game's own tests. `SF3_WALL_KEEP=0` turns this off for a test
+  run.
 
 ## [1.0.1] - 2026-12-15
 
