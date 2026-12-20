@@ -108,6 +108,13 @@ python3 psxrecomp/psxrecomp_cli.py rebuild \
 Releases are the build kits made by `.github/workflows/release.yml`; see
 [docs/RELEASING.md](docs/RELEASING.md) for versions, the test build and publishing.
 
+# Report a bug
+
+Found a bug? [Open a bug report](https://github.com/thypirate/syphon-filter-3-recomp/issues/new?template=bug_report.yml).
+The form asks for the kit version, your system, your settings and where in the game it happened. A screenshot, a
+short video or a save state helps most. If the game crashed or froze, also attach `psx_last_run_report.json` from
+the kit folder or its `build-release` folder (it holds folder paths, so replace your user name in it first).
+
 # Folder structure
 
 ```text
