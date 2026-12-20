@@ -140,12 +140,16 @@ syphon-filter-3-recomp/
 
 # Legal
 
-This port's own code (everything outside `psxrecomp/`) is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE), the same license as the
-[PSXRecomp](psxrecomp/LICENSE) framework it is built on; PSXRecomp's
-[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary
-donations) apply to it. Releases must be free to download and play. Syphon Filter 3
-and its artwork are © Sony Interactive Entertainment; no game data is included.
+This port's original code is licensed under the [MIT License](LICENSE). The exceptions are the files that come
+from the [PSXRecomp](https://github.com/mstan/psxrecomp) project template, listed in
+[LICENSE-PolyForm.md](LICENSE-PolyForm.md): they stay under the PolyForm Noncommercial License 1.0.0, like
+[PSXRecomp](psxrecomp/LICENSE) itself. `recomp-ui/` has its own [MIT license](recomp-ui/LICENSE).
+
+Builds and build kits include PSXRecomp, so they are for noncommercial use only. PSXRecomp's
+[additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary donations) apply to them. Releases must be
+free to download and play.
+
+Syphon Filter 3 and its artwork are © Sony Interactive Entertainment; no game data is included.
 
 You must own the original game. Disc images under `disc/` are gitignored and
 must never be committed. Retail BIOS dumps are not redistributed and no C
