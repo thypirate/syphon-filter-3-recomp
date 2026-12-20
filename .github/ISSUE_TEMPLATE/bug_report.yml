@@ -1,0 +1,86 @@
+name: Bug report
+description: Something in Syphon Filter 3 Recompiled does not work or looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. One bug per report, please. Check the open issues first: it may be known already.
+        Never attach your disc image, BIOS or game files.
+  - type: input
+    id: version
+    attributes:
+      label: Kit version
+      description: The version of the build kit you downloaded.
+      placeholder: "v1.0.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Processor and graphics card
+      placeholder: "For example: Ryzen 5 5600, GeForce RTX 3060"
+  - type: dropdown
+    id: bios
+    attributes:
+      label: BIOS
+      options:
+        - SCPH-1001 (your own dump)
+        - OpenBIOS (bundled)
+        - I don't know
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game
+      placeholder: "Mission and place, and what you were doing"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The steps, if you know them. Does it happen every time?
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings you changed
+      description: Every launcher setting you changed from the default.
+      placeholder: "For example: 4K, 21:9, Smooth Motion off, mouse aim on"
+  - type: dropdown
+    id: original
+    attributes:
+      label: Does it also happen with the enhancements off?
+      description: >-
+        Turn off Smooth Motion, widescreen and the other enhancements in the launcher and try again. If it still
+        happens, it may be how the original game behaves.
+      options:
+        - Not tried
+        - "Yes, it still happens"
+        - "No, only with enhancements on"
+  - type: textarea
+    id: files
+    attributes:
+      label: Screenshots, video and files
+      description: |
+        Drag files here. A screenshot, a short video or a save state helps most.
+        If the game crashed or froze, attach `psx_last_run_report.json`. It is in the kit folder or its
+        `build-release` folder, and it is rewritten each time the game closes, so copy it before you play again.
+        It holds folder paths, which can show your user name: open it in a text editor and replace your name first.
