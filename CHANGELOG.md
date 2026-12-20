@@ -12,6 +12,12 @@ launcher.
 
 ## [Unreleased]
 
+### Changed
+
+- **The port's original code is now under the MIT License.** Files from the PSXRecomp project template stay under the
+  PolyForm Noncommercial License 1.0.0 (listed in `LICENSE-PolyForm.md`), and so does PSXRecomp. The build kits and
+  the game they build include PSXRecomp, so they are still for noncommercial use only.
+
 ## [1.0.2] - 2026-12-19
 
 ### Fixed

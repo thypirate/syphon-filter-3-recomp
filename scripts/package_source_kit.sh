@@ -295,6 +295,9 @@ if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
 ${STAGED_BAD}
 ${STAGED_BIN}"
 fi
+for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md; do
+  [[ -f "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
+done
 [[ ! -e "${STAGE}/generated" ]] || die "staged kit has a generated/ directory"
 [[ -f "${STAGE}/psxrecomp/psxrecomp_cli.py" && -f "${STAGE}/game.toml" && -f "${STAGE}/CMakeLists.txt" ]] \
   || die "staged kit is incomplete (psxrecomp_cli.py, game.toml or CMakeLists.txt missing)"

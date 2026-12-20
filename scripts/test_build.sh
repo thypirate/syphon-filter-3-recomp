@@ -135,7 +135,7 @@ export PSXRECOMP_BIOS_ROM="$(cygpath -w "$WT/bios/SCPH1001.BIN")"
 # generate only when something it may read changed: every top-level entry except those known not to feed it
 # (a new input is then picked up by default, at worst costing one extra generate).
 NOT_INPUTS='src|scripts|docs|mods|packaging|shaders|assets|launcher_assets|tools|inputs|recomp-ui|\.github|\.githooks'
-NOT_INPUTS+='|[A-Z][A-Z_]*\.md|VERSION|LICENSE|CMakeLists\.txt|game_options\.toml|\.gitignore|\.gitattributes'
+NOT_INPUTS+='|[A-Z][A-Z_]*\.md|VERSION|LICENSE|LICENSE-PolyForm\.md|CMakeLists\.txt|game_options\.toml|\.gitignore|\.gitattributes'
 key="$(git ls-tree HEAD | grep -vE $'\t'"($NOT_INPUTS)\$" | sha256sum | cut -c1-64)"
 keyfile="$BUILD/.generated-inputs"
 if [[ ! -f generated/SCUS_946.40_dispatch.c || "$(cat "$keyfile" 2>/dev/null)" != "$key" ]]; then

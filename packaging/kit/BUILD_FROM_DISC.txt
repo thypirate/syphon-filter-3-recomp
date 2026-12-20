@@ -76,6 +76,9 @@ build that made them; memory card saves always carry over.
 Never share generated/, build-release/ or disc/ from this folder: they are
 derived from your disc.
 
-Licences: psxrecomp is PolyForm Noncommercial 1.0.0 (psxrecomp/LICENSE,
-psxrecomp/PERMISSIONS.md); OpenBIOS (psxrecomp/bios/openbios.bin) is MIT.
-Non-commercial use only. KIT_MANIFEST.txt lists the exact source commits.
+Licences: this port's original code is MIT (LICENSE). psxrecomp and the files
+listed in LICENSE-PolyForm.md are PolyForm Noncommercial 1.0.0
+(psxrecomp/LICENSE, psxrecomp/PERMISSIONS.md). OpenBIOS
+(psxrecomp/bios/openbios.bin) is MIT.
+The kit and the game it builds include psxrecomp: non-commercial use only.
+KIT_MANIFEST.txt lists the exact source commits.
