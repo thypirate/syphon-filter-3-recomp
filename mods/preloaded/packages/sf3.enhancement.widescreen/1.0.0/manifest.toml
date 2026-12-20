@@ -3,7 +3,7 @@ id = "sf3.enhancement.widescreen"
 version = "1.0.0"
 name = "Widescreen"
 author = "syphon-filter-3-recomp"
-description = "Wider 3D gameplay up to 21:9. Menus, briefings and movies stay 4:3 and the HUD stays centred."
+description = "Wider 3D gameplay up to 21:9. Menus and briefings stay 4:3 and the HUD stays centred."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -13,7 +13,7 @@ game_id = "SCUS-94640"
 [[feature]]
 id = "widescreen"
 name = "Widescreen"
-description = "Shows more of the world at the sides in 3D gameplay. Menus, briefings and movies stay 4:3."
+description = "Shows more of the world at the sides in 3D gameplay. Menus and briefings stay 4:3."
 group = "Video"
 default_enabled = true
 
@@ -62,6 +62,23 @@ label = "Stretch edges"
 [[option.choice]]
 value = "repeat"
 label = "Repeat"
+
+[[option]]
+feature = "widescreen"
+id = "movie_fit"
+label = "Movies in widescreen"
+description = "Full width enlarges the story movies to the width of the screen, uncropped. Logos and the title stay 4:3."
+group = "Video"
+type = "choice"
+default = "full"
+
+[[option.choice]]
+value = "full"
+label = "Full width (default)"
+
+[[option.choice]]
+value = "original"
+label = "Original size"
 
 [[plugin]]
 feature = "widescreen"

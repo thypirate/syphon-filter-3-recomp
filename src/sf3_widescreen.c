@@ -4,8 +4,8 @@
  * the package's aspect option. Fit to window starts at 16:9 and adapts from 4:3 to 21:9.
  * SF3_WIDESCREEN sets a fixed aspect for testing, capped at 21:9.
  * The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
- * (menus, briefings and FMV stay 4:3), and [widescreen.cull] bias_sites widens the renderer's off-screen vertex
- * test (0x8001E8C4) by the revealed margin. */
+ * (menus, briefings and FMV stay 4:3; sf3_movie_fit_activate enlarges the letterboxed movies), and
+ * [widescreen.cull] bias_sites widens the renderer's off-screen vertex test (0x8001E8C4) by the revealed margin. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +64,19 @@ static void sf3_side_fill_activate(void) {
         if (strcmp(fill, modes[i].name) == 0) { (void)psx_mod_set_side_fill(modes[i].mode); return; }
 }
 
+/* The story movies are 2:1 pictures (160 of 240 lines), so the 4:3 screen they sit in leaves black bars on all four
+ * sides of a wide view. "full" enlarges them to the view's width, uncropped; the 4:3 movies (logos, title) keep
+ * their size. SF3_MOVIE_FIT (full / original) overrides the option for test runs. */
+static void sf3_movie_fit_activate(void) {
+    char choice[16];
+    const char* fit = getenv("SF3_MOVIE_FIT");
+    if (!fit || !*fit) {
+        if (!psx_mod_current_option_value("movie_fit", choice, sizeof choice)) return;
+        fit = choice;
+    }
+    if (strcmp(fit, "full") == 0) (void)psx_mod_set_movie_fit(PSX_MOD_MOVIE_FIT_FILL);
+}
+
 static void sf3_widescreen_activate(void) {
     const char* aspect = getenv("SF3_WIDESCREEN");
     unsigned num = 0, den = 0;
@@ -91,6 +104,7 @@ static void sf3_widescreen_activate(void) {
      * masks (subtractive quads from past the screen edge to its window) are continued to the wide edges too. */
     psx_mod_set_widescreen_band_extension(1);
     sf3_side_fill_activate();
+    sf3_movie_fit_activate();
 }
 
 PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {

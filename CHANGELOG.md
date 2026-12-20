@@ -12,6 +12,19 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- **Story movies at full width in widescreen.** The movies are 2:1 pictures, but the wide view kept them inside a 4:3
+  screen, with black bars on all four sides. They now grow to the width of the screen, uncropped and unstretched: at
+  2560x1440 the picture goes from 1920x960 to 2560x1280. At 21:9 they fill the height. Logos, the title and the 4:3
+  aspect are unchanged. "Movies in widescreen" in the Widescreen options brings the original size back
+  (`SF3_MOVIE_FIT=original` for a test run).
+
+### Fixed
+
+- **Right edge of the movies cut off.** The last 8 of the 512 picture columns were drawn black, a guard in PSXRecomp
+  meant for other games. Syphon Filter 3's movies have picture there, so it now shows, at every aspect ratio.
+
 ### Changed
 
 - **The port's original code is now under the MIT License.** Files from the PSXRecomp project template stay under the
