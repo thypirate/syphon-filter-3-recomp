@@ -433,16 +433,116 @@ static int fade_aware = 1;     /* SF3_CAMERA_FADE=0 = the margin alone (A/B) */
 static double fade_offset;     /* character depth minus that distance */
 static int fade_measured;      /* fade_offset comes from a value of the game's */
 static uint32_t fade_hits;     /* debug: updates the fade line moved the view out */
+/* Never hide the player, or turn them see-through, where the original camera shows them so. Below the fade line the
+ * same draw setup has a second line: a value under 37 (slti at 0x8001A6F4, SZ under 50) takes the player out of the
+ * frame (0x8001A710 puts the primitive work pointer [0x80142EDC] back to where the player's packets began), the game's
+ * own rule for a camera that comes too close. The fade rule above only lets the view come nearer the wall than MARGIN,
+ * never past FADE_MARGIN, and it does nothing where the game's own eye already shows the player see-through, so a wall
+ * right behind the player still pulled the view in until the player was gone: on 30 s test routes from the level
+ * starts, for 7 to 53 game frames in Tokyo, JUNGLE3, AFGHAN2, AFGHAN3 and RIDGE. keep_player_dist keeps the view out
+ * far enough that the player stays solid where the game's own eye shows them solid, and drawn where it shows them
+ * drawn, even if that leaves the view behind a wall, as the original camera is there (the Syphon Filter 2 port's rule,
+ * its PRs #46 and #48). It never goes further out than the game's own eye; it moves out at once and comes back in by
+ * at most KEEP_EASE per update. */
+#define HIDE_SZ 50.0       /* (3 * SZ) >> 2 < 37: the game does not draw the player */
+/* The depth for the next frame is an estimate (keep_player_dist): the line kept is KEEP_SPARE deeper than the game's,
+ * and the original counts as drawing the player when the estimate at its eye is within KEEP_SPARE of the line. With 2
+ * units (FADE_DEPTH's spare) the player was still hidden for 1-5 frames per level on the D2 routes: the estimate was
+ * 3-8 units off at the moment the game's eye swung out, or while the player backed along a wall. Erring that way is
+ * safe: the view never goes further out than the game's own eye, which shows exactly what the original shows. */
+#define KEEP_SPARE 8.0
+#define KEEP_DRAWN_SZ (HIDE_SZ + KEEP_SPARE)
+#define SOLID_SZ 94.0      /* (3 * SZ) >> 2 >= 70: the game draws the player solid */
+#define KEEP_SOLID_SZ (SOLID_SZ + KEEP_SPARE)
+#define KEEP_EASE 8.0
+static int keep_drawn = 1; /* debug 'd0'/'d1'/'d2', env SF3_CAMERA_KEEP_PLAYER=0 (A/B) */
+static int keep_solid = 1; /* debug 'd1' = drawn only, env SF3_CAMERA_KEEP_SOLID=0 (A/B) */
+static double game_len = -1; /* the game's own pivot->eye distance for the frames being drawn (-1: none) */
+/* The player's depth along the view: for a view distance d on the pivot->eye ray, SZ = keep_a + d * slope, where slope
+ * is how much of the ray points along the view axis (the camera matrix's third row, as the world renderer loads it;
+ * see render_face). keep_a comes from the game's own value for the frame just drawn (fade_value): it is exact for that
+ * frame, and the next frame differs by the player's motion (keep_da: the larger of the last two changes of keep_a).
+ * fade_offset above takes the slope as 1, which holds for a far view; near walls the view looks down on the player:
+ * where the keep rule acted on the D2 test routes the slope was 0.76-1.0, mostly 0.92-0.99, so a view pulled in by 40
+ * units put a slope-1 depth 1-3 units off, up to 10. */
+static double applied_slope = 1;  /* slope for the frames being drawn */
+static double keep_a, keep_da, keep_slope = 1;
+static int keep_a_valid;
+static double view_slope(Vec ray, double len) {
+    const double n = sqrt(cam_r[6] * cam_r[6] + cam_r[7] * cam_r[7] + cam_r[8] * cam_r[8]);
+    if (!cam_valid || n < 1 || len < 1)
+        return 1;
+    /* the eye moves out along ray; the depth of a point grows by the ray's part along the view axis */
+    const double c = -(cam_r[6] * ray.x + cam_r[7] * ray.y + cam_r[8] * ray.z) / (n * len);
+    return c < 0.3 || c > 1.05 ? 1 : c;
+}
+/* Debug counters since 'r': player values seen; of them see-through (< 70) and not drawn (< 37); and of those, the
+ * ones where the game's own eye would have shown the player solid / drawn (its depth there is the measured one plus
+ * how much nearer the view was than the game's eye, one unit of slack for the value's rounding). */
+static uint32_t pv_frames, pv_see, pv_hidden, pv_see_orig_solid, pv_hidden_orig_drawn;
 static void fade_value(struct CPUState* cpu, uint32_t pc) {
     (void)pc;
     const int32_t v = (int32_t)cpu->gpr[2];
-    if (!enabled || applied < 0 || v <= 0 || v > 1000 || cpu->gpr[16] != psx_mod_read_word(FOLLOW) + 0xB0u)
+    if (!enabled || applied < 0 || v < -1000 || v > 1000 || cpu->gpr[16] != psx_mod_read_word(FOLLOW) + 0xB0u)
         return;
-    const double offset = (4.0 * v + 2) / 3 - applied; /* SZ is within 2/3 of (4v + 2) / 3 */
+    /* SZ is within 2/3 of (4v + 2) / 3. A value of 0 or less only says SZ < 2: a view pressed onto the player (the
+     * keep rule then takes that bound as the depth, and corrects it as soon as the player is in front again). */
+    const double sz = v > 0 ? (4.0 * v + 2) / 3 : 2;
+    {
+        static double last_a, last_step;
+        static uint32_t last_run;
+        const double a = sz - applied * applied_slope;
+        const double step = keep_a_valid && last_run + 1 >= runs ? fabs(a - last_a) : 0;
+        keep_da = step > 16 ? 0 : fmax(step, last_step); /* a jump (cut, load) is not motion */
+        last_step = step > 16 ? 0 : step;
+        last_a = keep_a = a;
+        last_run = runs;
+        keep_a_valid = 1;
+    }
+    if (v <= 0)
+        return;
+    const double offset = sz - applied;
     /* A change within the value's rounding keeps the old offset, so the view does not twitch by a unit. */
     if (!fade_measured || fabs(offset - fade_offset) > 1.5)
         fade_offset = offset;
     fade_measured = 1;
+    pv_frames++;
+    if (v < 70) {
+        const double sz_game = game_len < 0 ? sz : sz + (game_len - applied) * applied_slope;
+        pv_see++;
+        if (sz_game >= SOLID_SZ + 1)
+            pv_see_orig_solid++;
+        if (v < 37) {
+            pv_hidden++;
+            if (sz_game >= HIDE_SZ + 1)
+                pv_hidden_orig_drawn++;
+        }
+    }
+}
+/* Nearest distance from the pivot along the ray that keeps the player as the game's own eye (len) shows them, or 0.
+ * The original counts as showing the player drawn (solid) if the depth at its eye is over the line for any motion
+ * within keep_da (when unsure the game's own camera is kept, which shows exactly what the original shows); the view
+ * then stays out far enough for the nearest of them. */
+static double keep_last;
+static uint32_t keep_run;
+static double keep_need; /* debug: the depth kept this update: KEEP_SOLID_SZ, KEEP_DRAWN_SZ or 0 (none) */
+static double keep_sz_game;
+static double keep_player_dist(Vec ray, double len) {
+    keep_need = 0;
+    keep_slope = view_slope(ray, len);
+    double keep = 0;
+    if (keep_a_valid && keep_drawn) {
+        keep_sz_game = keep_a + keep_da + KEEP_SPARE + len * keep_slope;
+        keep_need = keep_solid && keep_sz_game >= SOLID_SZ ? KEEP_SOLID_SZ
+                    : keep_sz_game >= HIDE_SZ                ? KEEP_DRAWN_SZ
+                                                             : 0;
+        if (keep_need > 0)
+            keep = fmin(len, (keep_need - (keep_a - keep_da)) / keep_slope);
+    }
+    if (keep_run + 1 == runs && keep_last > 0) /* in by at most KEEP_EASE per update (the line can jump by 44) */
+        keep = fmax(keep, fmin(len, keep_last - KEEP_EASE));
+    keep_run = runs;
+    return keep_last = fmax(0, keep);
 }
 
 /* Last camera updates for the debug command: ray length, hard wall limit and
@@ -452,6 +552,13 @@ typedef struct {
     int len, limit, shown, ahead, pred[PACE_STEPS], pace, pivot[3], eye[3];
 } Trace;
 static Trace trace[16];
+/* debug 'd': [run, player depth at the game's eye (upper guess), keep distance, shown without the keep rule, shown,
+ * depth kept (KEEP_SOLID_SZ / KEEP_DRAWN_SZ / 0), keep_a x10, keep_da x10, slope x1000] */
+typedef struct {
+    int run, sz_game, keep, unkept, shown, need, a10, da10, slope1000;
+} KeepTrace;
+static KeepTrace keep_ring[16];
+static uint32_t keep_hits; /* debug: updates the keep rule moved the view out */
 /* Debug snapshot of one update's faces, pivot and eye ('s' requests, 'f' reads). */
 static WallFace snap_faces[ACTOR_FACES + SCENE_FACES];
 static unsigned snap_count, snap_actor;
@@ -710,11 +817,21 @@ static void apply_camera(struct CPUState* cpu, uint32_t pc) {
      * line that the wall limit above already allows for. fade_hold is within that limit and the game's own eye. */
     if (fade_hold > 0)
         shown = fmax(shown, fade_hold);
+    const double unkept = shown, keep = keep_player_dist(ray, len);
+    shown = fmax(shown, keep); /* the player stays drawn (solid) where the game's own camera draws them so */
+    if (keep > unkept + 0.5)
+        keep_hits++;
+    keep_ring[(runs - 1) & 15] = (KeepTrace){runs - 1, (int)lround(keep_sz_game), (int)lround(keep),
+                                             (int)lround(unkept), (int)lround(shown), (int)keep_need,
+                                             (int)lround(10 * keep_a), (int)lround(10 * keep_da),
+                                             (int)lround(1000 * keep_slope)};
     fraction = steady ? shown / len : fmin(1, shown / len);
     trace[(runs - 1) & 15] = (Trace){runs - 1, (int)len, (int)wall, (int)shown, (int)fmin(smoothing ? ahead_hit : ahead, 9999),
                                      {(int)pred[1], (int)pred[2], (int)pred[3], (int)pred[4], (int)pred[5], (int)pred[6]},
                                      (int)fmin(pace, 9999),
                                      {(int)follow_pivot.x, (int)follow_pivot.y, (int)follow_pivot.z}, {(int)eye.x, (int)eye.y, (int)eye.z}};
+    game_len = len;
+    applied_slope = keep_slope;
     if (fabs(fraction - 1) < 1e-4 || enabled == 2) { /* 2 = measure only (debug command) */
         applied = len;
         return;
@@ -772,6 +889,26 @@ static int command(const char* args, char* reply, int cap) {
             n += snprintf(reply + n, (size_t)(cap - n), "]");
         return n;
     }
+    /* d0/d1/d2: keep the player off / drawn / drawn and solid where the original draws them so; d: last updates
+     * (see keep_ring); r: restart the player-value counters */
+    if (args && args[0] == 'd') {
+        if (args[1] >= '0' && args[1] <= '2') {
+            keep_drawn = args[1] != '0';
+            keep_solid = args[1] == '2';
+            return snprintf(reply, (size_t)cap, "{\"keep_drawn\":%d,\"keep_solid\":%d}", keep_drawn, keep_solid);
+        }
+        int n = snprintf(reply, (size_t)cap, "[");
+        for (uint32_t r = runs > 12 ? runs - 12 : 0; r < runs && n < cap; r++) {
+            const KeepTrace* k = &keep_ring[r & 15];
+            n += snprintf(reply + n, (size_t)(cap - n), "%s[%d,%d,%d,%d,%d,%d,%d,%d,%d]", n > 1 ? "," : "", k->run,
+                          k->sz_game, k->keep, k->unkept, k->shown, k->need, k->a10, k->da10, k->slope1000);
+        }
+        if (n < cap)
+            n += snprintf(reply + n, (size_t)(cap - n), "]");
+        return n;
+    }
+    if (args && args[0] == 'r')
+        pv_frames = pv_see = pv_hidden = pv_see_orig_solid = pv_hidden_orig_drawn = keep_hits = fade_hits = 0;
     if (args && args[0] >= '0' && args[0] <= '2') {
         enabled = args[0] - '0';
         clear_request = 1; /* the cache belongs to the emulation thread */
@@ -811,9 +948,12 @@ static int command(const char* args, char* reply, int cap) {
     }
     return snprintf(reply, (size_t)cap,
                     "{\"enabled\":%d,\"frac\":%d,\"runs\":%u,\"hits\":%u,\"faces\":%u,\"objects\":%u,"
-                    "\"fade\":%d,\"fade_hits\":%u,\"fade_offset\":%.1f,\"fade_measured\":%d,\"applied\":%.1f}",
+                    "\"fade\":%d,\"fade_hits\":%u,\"fade_offset\":%.1f,\"fade_measured\":%d,\"applied\":%.1f,"
+                    "\"keep_drawn\":%d,\"keep_solid\":%d,\"keep_hits\":%u,\"pv_frames\":%u,\"pv_see\":%u,"
+                    "\"pv_hidden\":%u,\"pv_see_orig_solid\":%u,\"pv_hidden_orig_drawn\":%u}",
                     enabled, (int)lround(4096 * fraction), runs, hits, face_count, object_faces, fade_aware, fade_hits,
-                    fade_offset, fade_measured, applied);
+                    fade_offset, fade_measured, applied, keep_drawn, keep_solid, keep_hits, pv_frames, pv_see,
+                    pv_hidden, pv_see_orig_solid, pv_hidden_orig_drawn);
 }
 static void read_steady(void) {
     char v[32];
@@ -838,6 +978,10 @@ static void activate(void) {
         pace_rate = atof(e);
     e = getenv("SF3_CAMERA_FADE"); /* 0 = the wall margin alone, the character may fade (A/B) */
     fade_aware = !e || e[0] != '0';
+    e = getenv("SF3_CAMERA_KEEP_PLAYER"); /* 0 = the view may hide the player (A/B; see KEEP_DRAWN_SZ) */
+    keep_drawn = !e || e[0] != '0';
+    e = getenv("SF3_CAMERA_KEEP_SOLID"); /* 0 = the view may turn the player see-through (A/B; see KEEP_SOLID_SZ) */
+    keep_solid = !e || e[0] != '0';
     read_steady();
     cache_clear();
     fraction = 1;
