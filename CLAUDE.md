@@ -134,8 +134,8 @@ zips it as `SyphonFilter3-Windows-x64.zip`. Players run the exe and use the laun
 (removed 2026-12-05 at the user's request). The defaults (game.toml `[video]` baseline + manifest option defaults)
 are "Smooth" (PGXP geometry, perspective textures, stable texture filtering, fine dithering, `shaders/polish.pfx`),
 1440p, 16:9, Smooth Motion 60 fps, windowed, camera collision on. Test runs set env overrides through
-`scripts/flicker_probe.py` (`--no-launcher`). The Windows package is the PGXP flavor (`-DSF3_PGXP=ON` in
-`build-windows`); with vertex correction off it renders like the original.
+`scripts/flicker_probe.py` (`--no-launcher`). The Windows package is the PGXP flavor (`SF3_PGXP`, ON by default in
+`CMakeLists.txt`); with vertex correction off it renders like the original.
 
 PGXP: SF3 packs each projected vertex as x11 | y11 << 11 | (SZ >> 3) << 22 and rebuilds SXY per triangle
 (FUN_8001e07c), which the half-word PGXP engine could not follow (6.8% precise triangles). Fork commit `f980e9dc`
@@ -187,6 +187,11 @@ overlay gap stays interpreted.
   investigation produces evidence.
 - `generated/` (gitignored): recompiled game C, produced locally by `generate` from the player's own disc. It is
   derived from the game's code, so it is never committed; **never hand-edited** either.
+- The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
+  `Build_From_Disc.cmd`, `build_from_disc.sh`, `scripts/build_kit_cache.sh`, the CI compile check in `release.yml` and
+  the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
+  rebuild --cmake-options-file`. `scripts/check_kit_options.py` fails when a path's effective options drift; run it
+  after touching any of them.
 - `evidence/` (gitignored): exported REA evidence bundles backing claims in `scratchpad.md`. They hold
   decompiled game code, so they stay local like other disc-derived data; `scratchpad.md` cites their IDs.
 - `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.

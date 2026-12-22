@@ -85,16 +85,10 @@ GEN_ARGS=(generate --config game.toml --project-root "${KIT}" --disc "${DISC}")
 [[ -n "${BIOS}" ]] && GEN_ARGS+=(--bios "${BIOS}")
 "${PY}" psxrecomp/psxrecomp_cli.py "${GEN_ARGS[@]}" ${TOOLCHAIN_ARGS[@]+"${TOOLCHAIN_ARGS[@]}"}
 
-# Same flavor as the Windows packages: PGXP hooks built in (Smooth modes), ENHANCED execution, SDL3.
+# The flavor of every SF3 build: packaging/kit/cmake_options.txt (rebuild applies the lines for this platform).
 "${PY}" psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root "${KIT}" \
   --build-dir build-release --exe-basename "${EXE_NAME}" --no-pgo ${TOOLCHAIN_ARGS[@]+"${TOOLCHAIN_ARGS[@]}"} \
-  --cmake-extra=-DSF3_PGXP=ON \
-  --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
-  --cmake-extra=-DPSX_SDL_BACKEND=SDL3 \
-  --cmake-extra=-DPSX_PGXP_VARIANT=OFF \
-  --cmake-extra=-DPSX_GPU_DISPLAY_HISTORY=ON \
-  --cmake-extra=-DBUILD_TESTING=OFF \
-  "--cmake-extra=-DPSX_GAME_VERSION=${VERSION}"
+  --cmake-options-file packaging/kit/cmake_options.txt "--cmake-extra=-DPSX_GAME_VERSION=${VERSION}"
 
 EXE="${KIT}/build-release/${EXE_NAME}"
 [[ -x "${EXE}" ]] || die "build finished but ${EXE} is missing"

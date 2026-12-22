@@ -63,7 +63,8 @@ endif()
 # PGXP hook flavor: sub-pixel vertex positions, perspective-correct textures and the PGXP depth buffer
 # become available ([video] geometry_correction / perspective_texturing, player PGXP settings). The
 # committed generated/ C already carries the PGXP_*() hook sites, so only the compile define changes.
-option(SF3_PGXP "Build the runtime as the PGXP hook flavor" OFF)
+# ON by default: every player build and package is this flavor; -DSF3_PGXP=OFF only for a plain test build.
+option(SF3_PGXP "Build the runtime as the PGXP hook flavor" ON)
 set(_SF3_PGXP_ARG "")
 if(SF3_PGXP)
     set(_SF3_PGXP_ARG PGXP)

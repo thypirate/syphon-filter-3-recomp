@@ -433,15 +433,15 @@ jobs:
       # Everything the player's `rebuild` compiles except the game C: runtime, title sources (src/, mods),
       # framework cores, vendored SDL3/zlib/libwebp. PSX_DEPS_OFFLINE makes any download a hard error, proving
       # the kit is self-contained. Setup-host mode is the framework's no-game-C configuration.
+      # The kit's flavor comes from packaging/kit/cmake_options.txt, without its platform lines on every runner
+      # (--cmake-options-platform none; the file has none today): scripts/check_kit_options.py lists any such gap.
       - name: Compile runtime and title sources (no game C)
         working-directory: ${{ env.KIT }}
         run: |
           set -euo pipefail
           args=(rebuild --config game.toml --project-root . --build-dir build-ci
             --exe-basename SyphonFilter3_Recompiled --no-pgo
-            --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED
-            --cmake-extra=-DPSX_SDL_BACKEND=SDL3 --cmake-extra=-DPSX_PGXP_VARIANT=OFF
-            --cmake-extra=-DBUILD_TESTING=OFF
+            --cmake-options-file packaging/kit/cmake_options.txt --cmake-options-platform none
             "--cmake-extra=-DPSX_GAME_VERSION=${{ needs.prepare.outputs.version }}"
             --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=OFF --cmake-extra=-DPSXRECOMP_FORCE_SETUP_HOST=ON
             --cmake-extra=-DPSX_SETUP_WIZARD=ON --cmake-extra=-DPSXRECOMP_ALLOW_NO_BIOS=ON
