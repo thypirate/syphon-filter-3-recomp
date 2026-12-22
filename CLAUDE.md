@@ -244,5 +244,6 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   end of each session.
 - Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds, pins,
   docs, config). Body explains why and the evidence.
-- Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`.
+- Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`. The submodule pointers are the only
+  record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.

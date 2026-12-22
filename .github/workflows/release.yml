@@ -200,7 +200,6 @@ jobs:
           if [[ -n "${bad}" ]]; then
             echo "::error::disc-derived or private files are tracked:"; echo "${bad}"; exit 1
           fi
-          bash psxrecomp/tools/ci/record_pins.sh || true
 
       - name: Cache vendored dependency archives
         uses: actions/cache@v4
