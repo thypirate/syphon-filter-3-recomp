@@ -22,6 +22,11 @@ launcher.
 
 ### Fixed
 
+- **Smooth Motion keeps the black bars of the in-engine scenes whole.** Now that the emulated graphics chip takes time
+  to draw, the game sends the black bars above and below its in-engine scenes after it has ended the frame, and the
+  black screen behind "Mission Failed" too. Smooth Motion's added frames left them out, so in widescreen the scene
+  showed through the outer ends of the bars and around that black screen, and they flickered at 60 fps. The added
+  frames now carry them, as before. The gameplay HUD was not affected.
 - **Right edge of the movies cut off.** The last 8 of the 512 picture columns were drawn black, a guard in PSXRecomp
   meant for other games. Syphon Filter 3's movies have picture there, so it now shows, at every aspect ratio.
 - **No more freeze reports after loading a savestate.** Loading a savestate in the first seconds after starting the
