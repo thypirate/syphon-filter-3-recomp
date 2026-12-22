@@ -38,6 +38,15 @@ launcher.
 - **Your controller works when Steam is running.** With no controller chosen in the launcher, the game took the
   first controller Windows listed. On a PC with Steam running that can be Steam's virtual pad, which sends nothing when
   the game is not started from Steam, so your own pad did nothing. The game now follows the controller you press.
+- **Your character disappearing when a wall pushes the camera close.** With camera collision on, a wall right behind
+  your character could pull the camera in until the game stopped drawing them, for up to a second at a time (Tokyo,
+  the jungle, Afghanistan, the ridge), while the original camera still shows them there. The game itself stops
+  drawing a character the camera comes too close to, or draws them see-through a little further out, and the
+  collision camera came closer than the original one. The camera now stays far enough out that your character is
+  drawn, and solid, wherever the original camera shows them so, and it never goes further out than the original
+  camera. Where the original hides them or shows them see-through, it still does. The price: in those moments the
+  camera sits further back than before (about 30 units, at most 60), sometimes behind the wall, where the original
+  camera is too. With camera collision off nothing changes.
 
 ### Changed
 
