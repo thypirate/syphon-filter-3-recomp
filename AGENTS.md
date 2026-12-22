@@ -14,7 +14,7 @@ This is a static-recompilation port of **Syphon Filter 3 (USA), SCUS-94640**, bu
    reference (`psx-beetle`) running the same disc.
 
 Game code and config sit at the repo root. The framework is the `psxrecomp/` submodule, which tracks the owner's fork
-`thypirate/psxrecomp` on branch `feat/input-schedule`.
+`thypirate/psxrecomp` on branch `main`.
 
 `psxrecomp/AGENTS.md` belongs to the upstream framework author. Its Beads database, `F:/` paths, campaign IDs and
 build-serialisation rules apply to their machine, not this one. The framework's engineering rules in
@@ -28,7 +28,7 @@ build-serialisation rules apply to their machine, not this one. The framework's 
   Players bring their own disc and BIOS.
 - **Never commit `scratchpad.md`.** It is the local running log and was purged from history on 2026-11-29.
 - **Never hand-edit `generated/`.** If a generated file is wrong, fix the recompiler or the config.
-- **Framework fixes go only to the fork** `thypirate/psxrecomp` (branch `feat/input-schedule`). Never send them to
+- **Framework fixes go only to the fork** `thypirate/psxrecomp` (branch `main`). Never send them to
   mstan/psxrecomp upstream, and never keep them as patch files in this repo.
 - **Push only when the owner asks.** If main's submodule pointer moved, push the fork first, so that main never
   references a commit GitHub does not have.

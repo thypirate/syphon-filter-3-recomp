@@ -68,7 +68,7 @@ python3 scripts/beetle_compare.py --label NAME [--compare-only]
 # Timing vs Beetle: frame-locked write traces, guest-cycle anchors, CD command sequences.
 python3 scripts/beetle_framelock.py --native-exe build-reference/SyphonFilter3_Recompiled --label NAME
 # Input-locked: same pad schedule on both, frames counted from game EXE entry (PSX_INPUT_SCHEDULE, fork branch
-# feat/input-schedule of thypirate/psxrecomp). The title accepts input only after the intro movie (~rel 1140).
+# main of thypirate/psxrecomp). The title accepts input only after the intro movie (~rel 1140).
 python3 scripts/beetle_framelock.py --schedule inputs/entry_cross.txt --rel-frames 5600 --label NAME \
   --native-exe build-reference/SyphonFilter3_Recompiled
 python3 scripts/beetle_cycwatch.py [--set shell --hits 64] --native-exe build-reference/SyphonFilter3_Recompiled
@@ -221,7 +221,7 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 - **Never modify generated code.** A wrong `generated/` file means fixing the recompiler or config.
 - **Framework rules apply.** `psxrecomp/CLAUDE.md` is the framework's constitution: faithful core over
   per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing
-  is not. Framework fixes go to the user's fork `thypirate/psxrecomp` (branch `feat/input-schedule`, the submodule's
+  is not. Framework fixes go to the user's fork `thypirate/psxrecomp` (branch `main`, the submodule's
   branch), never to mstan/psxrecomp upstream, and never as patches in this repo.
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having

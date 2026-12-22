@@ -64,7 +64,7 @@ changed. Skip one push with `SF3_NO_TEST_BUILD=1 git push`; run it by hand with 
 - Commit everything the release should contain. `scripts/release_zip.sh` refuses uncommitted changes to tracked
   files, and untracked files in `src/`, `mods/`, `packaging/` and `shaders/`.
 - Push the framework fork first if `psxrecomp/` points at a new commit
-  (`git -C psxrecomp push fork feat/input-schedule`), and the launcher fork if `recomp-ui/` moved; then push
+  (`git -C psxrecomp push fork main`), and the launcher fork if `recomp-ui/` moved; then push
   `main`. The kits are made from what is on GitHub.
 - Check the version: `scripts/version.sh` (see "Versions"). Nothing to bump by hand.
 - In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with that version. Its text becomes the
