@@ -36,10 +36,9 @@ VERIFY=1
 GAME_STEM="SCUS_946.40"   # CMakeLists.txt GEN_MARKER / GEN_FULL_GLOB
 # FLAVOR must equal the player's rebuild, or the cache keys differ and nothing hits: the kit's own
 # packaging/kit/cmake_options.txt with its Windows lines (this script serves only the Windows kit; the path is taken
-# from --project-root, the kit copy being built). PSX_MOD_DEVELOPER_CHANNEL defaults by the CI environment variable,
-# which a player does not set: pin the player's value so the CI-built cache matches.
-FLAVOR=(--cmake-options-file packaging/kit/cmake_options.txt --cmake-options-platform windows
-        --cmake-extra=-DPSX_MOD_DEVELOPER_CHANNEL=ON)
+# from --project-root, the kit copy being built). The file also sets PSX_MOD_DEVELOPER_CHANNEL, whose framework default
+# follows the CI environment variable, so a CI-built cache gets the player's value.
+FLAVOR=(--cmake-options-file packaging/kit/cmake_options.txt --cmake-options-platform windows)
 
 die() { echo "build_kit_cache: error: $*" >&2; exit 1; }
 

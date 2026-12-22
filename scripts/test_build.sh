@@ -143,10 +143,10 @@ if [[ ! -f generated/SCUS_946.40_dispatch.c || "$(cat "$keyfile" 2>/dev/null)" !
     python psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
 fi
 say "rebuild"
+# The players' flavor: the kit's packaging/kit/cmake_options.txt.
 python psxrecomp/psxrecomp_cli.py rebuild --config game.toml --project-root . --build-dir "$BUILD" --no-pgo \
-    --no-toolchain-download --cmake-extra=-DSF3_PGXP=ON --cmake-extra=-DPSX_EXECUTION_PROFILE=ENHANCED \
-    --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=ON --cmake-extra=-DBUILD_TESTING=OFF \
-    --cmake-extra=-DPSX_GAME_VERSION="$VERSION"
+    --no-toolchain-download --cmake-options-file packaging/kit/cmake_options.txt \
+    --cmake-extra=-DPSXRECOMP_REQUIRE_GAME_C=ON --cmake-extra=-DPSX_GAME_VERSION="$VERSION"
 echo "$key" > "$keyfile"
 if grep -q "SF3_ORBIT_TEST\|SF3_STICK_TEST\|PSX_TEST_" "$BUILD/SyphonFilter3_Recompiled.exe"; then
     say "the exe holds test hooks; not packaging"; exit 1

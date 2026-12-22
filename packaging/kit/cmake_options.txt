@@ -5,6 +5,7 @@
 #   codegen_setup.c              the setup launcher's first-run rebuild
 #   scripts/build_kit_cache.sh   the Windows kit's compiler cache (its keys must equal the player build's)
 #   .github/workflows/release.yml  the CI compile check
+#   scripts/test_build.sh        the local playtest zip after a push to main (with its own -DPSXRECOMP_REQUIRE_GAME_C=ON)
 # scripts/check_kit_options.py checks that every path still gets these values.
 #
 # Format (psxrecomp/docs/LOCAL_CODEGEN_SDK.md): one option per line, no spaces inside an option, no trailing
@@ -17,3 +18,7 @@
 -DPSX_SDL_BACKEND=SDL3
 -DPSX_PGXP_VARIANT=OFF
 -DBUILD_TESTING=OFF
+# Mod features labelled channel = "developer" (unfinished) stay out of player builds: the exe strips them from the mod
+# catalogs. The framework default is ON unless the CI variable is set, and a player's PC has none. No package here
+# has such a feature today, so players see the same Mods page.
+-DPSX_MOD_DEVELOPER_CHANNEL=OFF

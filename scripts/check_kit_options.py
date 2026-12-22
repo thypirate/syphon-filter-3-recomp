@@ -48,8 +48,6 @@ ALLOWED = [
     ("*", "ci", "*", "PSX_SETUP_WIZARD", "ON", "CI: no-game-C shape (see PSXRECOMP_REQUIRE_GAME_C)"),
     ("*", "ci", "*", "PSXRECOMP_ALLOW_NO_BIOS", "ON", "CI: no retail BIOS on a runner"),
     ("*", "ci", "*", "PSX_DEPS_OFFLINE", "ON", "CI: any download fails, proving the kit carries its dependencies"),
-    ("*", "ci", "*", "PSX_MOD_DEVELOPER_CHANNEL", "OFF",
-     "framework default follows the CI variable (runtime.cmake); a player's PC has no CI variable, so ON there"),
     ("*", "cache", "windows", "PSXRECOMP_CCACHE_SEED_DIR", "*", "cache mechanics: where the seeded cache is written"),
     ("*", "cache", "windows", "PSXRECOMP_CCACHE_SEED_STATS", "ON", "cache mechanics: hit/miss counts for the checks"),
     ("*", "wizard", "*", "PSX_GAME_VERSION", "<VERSION_FILE>",

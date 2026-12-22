@@ -190,8 +190,9 @@ overlay gap stays interpreted.
 - The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
   `Build_From_Disc.cmd`, `build_from_disc.sh`, `scripts/build_kit_cache.sh`, the CI compile check in `release.yml` and
   the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
-  rebuild --cmake-options-file`. `scripts/check_kit_options.py` fails when a path's effective options drift; run it
-  after touching any of them.
+  rebuild --cmake-options-file`, and so does `scripts/test_build.sh`. It keeps the mod developer channel off
+  (`-DPSX_MOD_DEVELOPER_CHANNEL=OFF`): mod features labelled `channel = "developer"` never reach players.
+  `scripts/check_kit_options.py` fails when a path's effective options drift; run it after touching any of them.
 - `evidence/` (gitignored): exported REA evidence bundles backing claims in `scratchpad.md`. They hold
   decompiled game code, so they stay local like other disc-derived data; `scratchpad.md` cites their IDs.
 - `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.
