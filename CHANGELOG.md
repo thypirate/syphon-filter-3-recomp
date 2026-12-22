@@ -22,6 +22,11 @@ launcher.
 
 ### Fixed
 
+- **Dark lines across faces in close-ups.** In the Tokyo hotel, as the clerk talks to Gabe, thin dark lines
+  crossed his forehead and cheek. The seam weld, made to close slivers between a face's parts, also joined corners of
+  different parts that land on the same pixel at the same depth, such as the forelock and the forehead. It is off by
+  default now: precise culling already closes those slivers, and the seam view finds no new gaps on any level without
+  it. "Weld seams" in the Character Geometry options turns it back on (`PSX_PGXP_WELD=1` for a test run).
 - **Smooth Motion keeps the black bars of the in-engine scenes whole.** Now that the emulated graphics chip takes time
   to draw, the game sends the black bars above and below its in-engine scenes after it has ended the frame, and the
   black screen behind "Mission Failed" too. Smooth Motion's added frames left them out, so in widescreen the scene

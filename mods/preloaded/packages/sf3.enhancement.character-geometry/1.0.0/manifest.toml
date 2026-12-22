@@ -46,10 +46,10 @@ label = "Smooth (experimental)"
 feature = "character-geometry"
 id = "weld"
 label = "Weld seams"
-description = "Closes the thin slivers where separately drawn parts meet once vertex correction moves them off the PS1 pixel grid."
+description = "Joins corners of separately drawn parts that land on the same PS1 pixel. Off by default: precise culling closes those slivers now, and in close-ups the weld also joined corners of different parts (a forelock and a forehead) and opened dark lines across faces."
 group = "Video"
 type = "boolean"
-default = "true"
+default = "false"
 
 [[option]]
 feature = "character-geometry"

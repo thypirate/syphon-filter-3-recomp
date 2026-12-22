@@ -164,11 +164,15 @@ static void sf3_character_geometry_apply(void) {
     s_char_depth = d ? (*d && *d != '0')
                      : (!psx_mod_current_option_value("depth", v, sizeof v) || strcmp(v, "false") != 0);
     psx_mod_set_selective_depth(s_char_depth);
-    /* Weld on unless the option says otherwise. PSX_PGXP_WELD (the runtime applies it after activation) wins,
-     * here too so a live option change does not undo it. */
+    /* Weld off unless the option turns it on (default off since 2026-12-22). Precise culling closes the face holes the
+     * weld was made for: on all 19 level saves the seam view counts the same gaps with and without it. In close-ups
+     * it also joined corners of different parts that share a pixel and a depth (Gabe's forelock and forehead at the
+     * Tokyo clerk desk): only some copies of a corner moved (small triangles and triangles with two corners on one
+     * pixel never weld), and dark lines opened across the face. PSX_PGXP_WELD (the runtime applies it after
+     * activation) wins, here too so a live option change does not undo it. */
     const char* w = getenv("PSX_PGXP_WELD");
     gpu_pgxp_weld_set(w ? (*w && *w != '0')
-                        : (!psx_mod_current_option_value("weld", v, sizeof v) || strcmp(v, "false") != 0));
+                        : (psx_mod_current_option_value("weld", v, sizeof v) && strcmp(v, "true") == 0));
 }
 
 static void sf3_character_geometry_activate(void) {
