@@ -175,7 +175,7 @@ derived from one may be committed; releases run on the bundled MIT OpenBIOS.
 - **PGXP** by iCatButler: the precise-geometry technique behind the Smooth mode.
 - **[Ghidra](https://github.com/NationalSecurityAgency/ghidra)**: reverse engineering of the game's code.
 - **[SDL3](https://github.com/libsdl-org/SDL)**, libchdr, zlib, libwebp, toml11, stb_image, xxHash, json11,
-  TinyCC and the other libraries listed in
+  TinyCC, the Python embeddable package (overlay toolchain) and the other libraries listed in
   [psxrecomp/THIRD_PARTY_ATTRIBUTION.md](psxrecomp/THIRD_PARTY_ATTRIBUTION.md).
 - **astromen2009** ([Syphon-Filter-3-pc-port](https://github.com/astromen2009/Syphon-Filter-3-pc-port)) and
   **alexbeavs-ps1-ports** ([syphon-filter-3-recomp](https://github.com/alexbeavs-ps1-ports/syphon-filter-3-recomp)),
