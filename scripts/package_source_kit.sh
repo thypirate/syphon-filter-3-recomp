@@ -21,8 +21,9 @@
 # trees, zips) cannot enter the kit, whatever is on disk. The tracked-file and staged-tree gates below refuse
 # the kit anyway if a disc image, BIOS dump, memory card or generated game C ever gets committed.
 #
-# --no-vendor skips tools/ci/vendor_deps.sh (SDL3, zlib and libwebp archives into psxrecomp/third_party/). With
-# them vendored the player's build needs no download beyond the portable toolchain.
+# --no-vendor skips tools/ci/vendor_deps.sh (SDL3, zlib and libwebp archives into psxrecomp/third_party/; on
+# windows-x64 also the overlay toolchain's python.org embeddable zip and TinyCC zip). With them vendored the player's
+# build needs no download beyond the portable toolchain.
 #
 # --setup-host DIR (windows-x64, required there unless --no-setup-host): the setup launcher that
 # scripts/build_setup_host.sh wrote to DIR. It goes in the kit root as SyphonFilter3.exe, with its
@@ -91,6 +92,11 @@ elif [[ -n "${SETUP_HOST}" ]]; then
   die "--setup-host is for windows-x64 only"
 fi
 [[ -z "${KIT_CACHE}" || "${PLATFORM}" == windows-x64 ]] || die "--kit-cache is for windows-x64 only"
+# Windows only: the overlay toolchain the build stages beside the game (release_stage.py stage_toolchain) unpacks
+# python.org's embeddable Python and TinyCC's win64 zip. Vendored, the player's build stages it with no network;
+# without them an offline build left every overlay outside the shipped cache interpreted. Linux and macOS stage a
+# different interpreter (python-build-standalone), not these zips.
+if [[ "${PLATFORM}" == windows-x64 ]]; then VENDOR_DEPS+=(psx_python_embed_win64 psx_tcc_win64); fi
 VERSION="${VERSION#v}"
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
 
