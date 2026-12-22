@@ -90,6 +90,8 @@ starvation_dump.jsonl
 !/disc_probe.*.json
 !/disc_set.json
 !/.recomp.json
+# RecompLauncher profile: shipped at the top of every build kit.
+!/recomplauncher.json
 
 # REA evidence bundles contain decompiled game code (disc-derived) — local only
 /evidence/
