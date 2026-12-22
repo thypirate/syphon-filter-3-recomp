@@ -80,7 +80,7 @@ def one_run(idx, exe, schedule, out, rel_frames, results):
                 raise RuntimeError(f"guest frame stuck at {g} for {STALL_S} s")
             if (f is None or f < 0) and g > ANCHOR_BY_FRAME:
                 raise RuntimeError(f"game entry {ANCHOR:08X} not reached by frame {g}: the build may lack "
-                                   f"PSX_CYC_WATCH / PSX_INPUT_SCHEDULE (fork feat/input-schedule)")
+                                   f"PSX_CYC_WATCH / PSX_INPUT_SCHEDULE (fork main)")
             if f is not None and f >= rel_frames:
                 # Same reply, same instant: the frame counter at relative frame 0.
                 res["anchor_frame"] = st["frame"] - st["rel_frame"]

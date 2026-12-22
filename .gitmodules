@@ -1,7 +1,7 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
 	url = https://github.com/thypirate/psxrecomp.git
-	branch = feat/input-schedule
+	branch = main
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/thypirate/recomp-ui.git
