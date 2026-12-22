@@ -122,11 +122,14 @@ framework sources. If the kit's sources ever drift from them, the player's build
 
 The Windows kit's `SyphonFilter3.exe` is the framework's setup host: the runtime with no game C and only the
 OpenBIOS backend (`-DSF3_SETUP_HOST=ON`, `codegen_setup.c`). On first start its wizard asks for the disc (BIOS
-optional), runs generate and rebuild with the kit's flavor (`kRebuildCmakeExtra` in `codegen_setup.c`, kept in
-step with `packaging/kit/`), and afterwards starts `build-release/SyphonFilter3_Recompiled.exe`. It holds none
+optional), runs generate and rebuild with the kit's flavor, and afterwards starts
+`build-release/SyphonFilter3_Recompiled.exe`. It holds none
 of the game's code. `build_setup_host.sh` builds it from a copy of the tracked files, so `generated/` and any
 local retail BIOS C cannot reach it, and fails unless the configure log shows the setup-host path with OpenBIOS
-only; `package_source_kit.sh` checks its `SETUP_HOST_BUILD.txt` again.
+only; `package_source_kit.sh` checks its `SETUP_HOST_BUILD.txt` again. The kit's flavor is
+`packaging/kit/cmake_options.txt`, which the wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`), both player
+scripts, the kit cache and CI pass to `rebuild --cmake-options-file`. `scripts/check_kit_options.py` checks that every
+path still gets the same options; run it after touching any of them.
 
 Unzip it into a fresh folder outside the repo, with no `PSXRECOMP_*` variables set, and build from the disc the
 way a player does: `SyphonFilter3.exe` (pick the CUE in its wizard), then `Build_From_Disc.cmd` with only the CUE,
