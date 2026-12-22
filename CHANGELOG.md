@@ -12,6 +12,8 @@ launcher.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Added
 
 - **Story movies at full width in widescreen.** The movies are 2:1 pictures, but the wide view kept them inside a 4:3
