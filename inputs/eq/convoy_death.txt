@@ -1,5 +1,5 @@
 # Night convoy from copied SCPH-1001 fixture file slot 02: take damage, die and continue.
-# card-fixture: bugs5/cards2
+# card-fixture: bugs5/cards3
 # state-slot: 02
 # rel-frames: 2450
 # Input offsets count from restoration. The agent stands still on the road. Enemy fire

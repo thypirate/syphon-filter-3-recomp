@@ -24,9 +24,29 @@ launcher.
 
 - **Right edge of the movies cut off.** The last 8 of the 512 picture columns were drawn black, a guard in PSXRecomp
   meant for other games. Syphon Filter 3's movies have picture there, so it now shows, at every aspect ratio.
+- **No more freeze reports after loading a savestate.** Loading a savestate in the first seconds after starting the
+  game could write a "freeze" report file, while the game was only busy for a moment.
+- **A plain digital controller keeps working after a savestate load.** A savestate made while an analog controller
+  was in its setup mode, loaded with a plain digital pad, left the game without a working controller.
+- **A disc image with missing music files is refused.** A dump whose CD audio files were missing passed the setup,
+  and the game then ran without music. The setup and the game now name the missing files.
+- **Your controller works when Steam is running.** With no controller chosen in the launcher, the game took the
+  first controller Windows listed. On a PC with Steam running that can be Steam's virtual pad, which sends nothing when
+  the game is not started from Steam, so your own pad did nothing. The game now follows the controller you press.
 
 ### Changed
 
+- **Loading and movie timing are closer to the original console.** The emulated graphics chip now takes time to
+  draw, and the CD drive takes time to move its head to a distant part of the disc. After New Game the mission movie
+  starts about 1.4 seconds later, the briefing comes about 1.4 seconds later after the movie, and getting from the
+  title into a mission takes about 2-6 seconds longer. Fast Mission Loads works as before.
+- **The console runs at its real 59.82 Hz.** The emulated video timing now uses the console's real frame period
+  instead of a round 60 Hz, and the game is paced to it (59.94 Hz before), so it runs about 0.2 % slower.
+- **Savestates from earlier versions do not load.** The emulated graphics chip now saves its drawing time, so a
+  savestate made with an earlier version is refused. Memory card saves are not affected.
+- **Speech and music from the disc sound as on the console.** The game's streamed speech and music are now converted
+  to the PC's sample rate with the console's own filter instead of a straight line between samples: about 0.9 dB
+  quieter, clearer high notes, and no faint mirror tones.
 - **The port's original code is now under the MIT License.** Files from the PSXRecomp project template stay under the
   PolyForm Noncommercial License 1.0.0 (listed in `LICENSE-PolyForm.md`), and so does PSXRecomp. The build kits and
   the game they build include PSXRecomp, so they are still for noncommercial use only.

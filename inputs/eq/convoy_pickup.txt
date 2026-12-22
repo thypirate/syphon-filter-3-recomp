@@ -1,11 +1,12 @@
 # Night convoy from copied SCPH-1001 fixture file slot 02: kill a soldier, pick up his weapon.
-# card-fixture: bugs5/cards2
+# card-fixture: bugs5/cards3
 # state-slot: 02
 # rel-frames: 700
 # Input offsets count from restoration. Lock on (R1) and fire bursts (R1+Square) at the
 # soldier on the road; the rifle reloads (30/60 to 30/30). Turn right, then walk over
-# his PK-102 ("PK-102 TAKEN" near rel 580). Turns of 12-15 frames reach it; 10, 11 and
-# 16 or more miss. The route uses 13.
+# his PK-102 ("PK-102 TAKEN" near rel 580). On PSXRecomp edcc0c71 (new timing) the fight ends
+# differently: turns of 22-24 frames ending at rel 385 reach it; 10-20, 26, 28 and 30 miss
+# (on fbac3c467 it was 12-15 from rel 370). The route uses 23 from rel 362.
 # Weapon table (global): 0x8012D804 rifle reserve, 0x8012D802 PK-102 reserve,
 # 0x8012D7D8 weapons-owned mask (0x208 before, 0x308 after the pickup).
 # expect: 50 level 10
@@ -21,5 +22,5 @@
 200 77FF 60
 260 F7FF 20
 280 77FF 60
-370 FFDF 13
+362 FFDF 23
 385 FFEF 300
