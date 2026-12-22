@@ -1,5 +1,5 @@
 # Montana bunker from copied SCPH-1001 fixture file slot 00.
-# card-fixture: bugs5/cards2
+# card-fixture: bugs5/cards3
 # state-slot: 00
 # rel-frames: 1040
 # Input offsets count from restoration. The intro settles into the bunker corridor.

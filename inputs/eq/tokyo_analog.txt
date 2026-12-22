@@ -1,23 +1,113 @@
 # Tokyo lobby movement driven by DualShock axis bytes, with all D-pad bits released.
-# rel-frames: 3050
-# Frames count from game entry. The title/briefing presses match tokyo_actions.
-# expect: 2500 level 0
-# expect: 2750 state 0
-300 BFFF 4
-420 BFFF 4
-540 BFFF 4
-660 BFFF 4
-780 BFFF 4
-900 BFFF 4
-1020 BFFF 4
-1140 BFFF 4
-1260 BFFF 4
-1380 BFFF 4
-1500 BFFF 4
-1620 BFFF 4
-1740 BFFF 4
+# rel-frames: 2810
+# Frames count from game entry. The title, movie, briefing and cutscene presses match tokyo_actions.
+# expect: 2260 level 0
+# expect: 2510 state 0
+# Title, menus, mission movie, briefing and the opening in-engine cutscene: Cross every 20 frames, held 8, to rel
+# 2200. The game takes a press only from some point in each screen (the movie from about 190 frames in), so
+# sparse presses shifted every later phase by a whole press interval when one was ignored (2026-12-22: 120 frames,
+# the route then stayed on the briefing). With a press every 20 frames each screen moves on within 20 frames of
+# accepting one. Measured on psxrecomp f3d75294f: title left at rel ~831, movie skipped ~1341, briefing ~1677-1690,
+# the opening cutscene skipped and the player at rest (0x8012B5A4 = C2, F831, F716, as after the full cutscene) by
+# rel ~1900. The first action at rel 2300 leaves 400 frames of margin; Cross does nothing at rest.
+300 BFFF 8
+320 BFFF 8
+340 BFFF 8
+360 BFFF 8
+380 BFFF 8
+400 BFFF 8
+420 BFFF 8
+440 BFFF 8
+460 BFFF 8
+480 BFFF 8
+500 BFFF 8
+520 BFFF 8
+540 BFFF 8
+560 BFFF 8
+580 BFFF 8
+600 BFFF 8
+620 BFFF 8
+640 BFFF 8
+660 BFFF 8
+680 BFFF 8
+700 BFFF 8
+720 BFFF 8
+740 BFFF 8
+760 BFFF 8
+780 BFFF 8
+800 BFFF 8
+820 BFFF 8
+840 BFFF 8
+860 BFFF 8
+880 BFFF 8
+900 BFFF 8
+920 BFFF 8
+940 BFFF 8
+960 BFFF 8
+980 BFFF 8
+1000 BFFF 8
+1020 BFFF 8
+1040 BFFF 8
+1060 BFFF 8
+1080 BFFF 8
+1100 BFFF 8
+1120 BFFF 8
+1140 BFFF 8
+1160 BFFF 8
+1180 BFFF 8
+1200 BFFF 8
+1220 BFFF 8
+1240 BFFF 8
+1260 BFFF 8
+1280 BFFF 8
+1300 BFFF 8
+1320 BFFF 8
+1340 BFFF 8
+1360 BFFF 8
+1380 BFFF 8
+1400 BFFF 8
+1420 BFFF 8
+1440 BFFF 8
+1460 BFFF 8
+1480 BFFF 8
+1500 BFFF 8
+1520 BFFF 8
+1540 BFFF 8
+1560 BFFF 8
+1580 BFFF 8
+1600 BFFF 8
+1620 BFFF 8
+1640 BFFF 8
+1660 BFFF 8
+1680 BFFF 8
+1700 BFFF 8
+1720 BFFF 8
+1740 BFFF 8
+1760 BFFF 8
+1780 BFFF 8
+1800 BFFF 8
+1820 BFFF 8
+1840 BFFF 8
+1860 BFFF 8
+1880 BFFF 8
+1900 BFFF 8
+1920 BFFF 8
+1940 BFFF 8
+1960 BFFF 8
+1980 BFFF 8
+2000 BFFF 8
+2020 BFFF 8
+2040 BFFF 8
+2060 BFFF 8
+2080 BFFF 8
+2100 BFFF 8
+2120 BFFF 8
+2140 BFFF 8
+2160 BFFF 8
+2180 BFFF 8
+2200 BFFF 8
 # Partial forward then diagonal, then full back and explicit neutral.
-2540 FFFF 60 128 32 128 128
-2630 FFFF 42 204 48 128 128
-2720 FFFF 36 128 255 128 128
-2800 FFFF 8 128 128 128 128
+2300 FFFF 60 128 32 128 128
+2390 FFFF 42 204 48 128 128
+2480 FFFF 36 128 255 128 128
+2560 FFFF 8 128 128 128 128

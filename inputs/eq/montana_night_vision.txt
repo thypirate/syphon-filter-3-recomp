@@ -1,5 +1,5 @@
 # Montana night vision from copied SCPH-1001 fixture file slot 01.
-# card-fixture: bugs5/cards2
+# card-fixture: bugs5/cards3
 # state-slot: 01
 # rel-frames: 600
 # Input offsets count from restoration. Night vision is off in the save.

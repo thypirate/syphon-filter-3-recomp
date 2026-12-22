@@ -1,5 +1,5 @@
 # Save the Tokyo checkpoint using the native Save and Quit Game menu.
-# card-fixture: bugs5/cards2
+# card-fixture: bugs5/cards3
 # state-slot: 03
 # rel-frames: 3100
 # card-write: required
