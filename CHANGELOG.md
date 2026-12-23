@@ -21,6 +21,12 @@ launcher.
   the game's 20 fps: no in-between frames were drawn (4:3 was not affected). Both players' views move at 60 fps
   again.
 
+### Changed
+
+- **Framework updated to PSXRecomp a200c8eac.** When the game writes the same display mode again (most games do it
+  every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
+  back as a neutral pad when it ends, so a held direction no longer carries into a savestate.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added
