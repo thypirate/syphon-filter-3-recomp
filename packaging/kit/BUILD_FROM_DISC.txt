@@ -71,10 +71,10 @@ Play
            ./play.sh --disc "/path/to/Syphon Filter 3 (USA).cue" builds
            the game first (as build_from_disc.sh does), then plays.
 
-Saves and settings live in build-release/. Keep that folder when you move to
-a newer kit: copy saves/ and settings across, or build the new kit and copy
-your old build-release/saves into it. Save states only load in the exact
-build that made them; memory card saves always carry over.
+Memory cards and save states live in saves/ in this folder; settings live in
+build-release/. When you move to a newer kit, build the new kit and copy your
+old saves/ folder into it. Save states only load in the exact build that made
+them; memory card saves always carry over.
 
 Never share generated/, build-release/ or disc/ from this folder: they are
 derived from your disc.
