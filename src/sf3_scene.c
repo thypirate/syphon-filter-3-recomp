@@ -47,6 +47,7 @@
 #include <time.h>
 #include "mod_plugins.h"
 #include "mod_memory.h"
+#include "gpu.h"
 #include "gpu_primitive_reject.h"
 #include "gpu_gl_renderer.h"
 #include "gpu_render.h"
@@ -726,11 +727,18 @@ static Rec* rec_begin(void) {
  * right player's view with the draw area's right half of the frame (192..383 of a 384-wide frame at x 0, lists 4 and
  * 6; the left view 0..191, lists 3 and 5): it belongs to the frame at x 0 and its clip says which half. Keyed on its
  * own corner, it was a second "buffer" that seal() dropped, so the in-betweens drew no right view: at 4:3 the right
- * half was black but for the shared HUD text, in a wide view the left player's camera filled it. */
-int gpu_ws_display_width(void); /* gpu.c: the game's display width */
+ * half was black but for the shared HUD text, in a wide view the left player's camera filled it.
+ * The width is the game's own display width (384 here), from the GPU display registers. gpu_ws_display_width() gives
+ * one player's half (192) while the framework widens each half of a split screen (ws_local_viewport_layout): in a
+ * wide view the right half was a second buffer again, and every in-between was refused (wrong_area). */
+static int display_width(void) {
+    GpuDisplayInfo di;
+    gpu_get_display_info(&di);
+    return (int)di.width;
+}
 static void area_of(int16_t* ax, int16_t* ay) {
     const int left = (int)(s_e3 & 0x3FF), right = (int)(s_e4 & 0x3FF);
-    *ax = (int16_t)(left > 0 && right + 1 == 2 * left && 2 * left == gpu_ws_display_width() ? 0 : left);
+    *ax = (int16_t)(left > 0 && right + 1 == 2 * left && 2 * left == display_width() ? 0 : left);
     *ay = (int16_t)((s_e3 >> 10) & 0x1FF);
 }
 static void clip_of(Tri* t) {
@@ -742,7 +750,7 @@ static void clip_of(Tri* t) {
 /* The split-screen half a packet draws into: its clip exactly the left or the right half of the frame (as
  * wide_clip_x tests it), else 0. */
 static uint8_t split_view(const Tri* t) {
-    const int w = gpu_ws_display_width(), half = w / 2;
+    const int w = display_width(), half = w / 2;
     if (w < 2 || (w & 1)) return 0;
     if (t->m.clip[0] == 0 && t->m.clip[2] == half - 1) return 1;
     if (t->m.clip[0] == half && t->m.clip[2] == w - 1) return 2;

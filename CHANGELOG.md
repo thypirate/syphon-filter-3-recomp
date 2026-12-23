@@ -17,6 +17,9 @@ launcher.
 - **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
   `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
   settings.
+- **Smooth Motion in two-player split screen with widescreen.** In 16:9 or a wider view the split screen stayed at
+  the game's 20 fps: no in-between frames were drawn (4:3 was not affected). Both players' views move at 60 fps
+  again.
 
 ## [1.3.1] - 2026-12-23
 
