@@ -361,11 +361,6 @@ static void snapshot_read_v1(const uint8_t *data, uint32_t len) {
     clear_motion();
 }
 
-static int choice_is(const char *id, const char *expected) {
-    char value[24];
-    return psx_mod_current_option_value(id, value, sizeof value) && !strcmp(value, expected);
-}
-
 static void ignore_event(const PSXModMouseEvent *event) { (void)event; }
 static void ignore_stick(uint64_t now, PSXModMouseOutput *out) { (void)now; (void)out; }
 
@@ -374,10 +369,10 @@ static void activate(void) {
         sizeof(PSXModMousePolicy), PSX_MOD_MOUSE_HOLD_NONE, mouse_eligible, ignore_event, ignore_stick,
     };
     clear_motion();
-    gain = choice_is("sensitivity", "slow") ? 3 : choice_is("sensitivity", "fast") ? 9 : 6;
-    walk_turn = choice_is("walk_turn", "true");
-    invert_y = choice_is("invert_y", "true");
-    if (choice_is("aim", "on") && !registration_errors &&
+    gain = psx_mod_option_is("sensitivity", "slow") ? 3 : psx_mod_option_is("sensitivity", "fast") ? 9 : 6;
+    walk_turn = psx_mod_option_is("walk_turn", "true");
+    invert_y = psx_mod_option_is("invert_y", "true");
+    if (psx_mod_option_is("aim", "on") && !registration_errors &&
         psx_mod_set_local_mouse_policy(&policy) &&
         psx_mod_set_local_mouse_relative_input(receive_motion) &&
         psx_mod_set_local_mouse_persistent_capture(1) &&

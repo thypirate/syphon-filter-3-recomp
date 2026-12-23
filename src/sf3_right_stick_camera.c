@@ -271,23 +271,12 @@ static void orbit_direction(struct CPUState* cpu, uint32_t pc) {
 }
 
 static void read_options(void) {
-    char value[24];
-    configured = psx_mod_current_option_value("orbit", value, sizeof value) && !strcmp(value, "on");
-    inverted = psx_mod_current_option_value("invert_y", value, sizeof value) && !strcmp(value, "true");
-    sensitivity = 1.0;
-    if (psx_mod_current_option_value("sensitivity", value, sizeof value)) {
-        if (!strcmp(value, "slow"))
-            sensitivity = 0.75;
-        if (!strcmp(value, "fast"))
-            sensitivity = 1.30;
-    }
-    deadzone = 24;
-    if (psx_mod_current_option_value("deadzone", value, sizeof value)) {
-        if (!strcmp(value, "small"))
-            deadzone = 12;
-        if (!strcmp(value, "large"))
-            deadzone = 38;
-    }
+    configured = psx_mod_option_is("orbit", "on");
+    inverted = psx_mod_option_is("invert_y", "true");
+    sensitivity = psx_mod_option_is("sensitivity", "slow") ? 0.75
+                : psx_mod_option_is("sensitivity", "fast") ? 1.30
+                                                           : 1.0;
+    deadzone = psx_mod_option_is("deadzone", "small") ? 12 : psx_mod_option_is("deadzone", "large") ? 38 : 24;
 }
 
 static void activate(void) {
