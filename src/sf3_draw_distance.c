@@ -85,10 +85,7 @@ static void full_model(struct CPUState* cpu, uint32_t a) { /* sw $v1,0xB0($sp): 
 }
 
 static void apply(void) {
-    char v[32];
-    s_full_models = !psx_mod_current_option_value("full_models", v, sizeof v) || strcmp(v, "false") != 0;
-    const char* e = getenv("SF3_FULL_MODELS");
-    if (e && *e) s_full_models = *e != '0';
+    s_full_models = psx_mod_option_bool(!psx_mod_option_is("full_models", "false"), "SF3_FULL_MODELS");
 }
 
 static void activate(void) {

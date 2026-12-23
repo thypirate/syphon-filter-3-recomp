@@ -2,9 +2,9 @@
  *
  * Widescreen is mod-owned in PSXRecomp: a title package selects the display aspect at activation. This one reads
  * the package's aspect option. Fit to window starts at 16:9 and adapts from 4:3 to 21:9.
- * SF3_WIDESCREEN sets a fixed aspect for testing, capped at 21:9.
+ * SF3_WIDESCREEN ("16:9", "21:9", "4:3" or "fit") overrides it for testing, capped at 21:9.
  * The rest is configuration in game.toml: [widescreen] gte_game_mode classifies 3D gameplay frames
- * (menus, briefings and FMV stay 4:3; sf3_movie_fit_activate enlarges the letterboxed movies), and
+ * (menus, briefings and FMV stay 4:3; the movie_fit option enlarges the letterboxed movies), and
  * [widescreen.cull] bias_sites widens the renderer's off-screen vertex test (0x8001E8C4) by the revealed margin. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,62 +49,17 @@ static void sf3_widen_size_left(struct CPUState* cpu, uint32_t address) {
 
 /* The bars beside 4:3 screens (movies, menus, briefings) in the wide view: black as on the PS1, or a dimmed
  * mirror / edge stretch / repeat of the picture. SF3_SIDE_FILL overrides the option for test runs. */
-static void sf3_side_fill_activate(void) {
-    static const struct { const char* name; int mode; } modes[] = {
-        { "black", PSX_MOD_SIDE_FILL_BLACK }, { "mirror", PSX_MOD_SIDE_FILL_MIRROR },
-        { "stretch", PSX_MOD_SIDE_FILL_STRETCH }, { "repeat", PSX_MOD_SIDE_FILL_REPEAT },
-    };
-    char choice[16];
-    const char* fill = getenv("SF3_SIDE_FILL");
-    if (!fill || !*fill) {
-        if (!psx_mod_current_option_value("side_fill", choice, sizeof choice)) return;
-        fill = choice;
-    }
-    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++)
-        if (strcmp(fill, modes[i].name) == 0) { (void)psx_mod_set_side_fill(modes[i].mode); return; }
-}
-
 /* The story movies are 2:1 pictures (160 of 240 lines), so the 4:3 screen they sit in leaves black bars on all four
  * sides of a wide view. "full" enlarges them to the view's width, uncropped; the 4:3 movies (logos, title) keep
- * their size. SF3_MOVIE_FIT (full / original) overrides the option for test runs. */
-static void sf3_movie_fit_activate(void) {
-    char choice[16];
-    const char* fit = getenv("SF3_MOVIE_FIT");
-    if (!fit || !*fit) {
-        if (!psx_mod_current_option_value("movie_fit", choice, sizeof choice)) return;
-        fit = choice;
-    }
-    if (strcmp(fit, "full") == 0) (void)psx_mod_set_movie_fit(PSX_MOD_MOVIE_FIT_FILL);
-}
-
+ * their size. SF3_MOVIE_FIT (full / original) overrides the option for test runs.
+ * The framework reads all three options (psx_mod_apply_widescreen_options): 4:3 keeps the original view, any aspect
+ * is capped at 21:9. */
 static void sf3_widescreen_activate(void) {
-    const char* aspect = getenv("SF3_WIDESCREEN");
-    unsigned num = 0, den = 0;
-    int adaptive = 0;
-    if (aspect && *aspect) {
-        if (sscanf(aspect, "%u:%u", &num, &den) != 2) return;
-    } else {
-        char choice[16];
-        if (!psx_mod_current_option_value("aspect", choice, sizeof choice)) return;
-        adaptive = strcmp(choice, "fit") == 0;
-        if (adaptive) {
-            num = 16;
-            den = 9;
-        } else if (sscanf(choice, "%u_%u", &num, &den) != 2) {
-            return;
-        }
-    }
-    if (!num || !den) return;
-    if ((uint64_t)num * 3u == (uint64_t)den * 4u) return;   /* 4:3 is the original view */
-    if ((uint64_t)num * 9u > (uint64_t)den * 21u) { num = 21u; den = 9u; }
-    if (!psx_mod_set_fixed_display_aspect(num, den)) return;
-    if (adaptive) (void)psx_mod_set_adaptive_display_aspect(21u, 9u);
+    if (!psx_mod_apply_widescreen_options("SF3_WIDESCREEN", "SF3_SIDE_FILL", "SF3_MOVIE_FIT", NULL)) return;
     /* In-engine cutscenes draw their letterbox as two opaque black quads spanning -192..192 (the full 4:3
      * width at the centred draw offset); widen them over the revealed margins. The photo view's viewfinder side
      * masks (subtractive quads from past the screen edge to its window) are continued to the wide edges too. */
     psx_mod_set_widescreen_band_extension(1);
-    sf3_side_fill_activate();
-    sf3_movie_fit_activate();
 }
 
 PSX_MOD_CONSTRUCTOR(sf3_register_widescreen) {

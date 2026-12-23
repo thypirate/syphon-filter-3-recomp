@@ -956,11 +956,8 @@ static int command(const char* args, char* reply, int cap) {
                     pv_hidden, pv_see_orig_solid, pv_hidden_orig_drawn);
 }
 static void read_steady(void) {
-    char v[32];
-    steady = psx_mod_current_option_value("camera", v, sizeof v) && !strcmp(v, "steady");
-    const char* e = getenv("SF3_STEADY_CAMERA"); /* 1 / 0 overrides the launcher for a test run */
-    if (e && *e)
-        steady = e[0] != '0';
+    /* SF3_STEADY_CAMERA (1 / 0) overrides the launcher for a test run */
+    steady = psx_mod_option_bool(psx_mod_option_is("camera", "steady"), "SF3_STEADY_CAMERA");
 }
 static int option_changed(const char* option_id, const char* value) {
     (void)option_id;
