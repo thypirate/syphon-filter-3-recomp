@@ -10,6 +10,14 @@ before v0.4.8 are grouped by the date they landed, newest first.
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
 launcher.
 
+## [Unreleased]
+
+### Fixed
+
+- **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
+  `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
+  settings.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added

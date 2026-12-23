@@ -179,4 +179,4 @@ fi
 
 echo
 echo "Done. Play with:  ${PLAY}"
-echo "Your saves and settings live in ${KIT}/build-release/."
+echo "Your memory cards and save states live in ${KIT}/saves/, settings in ${KIT}/build-release/."
