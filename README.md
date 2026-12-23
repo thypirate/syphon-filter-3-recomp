@@ -123,7 +123,6 @@ syphon-filter-3-recomp/
 ├── src/                           the port's own C: Smooth Motion (sf3_scene.c), widescreen, camera collision,
 │                                  character geometry, distant character models, near-wall drawing
 ├── mods/preloaded/                one option package per feature (manifest.toml: its settings and defaults)
-├── shaders/                       the colour presets (polish, vivid, cinematic, crisp) and polish_all.pfx
 ├── assets/                        the app icon and the README screenshot
 ├── packaging/
 │   ├── windows/                   HOW_TO_RUN.txt (copied next to the built game) and config.ini
@@ -137,6 +136,7 @@ syphon-filter-3-recomp/
 │                                  checks a published release holds only kits
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)
 ├── recomp-ui/                     the launcher (submodule: thypirate/recomp-ui fork)
+├── port-common/                   shared post-effect presets (submodule: thypirate/psx-port-common)
 ├── CHANGELOG.md, PROGRESS.md      changes per release; coverage and feature status
 └── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)
 ```
@@ -148,6 +148,7 @@ This port's original code is licensed under the [MIT License](LICENSE). The exce
 from the [PSXRecomp](https://github.com/mstan/psxrecomp) project template, listed in
 [LICENSE-PolyForm.md](LICENSE-PolyForm.md): they stay under the PolyForm Noncommercial License 1.0.0, like
 [PSXRecomp](psxrecomp/LICENSE) itself. `recomp-ui/` has its own [MIT license](recomp-ui/LICENSE).
+`port-common/` (the post-effect presets, shared with the other ports) has its own [MIT license](port-common/LICENSE).
 
 Builds and build kits include PSXRecomp, so they are for noncommercial use only. PSXRecomp's
 [additional permissions](psxrecomp/PERMISSIONS.md) (free access, voluntary donations) apply to them. Releases must be

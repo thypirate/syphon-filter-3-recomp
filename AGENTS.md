@@ -93,7 +93,9 @@ scripts.
 - `scripts/`: this project's tools. `psxrecomp/tools/` has the framework's tools; use those rather than
   reimplementing them.
 - `packaging/windows/`: `HOW_TO_RUN.txt` and `config.ini`; players start the exe and use the
-  in-game recomp-ui launcher. `shaders/`: the polish post shader named by game.toml `[video] post_shader`.
+  in-game recomp-ui launcher. `port-common/shaders/` (submodule thypirate/psx-port-common): the post-effect presets,
+  polish.pfx named by game.toml `[video] post_shader`; each build copies them into `shaders/` (untracked), where
+  the game reads them.
 - `inputs/`: pad schedules for input-locked runs.
 
 ## Working alongside Claude (Codex)

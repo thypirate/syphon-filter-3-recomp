@@ -42,8 +42,7 @@ if not exist "build-release\SyphonFilter3_Recompiled.exe" goto failed
 
 rem The notes, as in the prebuilt Windows package. Players start SyphonFilter3_Recompiled.exe (its launcher).
 if exist "packaging\windows\HOW_TO_RUN.txt" copy /y "packaging\windows\HOW_TO_RUN.txt" "build-release\" >nul
-if exist "shaders\" xcopy /y /i /q "shaders" "build-release\shaders" >nul
-if not exist "shaders\" if exist "packaging\windows\shaders\" xcopy /y /i /q "packaging\windows\shaders" "build-release\shaders" >nul
+rem The post-effect presets are in the kit's shaders\ (the game reads them there); the build copies them beside the exe.
 
 echo.
 echo Done. The game is in "%CD%\build-release". See HOW_TO_RUN.txt there.

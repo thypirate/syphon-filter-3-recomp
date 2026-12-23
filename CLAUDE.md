@@ -229,6 +229,13 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing
   is not. Framework fixes go to the user's fork `thypirate/psxrecomp` (branch `main`, the submodule's
   branch), never to mstan/psxrecomp upstream, and never as patches in this repo.
+- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`): the post-effect presets
+  (`shaders/*.pfx`, `*.glsl`) shared by the SF1-3 and Porsche ports. The game reads `shaders/` in its game root (this
+  folder: the runtime walks up from build-*/ to the first folder with CMakeLists.txt), so every build copies the
+  shared files into `shaders/` here (untracked, in .gitignore) and next to the exe
+  (`port-common/cmake/stage_shaders.cmake`); `scripts/package_source_kit.sh` puts them in the kit's `shaders/`.
+  Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
+  `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having
   observed execution.
