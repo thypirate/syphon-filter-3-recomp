@@ -152,6 +152,11 @@ their `.sha256` files and the CHANGELOG section as notes, plus a table of the do
 kits and keeps the notes. Without `-f publish=true` it only builds and checks the kits (Actions artifacts). The
 new tag is then the base `scripts/version.sh` counts from.
 
+If the macOS check never starts ("The job was not acquired by Runner of type hosted even after multiple attempts",
+GitHub's macOS arm64 runners are often busy), nothing is published. Run it again later, or add
+`-f skip_macos_verify=true`: the macOS kit is then built and published without its Mac test build, and the release
+notes say so. The Windows and Linux kits are still checked.
+
 Then run `check-release.yml` by hand: it does not start by itself, because a release that `release.yml` creates
 with the workflow's own token triggers no other workflow.
 
