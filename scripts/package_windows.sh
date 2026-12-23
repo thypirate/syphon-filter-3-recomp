@@ -6,7 +6,7 @@
 #   defaults: build-windows  build-windows-x64  SyphonFilter3-Windows-x64.zip
 #
 # Copies the exe and its staged runtime files (game.toml, game_options.toml, assets/, bios/, mods/bundled/), the
-# licences, shaders/ (the polish post shader game.toml's [video] post_shader names) and packaging/windows/
+# licences, shaders/ (port-common's post-effect presets, polish.pfx the default) and packaging/windows/
 # (HOW_TO_RUN.txt and config.ini with the save-state hotkeys; players start the exe, no scripts), writes VERSION.txt with the source revisions,
 # rebuilds the zip and checks that the exe imports only system DLLs. Refuses an exe that links a recompiled retail
 # BIOS, a build whose bios/ holds anything but OpenBIOS, and an exe that holds bytes of the disc or a retail BIOS
@@ -67,7 +67,9 @@ cp "$EXE" "$BUILD/game.toml" "$BUILD/game_options.toml" "$PKG/"
 cp -R "$BUILD/assets" "$BUILD/bios" "$PKG/"
 cp -R "$BUILD/mods/bundled" "$PKG/mods/"
 cp "$ROOT/packaging/windows/HOW_TO_RUN.txt" "$ROOT/packaging/windows/config.ini" "$PKG/"
-mkdir -p "$PKG/shaders" && cp "$ROOT"/shaders/*.pfx "$ROOT"/shaders/*.glsl "$PKG/shaders/"
+# The post-effect presets: port-common/shaders, this port's own shaders/ (if any) over them, as the build stages them.
+"${CMAKE:-cmake}" -DPSX_SHADERS_DEST="$PKG/shaders" -DPSX_PORT_SHADERS="$ROOT/shaders" \
+    -P "$ROOT/port-common/cmake/stage_shaders.cmake"
 for f in LICENSE PERMISSIONS.md THIRD_PARTY_ATTRIBUTION.md; do
     if [[ -f "$ROOT/psxrecomp/$f" ]]; then cp "$ROOT/psxrecomp/$f" "$PKG/"; fi
 done

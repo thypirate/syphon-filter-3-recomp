@@ -31,6 +31,11 @@ launcher.
   option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
   `SF3_WIDESCREEN` now takes the same values as the other ports: `16_9`, `16:9`, `21_9` or `fit`.
 
+- **Colour presets come from a shared repository.** The eight post-effect files (Polish, Vivid, Cinematic, Crisp)
+  now live in [psx-port-common](https://github.com/thypirate/psx-port-common), MIT, a submodule at `port-common/`.
+  The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
+  `git submodule update --init --recursive` fetches it.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added

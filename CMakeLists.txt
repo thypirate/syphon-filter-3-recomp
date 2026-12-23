@@ -141,3 +141,11 @@ foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
             VERBATIM)
     endif()
 endforeach()
+
+# Stage the post-effect presets: game.toml's [video] post_shader names shaders/polish.pfx and the launcher's Display >
+# Post-effect preset list is every shaders/*.pfx, both under the game root (this folder in a checkout or a kit, as the
+# runtime walks up from build-*/ to the first folder with CMakeLists.txt). The presets are shared with the other
+# ports (port-common/shaders, submodule thypirate/psx-port-common): the step copies them into shaders/ here (untracked,
+# .gitignore) and next to the exe; a file of the same name committed in shaders/ (none today) is this game's own.
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/stage_shaders.cmake")
+psx_port_stage_shaders(psx-runtime)

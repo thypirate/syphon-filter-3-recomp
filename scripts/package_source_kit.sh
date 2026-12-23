@@ -180,6 +180,13 @@ for sm in "${SUBMODULES[@]}"; do
   mkdir -p "${STAGE}/${sm}"
   git -c core.autocrlf=false -C "${ROOT}/${sm}" archive --format=tar "${pinned}" | tar -xf - -C "${STAGE}/${sm}"
 done
+# The post-effect presets: the game reads shaders/ in its game root, the kit root. The shared set comes from
+# port-common/ (submodule thypirate/psx-port-common); a file of the same name this repo commits in shaders/ is the
+# game's own and stays.
+mkdir -p "${STAGE}/shaders"
+for f in "${STAGE}"/port-common/shaders/*; do
+  [[ -e "${STAGE}/shaders/$(basename "${f}")" ]] || cp "${f}" "${STAGE}/shaders/"
+done
 
 # Not player inputs: this repo's CI, the framework's committed scratch cache, and the framework's synthetic
 # memory-card test fixtures (kept out so the kit carries no card image of any kind).
@@ -303,12 +310,17 @@ if [[ -n "${STAGED_BAD}${STAGED_BIN}" ]]; then
 ${STAGED_BAD}
 ${STAGED_BIN}"
 fi
-for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md; do
+for f in LICENSE LICENSE-PolyForm.md psxrecomp/LICENSE psxrecomp/PERMISSIONS.md port-common/LICENSE; do
   [[ -f "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
 done
 [[ ! -e "${STAGE}/generated" ]] || die "staged kit has a generated/ directory"
 [[ -f "${STAGE}/psxrecomp/psxrecomp_cli.py" && -f "${STAGE}/game.toml" && -f "${STAGE}/CMakeLists.txt" ]] \
   || die "staged kit is incomplete (psxrecomp_cli.py, game.toml or CMakeLists.txt missing)"
+# What the game reads beside it: the post shaders game.toml names (from port-common/, above) and the step that
+# stages them.
+for f in shaders/polish.pfx shaders/vivid.pfx port-common/cmake/stage_shaders.cmake; do
+  [[ -e "${STAGE}/${f}" ]] || die "staged kit is incomplete: no ${f}"
+done
 
 # --- Archive. ---
 EPOCH="$(git log -1 --format=%ct HEAD)"

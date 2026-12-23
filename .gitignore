@@ -4,6 +4,9 @@
 # Build outputs
 /build/
 /build-*/
+# The post-effect presets the build copies from port-common/shaders into shaders/ (the game reads them there).
+# A preset this port tunes for itself is committed in shaders/ under the same name (git add -f).
+/shaders/*
 /out/
 /.happypath/
 
