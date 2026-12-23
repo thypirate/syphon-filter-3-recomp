@@ -14,6 +14,13 @@
       "dumps": [{ "name": "USA", "size": 691530336, "crc32": "3656471f" }]
     }
   ],
+  "prepare": {
+    "program": ["SyphonFilter3.exe", "build_from_disc.sh"],
+    "args": ["--prepare", "--disc={input:game}"],
+    "env": { "RETCOMM_DATA_HOME": "{data}/cache/retcomm", "CCACHE_DIR": "{data}/cache/ccache" },
+    "label": "Building the game from your disc (10 to 30 minutes)",
+    "done": ["{install}/build-release/psxrecomp_prepared.txt"]
+  },
   "start": {
     "program": ["SyphonFilter3.exe", "build-release/play.sh"],
     "args": ["--disc", "{input:game}"]

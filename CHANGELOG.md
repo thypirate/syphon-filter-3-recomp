@@ -12,6 +12,14 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **No more short freeze the first time new game code runs (Windows).** On a fresh install, and again after each
+  update, the game compiles code it has not seen before in the background, a few times in the first levels. Starting
+  that compiler ran on the game's own thread, and on Windows the start alone could take a quarter of a second or
+  more, so the game froze for a moment and the sound could cut out. The game now starts the compiler from a
+  background thread and does not wait for it.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
