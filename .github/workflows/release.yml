@@ -232,6 +232,8 @@ jobs:
               --out-dir dist --deps-cache .cache/kit-deps "${extra[@]}"
           done
           ls -la dist
+          # What a release must hold, and must not (the same checks check-release.yml runs on a published release).
+          bash scripts/check_release_assets.sh dist
 
       - name: Upload Windows kit
         uses: actions/upload-artifact@v4
@@ -340,6 +342,11 @@ jobs:
             *.zip) if command -v unzip >/dev/null 2>&1; then unzip -q "${KIT_FILE}" -d ../kit; else python -m zipfile -e "${KIT_FILE}" ../kit; fi ;;
           esac
           cd "../${KIT}"
+          # RecompLauncher reads recomplauncher.json at the kit's top and runs its programs from there.
+          test -f recomplauncher.json || { echo "::error::no recomplauncher.json in the kit"; exit 1; }
+          if [[ "${{ matrix.platform }}" != windows-x64 ]]; then
+            test -f play.sh && test -f build_from_disc.sh || { echo "::error::no play.sh or build_from_disc.sh in the kit"; exit 1; }
+          fi
           for p in generated disc bios saves evidence analysis build-release; do
             # The Windows kit's bios/ holds the setup launcher's OpenBIOS copy and its licence, and nothing else
             # (the same exception as the publish job's audit).
@@ -389,7 +396,11 @@ jobs:
           # The default bash shell runs with -e: the expected failures below (missing disc, stand-in disc) would end
           # the step before their exit codes are checked, with no output. Turn -e off here.
           set +e -uo pipefail
-          chmod +x build_from_disc.sh
+          chmod +x build_from_disc.sh play.sh
+          # play.sh is RecompLauncher's start program: it builds on first start, so a bad disc must stop it too.
+          ./play.sh --disc "${RUNNER_TEMP}/missing.cue" </dev/null > play-missing.log 2>&1; rc=$?
+          cat play-missing.log
+          if [[ ${rc} -eq 0 ]] || ! grep -q 'disc not found' play-missing.log; then echo "::error::play.sh: missing disc not reported"; exit 1; fi
           ./build_from_disc.sh "${RUNNER_TEMP}/missing.cue" </dev/null > missing.log 2>&1; rc=$?
           cat missing.log
           if [[ ${rc} -eq 0 ]] || ! grep -q 'disc not found' missing.log; then echo "::error::missing disc not reported"; exit 1; fi
@@ -400,7 +411,12 @@ jobs:
           if [[ ${rc} -eq 0 ]]; then echo "::error::a stand-in disc was accepted"; exit 1; fi
           grep -q '== SyphonFilter3 Recompiled' standin.log || { echo "::error::script never reached generate"; exit 1; }
           if [[ -e generated/SCUS_946.40_dispatch.c ]]; then echo "::error::generate produced game C from a stand-in"; exit 1; fi
-          rm -rf disc generated missing.log standin.log
+          ./play.sh --disc "${RUNNER_TEMP}/standin.cue" </dev/null > play-standin.log 2>&1; rc=$?
+          tail -20 play-standin.log
+          if [[ ${rc} -eq 0 ]]; then echo "::error::play.sh went on after a failed build"; exit 1; fi
+          grep -q '== SyphonFilter3 Recompiled' play-standin.log || { echo "::error::play.sh never ran the build"; exit 1; }
+          if [[ -e build-release/play.sh ]]; then echo "::error::a failed build left build-release/play.sh"; exit 1; fi
+          rm -rf disc generated missing.log standin.log play-missing.log play-standin.log
 
       - name: Player script smoke test (Windows)
         if: runner.os == 'Windows'
@@ -489,24 +505,9 @@ jobs:
             test -f "${f}" && test -f "${f}.sha256" || { echo "::error::missing ${f}"; exit 1; }
           done
           test "$(ls | wc -l)" -eq 6 || { echo "::error::unexpected files in dist"; exit 1; }
-          sha256sum -c ./*.sha256
-          # Last look at what would be published (same rules as scripts/package_source_kit.sh): no generated/,
-          # disc/, bios/ or saves/ at a kit root (except the Windows setup launcher's OpenBIOS copy), no game C
-          # shard, retail BIOS C/image, disc image or memory card anywhere, no .bin but the framework's MIT OpenBIOS,
-          # and no built game (SyphonFilter3_Recompiled); the launcher is SyphonFilter3.exe.
-          for f in *.zip; do unzip -Z1 "${f}"; done > ../list.txt
-          tar -tzf ./*.tar.gz >> ../list.txt
-          if grep -iE '(^|/)SyphonFilter3_Recompiled(\.exe)?$' ../list.txt; then
-            echo "::error::a kit holds a built game"; exit 1
-          fi
-          if grep -iE '^[^/]+/(generated|disc|bios|saves|evidence|analysis|prepared_disc)/|\.(cue|iso|img|chd|ccd|sub|mcd|mcr|car|mp4)$|(^|/)SCPH[^/]*\.(bin|c|h)$|(^|/)SCPH[0-9]*_(full|dispatch)[^/]*\.c$|_full_[0-9]+\.c$|(^|/)overlays_static[^/]*\.c$' ../list.txt \
-              | grep -vE '^[^/]+/bios/(openbios\.bin|OpenBIOS\.LICENSE)?$'; then
-            echo "::error::a kit holds disc/BIOS/card/generated content"; exit 1
-          fi
-          if grep -iE '\.bin$' ../list.txt | grep -vE '^[^/]+/(psxrecomp/)?bios/openbios\.bin$'; then
-            echo "::error::a kit holds a .bin other than OpenBIOS"; exit 1
-          fi
-          rm ../list.txt
+          # Last look at what would be published: the same checks as check-release.yml (sha256, no built game,
+          # disc, BIOS, card or generated content, and what RecompLauncher starts).
+          bash ../scripts/check_release_assets.sh .
 
       - name: Release notes
         shell: bash

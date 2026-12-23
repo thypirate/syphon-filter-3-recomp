@@ -22,7 +22,7 @@
     "done": ["{install}/build-release/psxrecomp_prepared.txt"]
   },
   "start": {
-    "program": ["SyphonFilter3.exe", "build-release/play.sh"],
+    "program": ["SyphonFilter3.exe", "play.sh"],
     "args": ["--disc", "{input:game}"]
   },
   "saves": ["{install}/saves/*.mcd"]

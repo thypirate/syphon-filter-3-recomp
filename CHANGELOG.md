@@ -12,6 +12,14 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- **RecompLauncher support.** Every build kit has a `recomplauncher.json` at the top, so
+  [RecompLauncher](https://recomplauncher.com) can set the game up: it asks for your disc, builds the game from it
+  once (10 to 30 minutes) and starts it. On Linux and macOS it starts the kit's new `play.sh`, which also works by
+  hand: `./play.sh --disc "/path/to/Syphon Filter 3 (USA).cue"` builds the game on its first start, then plays; later
+  starts play at once, and a failed build stops before the game.
+
 ### Fixed
 
 - **No more short freeze the first time new game code runs (Windows).** On a fresh install, and again after each

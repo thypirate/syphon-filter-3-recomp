@@ -161,7 +161,11 @@ gh run watch
 ```
 
 It passes only when the release holds nothing but build kits (any other asset, such as a Windows zip, fails it),
-each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content. If it fails, delete
+each matching its `.sha256`, none holding a built game, disc, BIOS, save or generated content, and each holding
+what RecompLauncher starts: `recomplauncher.json`, and `play.sh` plus `build_from_disc.sh` in the Linux and macOS
+kits (the launcher runs the programs its profile names from the top of the download). The checks are
+`scripts/check_release_assets.sh DIR` (a folder holding the kits and their `.sha256` files); `release.yml` runs it on
+the kits it makes, and it runs offline on local kits too. If it fails, delete
 the bad asset (`gh release delete-asset vX.Y.Z FILE`). A version tag without a release (such as `v0.1.0`, which
 only marks where the versions start) has nothing to check.
 

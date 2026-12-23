@@ -262,7 +262,9 @@ case "${PLATFORM}" in
     ;;
   linux-x64|macos-universal)
     cp "${KIT_SRC}/build_from_disc.sh" "${STAGE}/build_from_disc.sh"
-    chmod 755 "${STAGE}/build_from_disc.sh"
+    # play.sh is the start program in recomplauncher.json: it must be in the download, so it builds on first start.
+    cp "${KIT_SRC}/play.sh" "${STAGE}/play.sh"
+    chmod 755 "${STAGE}/build_from_disc.sh" "${STAGE}/play.sh"
     ;;
 esac
 sed -e "s/@VERSION@/${VERSION}/g" -e "s/@PLATFORM@/${PLATFORM}/g" \
