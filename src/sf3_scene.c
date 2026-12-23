@@ -710,8 +710,10 @@ static struct { uint64_t overwritten, retargeted, kept; } s_vret;
 static int s_retarget_on = 1; /* debug: mod_cmd sf3_scene c0/c1 */
 static int32_t sext11(uint32_t v) { return (int32_t)(v << 21) >> 21; }
 
+static void display_width_refresh(void);
 static Rec* rec_begin(void) {
     Rec* r = &s_rec[s_seq % SLOTS];
+    display_width_refresh();
     atomic_store(&r->seq, 0); /* invalid while filling */
     atomic_store(&r->post, 0);
     r->ntris = r->dropped = r->unsupported = 0;
@@ -731,11 +733,15 @@ static Rec* rec_begin(void) {
  * The width is the game's own display width (384 here), from the GPU display registers. gpu_ws_display_width() gives
  * one player's half (192) while the framework widens each half of a split screen (ws_local_viewport_layout): in a
  * wide view the right half was a second buffer again, and every in-between was refused (wrong_area). */
-static int display_width(void) {
+/* Read once per frame record (rec_begin): gpu_get_display_info() derives the whole display mode, too much work for
+ * every packet. */
+static int s_disp_w;
+static void display_width_refresh(void) {
     GpuDisplayInfo di;
     gpu_get_display_info(&di);
-    return (int)di.width;
+    s_disp_w = (int)di.width;
 }
+static int display_width(void) { return s_disp_w; }
 static void area_of(int16_t* ax, int16_t* ay) {
     const int left = (int)(s_e3 & 0x3FF), right = (int)(s_e4 & 0x3FF);
     *ax = (int16_t)(left > 0 && right + 1 == 2 * left && 2 * left == display_width() ? 0 : left);
@@ -1684,12 +1690,14 @@ static void retarget(Rec* r) {
 static void seal(Rec* r) {
     retarget(r);
     /* The frame's buffer: the draw area holding the most triangles (the main list). Only an area as wide as a display
-     * (256 or more) can be a buffer: the AUG box (160 x 80) redraws the shown frame's scene, as many triangles. */
+     * (256 or more) can be a buffer: the AUG box (160 x 80) redraws the shown frame's scene, as many triangles. A
+     * split-screen half (192 of 384) is one too: with a wide view the frame's HUD lists come from the other buffer,
+     * so counting only them gave that buffer and every two-player in-between was refused (wrong_area). */
     int16_t cand[4][2];
     uint32_t cnt[4] = {0, 0, 0, 0}, nc = 0;
     for (int any = 0; any < 2 && !nc; any++) /* no area that wide: all of them, as before */
         for (uint32_t i = 0; i < r->ntris; i++) {
-            if (!any && r->tris[i].m.clip[2] - r->tris[i].m.clip[0] < 255) continue;
+            if (!any && r->tris[i].m.clip[2] - r->tris[i].m.clip[0] < 255 && !r->tris[i].view) continue;
             uint32_t c = 0;
             while (c < nc && !(cand[c][0] == r->tris[i].ax && cand[c][1] == r->tris[i].ay)) c++;
             if (c == nc && nc < 4) { cand[nc][0] = r->tris[i].ax; cand[nc][1] = r->tris[i].ay; nc++; }
