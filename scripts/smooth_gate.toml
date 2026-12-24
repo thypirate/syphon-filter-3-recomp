@@ -41,3 +41,10 @@ name = "africa2-opening"
 saves = "set1"
 slot = 5
 route = "none*180"
+
+[[scenes]] # skipping the opening scene; with --env SF3_NEAR_CLIP=0 it draws near-plane corners of a spinning part (spin_word)
+name = "senate2-opening"
+saves = "set2"
+slot = 7
+before = "none*200"
+route = "9x(cross*8 none*12)"

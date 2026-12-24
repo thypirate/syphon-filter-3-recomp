@@ -112,6 +112,8 @@ class Game:
         for key in ("JOYSTICK_ALLOW_BACKGROUND_EVENTS", "XINPUT_ENABLED", "JOYSTICK_RAWINPUT", "JOYSTICK_HIDAPI",
                     "JOYSTICK_WGI", "DIRECTINPUT_ENABLED", "JOYSTICK_DIRECTINPUT", "JOYSTICK_GAMEINPUT"):
             env["SDL_" + key] = "0"
+        # Some pads (a Steam Controller) get past those switches: ignore every device but one that does not exist.
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0001/0x0001"
         with socket.socket() as test:  # fail early if another process owns the port
             test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             test.bind(("127.0.0.1", port))

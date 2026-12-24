@@ -74,6 +74,8 @@ def capture(args):
         "SDL_JOYSTICK_RAWINPUT": "0", "SDL_JOYSTICK_HIDAPI": "0",
         "SDL_JOYSTICK_WGI": "0", "SDL_DIRECTINPUT_ENABLED": "0",
         "SDL_JOYSTICK_DIRECTINPUT": "0", "SDL_JOYSTICK_GAMEINPUT": "0",
+        # Some pads (a Steam Controller) get past those switches: ignore every device but one that does not exist.
+        "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0x0001/0x0001",
         **dict(option.split("=", 1) for option in args.env),
     }
     command = [str(exe), "--no-launcher", "--hidden-window", "--renderer", "opengl",
