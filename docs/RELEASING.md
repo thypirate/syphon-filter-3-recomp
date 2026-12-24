@@ -5,6 +5,13 @@ the game on the player's computer from their own disc. `.github/workflows/releas
 on GitHub's runners and publishes the release; `.github/workflows/check-release.yml` then checks what was
 published.
 
+The pipeline is shared with the other ports: `release.yml` and `check-release.yml` call the reusable workflows in
+`port-common/` (thypirate/psx-port-common, `.github/workflows/kit-release.yml` and `kit-check-release.yml`, pinned
+to the commit the `port-common/` submodule pins), and the `scripts/` named here run `port-common/kit/`. This port
+keeps only its values, in `packaging/port.env` (`port-common/kit/README.md` lists the keys), and its own
+`packaging/kit/BUILD_FROM_DISC.txt` and `cmake_options.txt`. A change to the pipeline itself goes to
+psx-port-common first, then a `port-common` bump here.
+
 No prebuilt game is ever published. The Windows zip `scripts/release_zip.sh` makes on the machine with the disc and
 BIOS (`disc/`, `bios/`, a configured `build-win-pgxp`, see `CLAUDE.md`, "Windows build") holds the game's code,
 translated to C and compiled, so it is for playtesting on that machine only. Releases up to v0.4.10 also carried

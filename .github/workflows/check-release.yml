@@ -1,8 +1,8 @@
 # Check a published release: it holds only the build kits from release.yml (each matching its .sha256) and no
-# prebuilt game. A Windows zip from scripts/release_zip.sh holds the game's code, compiled, and must never be
-# published; neither may a kit that carries disc, BIOS, memory card or generated content. A failed run means the
-# release must be fixed: delete the bad asset (gh release delete-asset vX.Y.Z FILE). The checks are
-# scripts/check_release_assets.sh, which also runs offline on local kits.
+# prebuilt game, and each kit holds what it must and nothing disc-derived. The job is shared with the other ports:
+# thypirate/psx-port-common .github/workflows/kit-check-release.yml, pinned below to the commit this repo's
+# port-common/ submodule pins; the checks are scripts/check_release_assets.sh, which also runs offline on local kits.
+# A failed run means the release must be fixed: delete the bad asset (gh release delete-asset vX.Y.Z FILE).
 
 name: Check release
 
@@ -21,32 +21,6 @@ permissions:
 
 jobs:
   check:
-    name: Check ${{ github.event.release.tag_name || inputs.tag }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: scripts
-
-      - name: Download assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: |
-          set -euo pipefail
-          # A version tag is not always a release: v0.1.0 only marks where the old commit-counted versions started.
-          if ! gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "::error::no GitHub release named '${TAG}' (a tag alone is not a release). Releases:"
-            gh release list --limit 20
-            exit 1
-          fi
-          mkdir "${RUNNER_TEMP}/assets"
-          cd "${RUNNER_TEMP}/assets"
-          gh release download "${TAG}"
-          ls -la
-
-      - name: Only build kits, and what they hold
-        run: bash scripts/check_release_assets.sh "${RUNNER_TEMP}/assets"
+    uses: thypirate/psx-port-common/.github/workflows/kit-check-release.yml@aaa66a418a15ddec0d3bfa4769a053d6d5ef7965
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
