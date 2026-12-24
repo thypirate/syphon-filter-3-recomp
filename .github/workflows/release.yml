@@ -46,7 +46,7 @@ jobs:
   kit:
     permissions:
       contents: write
-    uses: thypirate/psx-port-common/.github/workflows/kit-release.yml@2154b156beed3725a9fb98a2f30af526bab2f632
+    uses: thypirate/psx-port-common/.github/workflows/kit-release.yml@a0aa35248cd7daed5d4f28b26eb54b0402bd06a6
     with:
       version: ${{ inputs.version }}
       publish: ${{ inputs.publish }}
