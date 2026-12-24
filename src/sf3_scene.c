@@ -33,12 +33,12 @@
  * the same scene tolerance and character prepass, and fills clear its depth in draw order.
  * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
  * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
- * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | dark | probe X Y |
- * dump PATH N | alpha A | p0/p1 pairing | n0/n1 GPU positions | u0/u1 underlay | lists | untagged L | copies |
+ * Debug: mod_cmd sf3_scene [reset | r0/r1 render | w0/w1 walk | f0/f1 motion field | probe X Y |
+ * dump PATH N | alpha A | n0/n1 GPU positions | u0/u1 underlay | lists | copies |
  * c0/c1 copy-aware textures | fade0/fade1/fade screen fades (forced off / on, counters) |
  * post0/post1/post after-seal lists (post_list) | ev list/FrameEnd event ring |
- * str1/str0/str stretched in-between triangles | g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites |
- * spin0/spin1/spinf0/spinf1/spinu0/spinu1/spind0/spind1/spinw0/spinw1/spin spinning parts (spin_fit), spindump GRP PATH, spinwatch GRP PATH]. */
+ * g0/g1/gone back faces of characters | sp0/sp1/spr effect sprites |
+ * spin0/spin1/spinu0/spinu1/spind0/spind1/spinw0/spinw1/spin spinning parts (spin_fit), spindump GRP PATH, spinwatch GRP PATH]. */
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -1844,7 +1844,7 @@ static PsxPresentationTriangle* s_out_tri;
 static uint8_t* s_out_fix; /* per output triangle: vertices to move with the motion field (bit k) */
 static PsxPresentationMaterial* s_out_mat;
 /* Per output corner: where the newer frame draws it (output pixels; NAN for a point the in-between made itself, a
- * near-plane or screen-edge cut, or a primitive without corners of its own), how it was placed (s_how letters), and
+ * near-plane or screen-edge cut, or a primitive without corners of its own), how it was placed (how_index letters), and
  * the path that emitted the triangle (M main, F far, C clipped, 0 none of these). Debug: mod_cmd sf3_scene
  * "odump PATH N" writes them for the next N in-betweens. */
 static float (*s_out_np)[3][2];
@@ -1960,9 +1960,9 @@ static struct {
     uint64_t build_ns, gpu_ns, max_ns;
     uint64_t depth; /* in-between triangles drawn with the selective depth test */
 } s_pv;
-/* Debug: how each vertex of a projected triangle was placed (L lerped, T tag missing from the older frame,
- * A ambiguous tag, P projection without tag, S screen position, H paired, X dropped), and mod_cmd sf3_scene hl1. */
-static uint64_t s_how[9];
+/* Debug: how each vertex of a projected triangle was placed (how_index: L lerped, T tag missing from the older
+ * frame, A ambiguous tag, P projection without tag, S screen position, H paired, X dropped), painted by mod_cmd
+ * sf3_scene hl1. */
 static int s_hl;
 /* Subdivision pieces (the game cuts big polygons near the camera into screen-space pieces) whose three vertices all
  * have a projection are drawn perspective-correct in between, as the native frame draws them. Affine, a close
@@ -2074,28 +2074,6 @@ static void vertex_color(const Tri* t, int k, float* c) {
     c[0] = (float)(q & 255) / 255.0f;
     c[1] = (float)((q >> 8) & 255) / 255.0f;
     c[2] = (float)((q >> 16) & 255) / 255.0f;
-}
-
-/* Debug: large dark untextured triangles of the last in-between frame (bbox, source flags). */
-static struct { int n; struct { int x0, y0, x1, y1, band, proj, textured, semi, fill; uint32_t rgb; } e[8]; } s_dark;
-static void note_dark(const Tri* t, const PsxPresentationTriangle* o) {
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, bright = 0;
-    for (int k = 0; k < 3; k++) {
-        const PsxPresentationDrawVertex* v = &o->vertices[k];
-        if (v->x < x0) x0 = v->x;
-        if (v->x > x1) x1 = v->x;
-        if (v->y < y0) y0 = v->y;
-        if (v->y > y1) y1 = v->y;
-        for (int c = 0; c < 3; c++) if (v->color[c] > bright) bright = v->color[c];
-    }
-    if (t->textured || bright > 0.06f || (x1 - x0) * (y1 - y0) < 400 || s_dark.n >= 8) return;
-    s_dark.e[s_dark.n].x0 = (int)x0; s_dark.e[s_dark.n].y0 = (int)y0;
-    s_dark.e[s_dark.n].x1 = (int)x1; s_dark.e[s_dark.n].y1 = (int)y1;
-    s_dark.e[s_dark.n].band = t->band; s_dark.e[s_dark.n].proj = t->proj;
-    s_dark.e[s_dark.n].textured = t->textured; s_dark.e[s_dark.n].semi = t->m.semi;
-    s_dark.e[s_dark.n].fill = t->dx == -t->ax && t->band == 3;
-    s_dark.e[s_dark.n].rgb = t->rgb[0];
-    s_dark.n++;
 }
 
 /* Debug: triangles of the last in-between frame whose bbox holds a probe point (mod_cmd sf3_scene "probe X Y",
@@ -2737,7 +2715,7 @@ static Spin s_spin[SPIN_CAP];
 static uint32_t s_nspin;
 static uint64_t s_spin_old, s_spin_nw;
 static int s_spin_on = 1; /* debug: mod_cmd sf3_scene spin0 / spin1 */
-static int s_spin_far = 1; /* debug: spinf0 / spinf1 (render_pair's far path) */
+static int s_spin_far = 1; /* render_pair's far path (was debug spinf0 / spinf1) */
 static int s_spin_under = 1; /* debug: spinu0 / spinu1 (underlay) */
 static int s_spin_drop = 1; /* debug: spind0 / spind1 (render_pair: untextured pieces the GPU would drop) */
 static int s_spin_word = 1; /* debug: spinw0 / spinw1 (render_pair: the game's own near-plane corners, spin_word) */
@@ -3716,52 +3694,6 @@ static int gone_turned(const Rec* old, const Rec* nw, const Tri* t, const PsxPre
     return 1;
 }
 
-/* Debug (mod_cmd sf3_scene str1 on / str0 off / str read and reset): in-between triangles of characters and objects
- * (projected, tagged, not level geometry) whose longest edge exceeds the longer of the two game frames' by more than
- * 25% + 3 px: a corner placed apart from its neighbours, a spike. Examples list how each corner was placed (how_index
- * letters) and the triangle's colour. */
-static int s_str_on;
-static struct { uint64_t tris, stretched, how[9]; float worst; char e[8][200]; int ne; } s_str;
-static void stretch_measure(const Rec* old, const Rec* nw, uint32_t n) {
-    for (uint32_t j = 0; j < n; j++) {
-        const PsxPresentationTriangle* o = &s_out_tri[j];
-        if (o->identity >> 32 || (uint32_t)o->identity >= nw->ntris) continue;
-        const Tri* t = &nw->tris[(uint32_t)o->identity];
-        if (t->world || t->proj != 7 || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
-        if (t->near_z > 0 && j + 1 < n && s_out_tri[j + 1].identity == o->identity) continue; /* clipped pieces */
-        float ox[3], oy[3], nx[3], ny[3];
-        char hw[3];
-        for (int k = 0; k < 3; k++) {
-            P3 q;
-            hw[k] = old_vertex(old, nw, t, t->tok[k], &t->p[k], 0, &q);
-            nx[k] = t->p[k].x / t->p[k].z;
-            ny[k] = t->p[k].y / t->p[k].z;
-            ox[k] = has_old(hw[k]) ? q.x / q.z : nx[k];
-            oy[k] = has_old(hw[k]) ? q.y / q.z : ny[k];
-        }
-        float lo = 0, ln = 0, li = 0;
-        for (int k = 0; k < 3; k++) {
-            const int m = (k + 1) % 3;
-            lo = fmaxf(lo, hypotf(ox[m] - ox[k], oy[m] - oy[k]));
-            ln = fmaxf(ln, hypotf(nx[m] - nx[k], ny[m] - ny[k]));
-            li = fmaxf(li, hypotf(o->vertices[m].x - o->vertices[k].x, o->vertices[m].y - o->vertices[k].y));
-        }
-        s_str.tris++;
-        const float ref = fmaxf(lo, ln);
-        if (li <= ref * 1.25f + 3.0f) continue;
-        s_str.stretched++;
-        for (int k = 0; k < 3; k++) s_str.how[how_index(hw[k])]++;
-        const float ex = li - ref;
-        if (s_str.ne < 8 || ex > s_str.worst) {
-            const int slot = s_str.ne < 8 ? s_str.ne++ : 7;
-            if (ex > s_str.worst) s_str.worst = ex;
-            snprintf(s_str.e[slot], 200, "%c%c%c l%u pkt%u rgb%06X ib %.1f old %.1f new %.1f n[%.0f,%.0f %.0f,%.0f %.0f,%.0f]",
-                     hw[0], hw[1], hw[2], t->list, t->pkt, t->rgb[0], li, lo, ln, nx[0] + t->dx, ny[0] + t->dy,
-                     nx[1] + t->dx, ny[1] + t->dy, nx[2] + t->dx, ny[2] + t->dy);
-        }
-    }
-}
-
 /* An effect sprite's colour in between (sprite_sort): the game fades each flame or smoke sprite in and out over its
  * life, a step per game frame; held at the newer frame's colour, the additive fire pulsed in brightness at 20 Hz while
  * its shape moved at 60. The same sprite of the older frame gives each corner's older colour. */
@@ -4227,7 +4159,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         const int f = gr_texture_filter();
         s_filter = f >= 0 && f <= 3 ? f : 0;
     }
-    s_dark.n = 0;
     s_hit.n = s_hit.total = s_hit.moved = 0;
     const int ox = wide_w > 0 ? wide_off : x;                 /* output column of display column 0 */
     const int cx0 = wide_w > 0 ? 0 : x, cx1 = wide_w > 0 ? wide_w - 1 : x + w - 1;
@@ -4416,7 +4347,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                     tokened++;
                 }
                 if (hw[k] != 'L' && hw[k] != 'D') fix |= (uint8_t)(1u << k);
-                s_how[how_index(hw[k])]++;
                 v->x = x + t->dx + ox;
                 v->y = yy + t->dy + y;
                 v->reciprocal_z = 1.0 / (z > 1.0f ? z : 1.0f);
@@ -4513,7 +4443,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 for (int k = 0; k < 3; k++) {
                     if (t->tok[k]) tokened++;
                     if (has_old(cv[k].how)) lerped++;
-                    s_how[how_index(cv[k].how)]++;
                 }
                 for (int q = 0; q + 2 < nv && n < MAX_TRIS; q++) {
                     const ClipV* tv[3] = {&co[0], &co[q + 1], &co[q + 2]};
@@ -4695,7 +4624,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
             }
             s_pv.kept++;
         }
-        note_dark(t, o);
         note_probe(t, o, how, y, ox);
         /* Part of the 3D scene but neither interpolated nor paired: follow the motion field. Not an unpaired line (a
          * reticle layer that changed size): drawn as the newer frame has it. */
@@ -4705,8 +4633,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 if (!has_old(how[k]) && how[k] != 'H') fix |= (uint8_t)(1u << k);
         s_out_fix[n] = fix;
         out_note(n, t, how, 'M', ox, y);
-        if (t->proj)
-            for (int k = 0; k < 3; k++) s_how[how_index(how[k])]++;
         if (s_hl) { /* debug: paint the triangles that are not fully interpolated */
             float c[3] = {-1, 0, 0};
             int has[8] = {0};
@@ -4804,7 +4730,6 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                         s_out_fix[i] >> k & 1);
         fclose(odump);
     }
-    if (s_str_on) stretch_measure(old, nw, n);
     s_pv.verts += tokened;
     s_pv.verts_lerped += lerped;
     if (tokened > 300 && lerped * 4 < tokened) { s_pv.cut++; return 0; } /* camera cut or a new area */
@@ -4903,13 +4828,9 @@ static int provider_body(void* user, int x, int y, int w, int h, int repeated, i
     return 1;
 }
 
-/* Debug: what each vblank showed (mod_cmd sf3_scene "trace"): N the game's new frame, a/b an in-between drawn
+/* What each vblank shows (provider's why): N the game's new frame, a/b an in-between drawn
  * (alpha below/above 1/2), H the game's frame again because the frame lasted longer than the hold (s_k >= s_hold),
- * L host late, P no pair, W wrong area, C cut, 2 screen without 3D, U unsupported, F render failed, R rendering off.
- * Each entry: the letter, then s_k and s_hold. */
-#define TRACE_N 1024
-static struct { char why; uint8_t k, hold; } s_trace[TRACE_N];
-static uint32_t s_trace_n;
+ * L host late, P no pair, W wrong area, C cut, 2 screen without 3D, U unsupported, F render failed, R rendering off. */
 /* Once an in-between of this game frame is on screen, a vblank that draws none (host late, frame held longer than
  * the hold, the next pair arriving) must not go back to the game's older frame: the picture would step forward,
  * back, then forward again, and the car's lighting flashes with it. The private target still holds that in-between
@@ -4937,57 +4858,41 @@ static int provider(void* user, int x, int y, int w, int h, int repeated, int cr
             memcpy(crop, s_shown_crop, sizeof s_shown_crop);
             r = 1;
             s_reshown++;
-            why = (char)(why - 'A' + 'a'); /* lower case: the last in-between shown again, for this reason */
         } else {
             s_shown = 0;
         }
     }
-    s_trace[s_trace_n % TRACE_N].why = why;
-    s_trace[s_trace_n % TRACE_N].k = (uint8_t)s_k;
-    s_trace[s_trace_n % TRACE_N].hold = (uint8_t)s_hold;
-    s_trace_n++;
     return r;
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
 
 static int command(const char* args, char* reply, int cap) {
-    if (args && !strncmp(args, "trace", 5)) { /* the last N vblanks (default 240), oldest first: "why k hold" */
-        int want = atoi(args + 5);
-        if (want <= 0 || want > TRACE_N) want = 240;
-        if ((uint32_t)want > s_trace_n) want = (int)s_trace_n;
-        int o = snprintf(reply, (size_t)cap, "{\"n\":%u,\"t\":\"", s_trace_n);
-        for (int i = 0; i < want && o < cap - 8; i++) {
-            const uint32_t j = (s_trace_n - (uint32_t)want + (uint32_t)i) % TRACE_N;
-            o += snprintf(reply + o, (size_t)(cap - o), "%c%u%u ", s_trace[j].why, s_trace[j].k % 10, s_trace[j].hold % 10);
-        }
-        return o + snprintf(reply + o, (size_t)(cap - o), "\"}");
-    }
-    if (args && args[0] == 'r' && (args[1] == '0' || args[1] == '1')) s_render_on = args[1] == '1';
-    if (args && args[0] == 'w' && (args[1] == '0' || args[1] == '1')) s_walk_on = args[1] == '1';
-    if (args && args[0] == 'f' && (args[1] == '0' || args[1] == '1') && !args[2]) s_field_on = args[1] == '1';
-    if (args && args[0] == 'p' && (args[1] == '0' || args[1] == '1') && !args[2]) s_pair_on = args[1] == '1';
-    if (args && args[0] == 'o' && (args[1] == '0' || args[1] == '1') && !args[2]) s_overlay_on = args[1] == '1';
-    if (args && (!strcmp(args, "weld") || !strcmp(args, "weld0") || !strcmp(args, "weld1"))) {
+    if (!args) args = "";
+    if (args[0] == 'r' && (args[1] == '0' || args[1] == '1')) s_render_on = args[1] == '1';
+    if (args[0] == 'w' && (args[1] == '0' || args[1] == '1')) s_walk_on = args[1] == '1';
+    if (args[0] == 'f' && (args[1] == '0' || args[1] == '1') && !args[2]) s_field_on = args[1] == '1';
+    if (args[0] == 'o' && (args[1] == '0' || args[1] == '1') && !args[2]) s_overlay_on = args[1] == '1';
+    if (!strcmp(args, "weld") || !strcmp(args, "weld0") || !strcmp(args, "weld1")) {
         if (args[4]) s_weld_on = args[4] == '1';
         return snprintf(reply, (size_t)cap, "{\"weld\":%d,\"welded\":%llu}", s_weld_on, (unsigned long long)s_welded);
     }
-    if (args && (!strcmp(args, "far") || !strcmp(args, "far0") || !strcmp(args, "far1"))) {
+    if (!strcmp(args, "far") || !strcmp(args, "far0") || !strcmp(args, "far1")) {
         if (args[3]) s_far_on = args[3] == '1';
         return snprintf(reply, (size_t)cap, "{\"far\":%d,\"used\":%llu,\"samples\":%u}", s_far_on,
                         (unsigned long long)s_far_used, s_nfar);
     }
-    if (args && (!strcmp(args, "color") || !strcmp(args, "color0") || !strcmp(args, "color1"))) {
+    if (!strcmp(args, "color") || !strcmp(args, "color0") || !strcmp(args, "color1")) {
         if (args[5]) s_color_on = args[5] == '1';
         return snprintf(reply, (size_t)cap, "{\"color\":%d,\"colored\":%llu}", s_color_on,
                         (unsigned long long)s_colored);
     }
-    if (args && (!strcmp(args, "reshow") || !strcmp(args, "reshow0") || !strcmp(args, "reshow1"))) {
+    if (!strcmp(args, "reshow") || !strcmp(args, "reshow0") || !strcmp(args, "reshow1")) {
         if (args[6]) s_reshow_on = args[6] == '1';
         return snprintf(reply, (size_t)cap, "{\"reshow\":%d,\"reshown\":%llu}", s_reshow_on,
                         (unsigned long long)s_reshown);
     }
-    if (args && !strcmp(args, "reset")) {
+    if (!strcmp(args, "reset")) {
         memset(&s_pv, 0, sizeof s_pv);
         memset(&s_cap, 0, sizeof s_cap);
         memset(&s_walk, 0, sizeof s_walk);
@@ -4996,27 +4901,7 @@ static int command(const char* args, char* reply, int cap) {
         memset(&s_tag, 0, sizeof s_tag);
         memset(&s_fade, 0, sizeof s_fade);
     }
-    if (args && !strncmp(args, "untagged", 8)) { /* list L's triangles that are not fully tagged */
-        const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
-        if (!q) return snprintf(reply, (size_t)cap, "{}");
-        const Rec* r = &s_rec[q % SLOTS];
-        const int l = atoi(args + 8);
-        int o = snprintf(reply, (size_t)cap, "{\"tris\":[");
-        int c = 0;
-        for (uint32_t i = 0; i < r->ntris && o < cap - 200 && c < 40; i++) {
-            const Tri* t = &r->tris[i];
-            if (t->list != l || (t->tok[0] && t->tok[1] && t->tok[2])) continue;
-            o += snprintf(reply + o, (size_t)(cap - o),
-                          "%s\"pkt%u @%08X k%u p%u tex%u semi%d tp%03X clut%u,%u rgb%06X [%d,%d %d,%d %d,%d] uv %u,%u %u,%u %u,%u\"",
-                          c ? "," : "", t->pkt, t->addr, t->kind, t->proj, t->textured, t->m.semi, t->m.texpage, t->m.clut_x,
-                          t->m.clut_y, t->rgb[0], t->sx[0] + t->dx, t->sy[0] + t->dy, t->sx[1] + t->dx,
-                          t->sy[1] + t->dy, t->sx[2] + t->dx, t->sy[2] + t->dy, t->u[0], t->v[0], t->u[1], t->v[1],
-                          t->u[2], t->v[2]);
-            c++;
-        }
-        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
-    }
-    if (args && !strncmp(args, "at ", 3)) { /* debug "at X Y": triangles of the newest frame covering a display point
+    if (!strncmp(args, "at ", 3)) { /* debug "at X Y": triangles of the newest frame covering a display point
                                              * (display pixels, draw offset applied), painter order */
         int px = 0, py = 0;
         if (sscanf(args + 3, "%d %d", &px, &py) != 2) return snprintf(reply, (size_t)cap, "{}");
@@ -5041,7 +4926,7 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && !strncmp(args, "box ", 4)) { /* debug "box X0 Y0 X1 Y1": character triangles of the newest frame in a
+    if (!strncmp(args, "box ", 4)) { /* debug "box X0 Y0 X1 Y1": character triangles of the newest frame in a
                                              * display box, with each corner's older-frame source and positions */
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         if (sscanf(args + 4, "%d %d %d %d", &x0, &y0, &x1, &y1) != 4) return snprintf(reply, (size_t)cap, "{}");
@@ -5076,7 +4961,7 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && !strcmp(args, "rects")) { /* debug: semi-transparent rects of the newest frame, every list */
+    if (!strcmp(args, "rects")) { /* debug: semi-transparent rects of the newest frame, every list */
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
         if (!q) return snprintf(reply, (size_t)cap, "{}");
         const Rec* r = &s_rec[q % SLOTS];
@@ -5092,7 +4977,7 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && (!strcmp(args, "big") || !strcmp(args, "sprites"))) { /* big triangles / semi sprites of the newest frame */
+    if (!strcmp(args, "big") || !strcmp(args, "sprites")) { /* big triangles / semi sprites of the newest frame */
         s_big_sprites = args[0] == 's';
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
         if (!q) return snprintf(reply, (size_t)cap, "{}");
@@ -5122,7 +5007,7 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && !strcmp(args, "lists")) { /* census of the newest frame by list: kinds and projection */
+    if (!strcmp(args, "lists")) { /* census of the newest frame by list: kinds and projection */
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
         if (!q) return snprintf(reply, (size_t)cap, "{}");
         const Rec* r = &s_rec[q % SLOTS];
@@ -5150,29 +5035,29 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && (!strcmp(args, "fade0") || !strcmp(args, "fade1") || !strcmp(args, "fade"))) { /* screen fades */
+    if (!strcmp(args, "fade0") || !strcmp(args, "fade1") || !strcmp(args, "fade")) { /* screen fades */
         if (args[4]) s_fade_dbg = args[4] == '1';
         return snprintf(reply, (size_t)cap, "{\"option\":%d,\"forced\":%d,\"on\":%d,\"overlays\":%llu,\"blended\":%llu,"
                         "\"unpaired\":%llu,\"last\":\"%06X->%06X\"}", s_fades, s_fade_dbg, fades_on(),
                         (unsigned long long)s_fade.overlays, (unsigned long long)s_fade.blended,
                         (unsigned long long)s_fade.unpaired, s_fade.last_old, s_fade.last_new);
     }
-    if (args && (!strcmp(args, "mark0") || !strcmp(args, "mark1"))) {
+    if (!strcmp(args, "mark0") || !strcmp(args, "mark1")) {
         s_mark = args[4] == '1';
         return snprintf(reply, (size_t)cap, "{\"mark\":%d}", s_mark);
     }
-    if (args && (!strcmp(args, "u0") || !strcmp(args, "u1") || !strcmp(args, "under"))) {
+    if (!strcmp(args, "u0") || !strcmp(args, "u1") || !strcmp(args, "under")) {
         if (args[0] == 'u' && args[1] != 'n') s_under_on = args[1] == '1';
         return snprintf(reply, (size_t)cap, "{\"under\":%d,\"frames\":%llu,\"tris\":%llu,\"no_map\":%llu}",
                         s_under_on, (unsigned long long)s_under.frames, (unsigned long long)s_under.tris,
                         (unsigned long long)s_under.no_map);
     }
-    if (args && (!strcmp(args, "ap0") || !strcmp(args, "ap1"))) {
+    if (!strcmp(args, "ap0") || !strcmp(args, "ap1")) {
         s_aff_persp = args[2] == '1';
         return snprintf(reply, (size_t)cap, "{\"ap\":%d}", s_aff_persp);
     }
-    if (args && (!strcmp(args, "sp0") || !strcmp(args, "sp1"))) s_sprite_on = args[2] == '1';
-    if (args && !strcmp(args, "sprites2")) { /* debug: the newest frame's sprite quads: life phase, colour, older pair */
+    if (!strcmp(args, "sp0") || !strcmp(args, "sp1")) s_sprite_on = args[2] == '1';
+    if (!strcmp(args, "sprites2")) { /* debug: the newest frame's sprite quads: life phase, colour, older pair */
         const uint64_t q = s_rec ? atomic_load(&s_rt_latest) : 0;
         if (q < 2) return snprintf(reply, (size_t)cap, "{}");
         const Rec* r = &s_rec[q % SLOTS];
@@ -5190,35 +5075,18 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && (!strcmp(args, "spr") || !strcmp(args, "sp0") || !strcmp(args, "sp1"))) /* effect sprites (sprite_sort): sorted, reborn, quads tagged, in-between fades */
+    if (!strcmp(args, "spr") || !strcmp(args, "sp0") || !strcmp(args, "sp1")) /* effect sprites (sprite_sort): sorted, reborn, quads tagged, in-between fades */
         return snprintf(reply, (size_t)cap, "{\"on\":%d,\"sorts\":%llu,\"born\":%llu,\"quads\":%llu,\"bound\":%llu,\"no_proj\":%llu,"
                         "\"full\":%llu,\"faded\":%llu,\"died\":%llu}", s_sprite_on, (unsigned long long)s_sprs.sorts, (unsigned long long)s_sprs.born,
                         (unsigned long long)s_sprs.quads, (unsigned long long)s_sprs.bound,
                         (unsigned long long)s_sprs.no_proj, (unsigned long long)s_sprs.full,
                         (unsigned long long)s_sprs.faded, (unsigned long long)s_sprs.died);
-    if (args && !strcmp(args, "lc")) return snprintf(reply, (size_t)cap, "{\"moved\":%u}", s_cmp.diff);
-    if (args && (!strcmp(args, "str0") || !strcmp(args, "str1"))) {
-        s_str_on = args[3] == '1';
-        memset(&s_str, 0, sizeof s_str);
-        return snprintf(reply, (size_t)cap, "{\"str\":%d}", s_str_on);
-    }
-    if (args && !strcmp(args, "str")) {
-        int o = snprintf(reply, (size_t)cap, "{\"on\":%d,\"tris\":%llu,\"stretched\":%llu,\"worst\":%.1f,"
-                         "\"how\":\"L%llu T%llu A%llu P%llu D%llu R%llu\",\"e\":[", s_str_on,
-                         (unsigned long long)s_str.tris, (unsigned long long)s_str.stretched, (double)s_str.worst,
-                         (unsigned long long)s_str.how[0], (unsigned long long)s_str.how[1],
-                         (unsigned long long)s_str.how[2], (unsigned long long)s_str.how[3],
-                         (unsigned long long)s_str.how[7], (unsigned long long)s_str.how[8]);
-        for (int i = 0; i < s_str.ne && o < cap - 220; i++)
-            o += snprintf(reply + o, (size_t)(cap - o), "%s\"%s\"", i ? "," : "", s_str.e[i]);
-        memset(&s_str, 0, sizeof s_str);
-        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
-    }
-    if (args && (!strcmp(args, "hl0") || !strcmp(args, "hl1"))) {
+    if (!strcmp(args, "lc")) return snprintf(reply, (size_t)cap, "{\"moved\":%u}", s_cmp.diff);
+    if (!strcmp(args, "hl0") || !strcmp(args, "hl1")) {
         s_hl = args[2] == '1';
         return snprintf(reply, (size_t)cap, "{\"hl\":%d}", s_hl);
     }
-    if (args && (!strcmp(args, "g0") || !strcmp(args, "g1") || !strcmp(args, "gone"))) { /* back faces (gone_build) */
+    if (!strcmp(args, "g0") || !strcmp(args, "g1") || !strcmp(args, "gone")) { /* back faces (gone_build) */
         if (args[1] == '0' || args[1] == '1') s_gone_on = args[1] == '1';
         return snprintf(reply, (size_t)cap,
                         "{\"on\":%d,\"frames\":%llu,\"tris\":%llu,\"drawn\":%llu,\"turned\":%llu,\"no_anchor\":%llu,"
@@ -5228,7 +5096,7 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)s_gn.no_anchor, (unsigned long long)s_gn.no_vertex,
                         (unsigned long long)s_gn.culled_new, s_ngone);
     }
-    if (args && !strncmp(args, "spindump ", 9)) { /* debug "spindump GRP PATH": a drawing call's vertices, older/newer */
+    if (!strncmp(args, "spindump ", 9)) { /* debug "spindump GRP PATH": a drawing call's vertices, older/newer */
         unsigned grp = 0;
         char path[512];
         if (sscanf(args + 9, "%x %511s", &grp, path) != 2) return snprintf(reply, (size_t)cap, "{}");
@@ -5257,18 +5125,17 @@ static int command(const char* args, char* reply, int cap) {
         fclose(f);
         return snprintf(reply, (size_t)cap, "{\"seq\":%llu,\"tris\":%d}", (unsigned long long)q, c);
     }
-    if (args && !strncmp(args, "spinwatch ", 10)) { /* debug "spinwatch GRP PATH" (spin_watch) */
+    if (!strncmp(args, "spinwatch ", 10)) { /* debug "spinwatch GRP PATH" (spin_watch) */
         unsigned grp = 0;
         if (sscanf(args + 10, "%x %511s", &grp, s_watch_path) != 2) return snprintf(reply, (size_t)cap, "{}");
         s_watch_grp = grp;
         return snprintf(reply, (size_t)cap, "{\"armed\":\"%08X\"}", grp);
     }
-    if (args && (!strcmp(args, "spinf0") || !strcmp(args, "spinf1"))) s_spin_far = args[5] == '1';
-    if (args && (!strcmp(args, "spinu0") || !strcmp(args, "spinu1"))) s_spin_under = args[5] == '1';
-    if (args && (!strcmp(args, "spind0") || !strcmp(args, "spind1"))) s_spin_drop = args[5] == '1';
-    if (args && (!strcmp(args, "spinw0") || !strcmp(args, "spinw1"))) s_spin_word = args[5] == '1';
-    if (args && (!strcmp(args, "spinr0") || !strcmp(args, "spinr1"))) s_spin_rebuild = args[5] == '1';
-    if (args && !strncmp(args, "spin", 4) && (!args[4] || ((args[4] == '0' || args[4] == '1') && !args[5]) ||
+    if (!strcmp(args, "spinu0") || !strcmp(args, "spinu1")) s_spin_under = args[5] == '1';
+    if (!strcmp(args, "spind0") || !strcmp(args, "spind1")) s_spin_drop = args[5] == '1';
+    if (!strcmp(args, "spinw0") || !strcmp(args, "spinw1")) s_spin_word = args[5] == '1';
+    if (!strcmp(args, "spinr0") || !strcmp(args, "spinr1")) s_spin_rebuild = args[5] == '1';
+    if (!strncmp(args, "spin", 4) && (!args[4] || ((args[4] == '0' || args[4] == '1') && !args[5]) ||
                                               ((args[4] == 'f' || args[4] == 'u' || args[4] == 'd' || args[4] == 'w' || args[4] == 'h' || args[4] == 'r') &&
                                                (args[5] == '0' || args[5] == '1') && !args[6]))) {
         /* spinning parts (spin_fit): the last pair's drawing calls with a fitted motion, largest first */
@@ -5297,10 +5164,10 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && !strcmp(args, "ov")) /* box copies of the scene: moved with it, or held where the game drew them */
+    if (!strcmp(args, "ov")) /* box copies of the scene: moved with it, or held where the game drew them */
         return snprintf(reply, (size_t)cap, "{\"moved\":%llu,\"held\":%llu}", (unsigned long long)s_ov.moved,
                         (unsigned long long)s_ov.held);
-    if (args && (!strcmp(args, "post") || !strcmp(args, "post0") || !strcmp(args, "post1"))) { /* post_list */
+    if (!strcmp(args, "post") || !strcmp(args, "post0") || !strcmp(args, "post1")) { /* post_list */
         if (args[4]) s_post_on = args[4] == '1';
         return snprintf(reply, (size_t)cap, "{\"on\":%d,\"lists\":%llu,\"empty\":%llu,\"tris\":%llu,\"late\":%llu,"
                         "\"ended\":%llu,\"full\":%llu,\"busy\":%llu,\"prefilled\":%llu,\"swapped\":%llu,\"at_end\":%llu,"
@@ -5315,14 +5182,14 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)s_pv.hud_pairs, (unsigned long long)s_pv.hud_gap,
                         (unsigned long long)s_pv.hud_any, (unsigned long long)s_pv.hud_both);
     }
-    if (args && !strcmp(args, "ev")) { /* the event ring, oldest first: letter, a, b (hex) */
+    if (!strcmp(args, "ev")) { /* the event ring, oldest first: letter, a, b (hex) */
         int o = snprintf(reply, (size_t)cap, "{\"n\":%u,\"ev\":\"", s_nev);
         for (uint32_t i = s_nev > EV_CAP ? s_nev - EV_CAP : 0; i < s_nev && o < cap - 40; i++)
             o += snprintf(reply + o, (size_t)(cap - o), "%c%X,%X ", s_ev[i % EV_CAP].c, s_ev[i % EV_CAP].a,
                           s_ev[i % EV_CAP].b);
         return o + snprintf(reply + o, (size_t)(cap - o), "\"}");
     }
-    if (args && !strcmp(args, "pv"))
+    if (!strcmp(args, "pv"))
         return snprintf(reply, (size_t)cap, "{\"calls\":%llu,\"repeated\":%llu,\"late\":%llu,\"rendered\":%llu,\"cut\":%llu,"
                         "\"handoff_cuts\":%llu,"
                         "\"render_failed\":%llu,\"screen2d\":%llu,\"build_us\":%llu,\"gpu_us\":%llu,\"max_us\":%llu,"
@@ -5336,25 +5203,16 @@ static int command(const char* args, char* reply, int cap) {
                         (unsigned long long)(s_pv.max_ns / 1000), (unsigned long long)s_pv.depth, (unsigned long long)s_pv.overlay,
                         (unsigned long long)s_direct.calls, (unsigned long long)s_direct.drawn,
                         (unsigned long long)s_direct.skipped);
-    if (args && !strcmp(args, "how")) {
-        const int r = snprintf(reply, (size_t)cap, "{\"L\":%llu,\"T\":%llu,\"A\":%llu,\"P\":%llu,\"S\":%llu,\"H\":%llu,\"X\":%llu,\"D\":%llu,\"R\":%llu}",
-                               (unsigned long long)s_how[0], (unsigned long long)s_how[1], (unsigned long long)s_how[2],
-                               (unsigned long long)s_how[3], (unsigned long long)s_how[4], (unsigned long long)s_how[5],
-                               (unsigned long long)s_how[6], (unsigned long long)s_how[7],
-                               (unsigned long long)s_how[8]);
-        memset(s_how, 0, sizeof s_how);
-        return r;
-    }
-    if (args && (!strcmp(args, "n0") || !strcmp(args, "n1"))) {
+    if (!strcmp(args, "n0") || !strcmp(args, "n1")) {
         s_native_on = args[1] == '1';
         return snprintf(reply, (size_t)cap, "{\"native\":%d}", s_native_on);
     }
-    if (args && !strncmp(args, "alpha ", 6)) {
+    if (!strncmp(args, "alpha ", 6)) {
         s_alpha_override = atof(args + 6);
         return snprintf(reply, (size_t)cap, "{\"alpha\":%.3f}", s_alpha_override);
     }
-    if (args && args[0] == 'c' && (args[1] == '0' || args[1] == '1') && !args[2]) s_retarget_on = args[1] == '1';
-    if (args && !strcmp(args, "copies")) { /* the last frame's VRAM copies, and the triangles retargeted (retarget) */
+    if (args[0] == 'c' && (args[1] == '0' || args[1] == '1') && !args[2]) s_retarget_on = args[1] == '1';
+    if (!strcmp(args, "copies")) { /* the last frame's VRAM copies, and the triangles retargeted (retarget) */
         int o = snprintf(reply, (size_t)cap, "{\"overwritten\":%llu,\"retargeted\":%llu,\"kept\":%llu,\"copies\":[",
                          (unsigned long long)s_vret.overwritten, (unsigned long long)s_vret.retargeted,
                          (unsigned long long)s_vret.kept);
@@ -5365,7 +5223,7 @@ static int command(const char* args, char* reply, int cap) {
         }
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
-    if (args && !strncmp(args, "odump ", 6)) { /* debug: "odump PATH N" -- every output corner of the next N in-betweens */
+    if (!strncmp(args, "odump ", 6)) { /* debug: "odump PATH N" -- every output corner of the next N in-betweens */
         int cnt = 1;
         const char* sp = strrchr(args + 6, ' ');
         size_t len = strlen(args + 6);
@@ -5378,25 +5236,16 @@ static int command(const char* args, char* reply, int cap) {
         s_odump_left = cnt;
         return snprintf(reply, (size_t)cap, "{\"odump\":%d}", cnt);
     }
-    if (args && !strncmp(args, "dump ", 5)) {
+    if (!strncmp(args, "dump ", 5)) {
         if (sscanf(args + 5, "%511s %d", s_dump_path, &s_dump_left) != 2) s_dump_left = 0;
         s_dump_n = 0;
         return snprintf(reply, (size_t)cap, "{\"dump\":%d}", s_dump_left);
     }
-    if (args && !strncmp(args, "probe", 5)) {
+    if (!strncmp(args, "probe", 5)) {
         if (sscanf(args + 5, "%d %d", &s_probe_x, &s_probe_y) != 2) s_probe_x = s_probe_y = -1;
         int o = snprintf(reply, (size_t)cap, "{\"total\":%d,\"hits\":[", s_hit.total);
         for (int i = 0; i < s_hit.n && o < cap - 120; i++)
             o += snprintf(reply + o, (size_t)(cap - o), "%s\"%s\"", i ? "," : "", s_hit.e[i]);
-        return o + snprintf(reply + o, (size_t)(cap - o), "]}");
-    }
-    if (args && !strcmp(args, "dark")) {
-        int o = snprintf(reply, (size_t)cap, "{\"dark\":[");
-        for (int i = 0; i < s_dark.n && o < cap - 160; i++)
-            o += snprintf(reply + o, (size_t)(cap - o), "%s[%d,%d,%d,%d,\"band%d proj%d tex%d semi%d fill%d rgb%06X\"]",
-                          i ? "," : "", s_dark.e[i].x0, s_dark.e[i].y0, s_dark.e[i].x1, s_dark.e[i].y1,
-                          s_dark.e[i].band, s_dark.e[i].proj, s_dark.e[i].textured, s_dark.e[i].semi,
-                          s_dark.e[i].fill, s_dark.e[i].rgb);
         return o + snprintf(reply + o, (size_t)(cap - o), "]}");
     }
     const uint64_t seq = s_rec ? atomic_load(&s_rt_latest) : 0;
