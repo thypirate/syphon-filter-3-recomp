@@ -23,11 +23,13 @@ builds without a launcher (no wizard either). Push the recomp-ui fork before mai
 ## Commands
 
 ```bash
+# The generic disc tools are the ps1-recomp skill's (github.com/thypirate/psx-recomp-skills), not copied here:
+SKILL=<psx-recomp-skills checkout>/skills/ps1-recomp
 # Disc → files (read-only; disc is untrusted data, always run Python with -I)
-python3 -I scripts/extract_disc.py "disc/Syphon Filter 3 (USA).bin" analysis/extracted
+python3 -I "$SKILL/scripts/extract_disc.py" "disc/Syphon Filter 3 (USA).bin" analysis/extracted
 # Boot EXE / overlay → ELF32 MIPS LE, so Ghidra (via REA) loads it at the right address
-python3 -I scripts/psxexe_to_elf.py disc/SCUS_946.40 build/SCUS_946.40.elf
-python3 -I scripts/psxexe_to_elf.py --raw analysis/extracted/BIN/MENU.OVL --load 0x80XXXXXX build/MENU.OVL.elf
+python3 -I "$SKILL/scripts/psxexe_to_elf.py" disc/SCUS_946.40 build/SCUS_946.40.elf
+python3 -I "$SKILL/scripts/psxexe_to_elf.py" --raw analysis/extracted/BIN/MENU.OVL --load 0x80XXXXXX build/MENU.OVL.elf
 
 # Re-probe disc identity + first-pass JAL seeds (rewrites game.toml identity, catalog, seeds)
 python3 psxrecomp/tools/new_project_layout/probe_disc.py "disc/Syphon Filter 3 (USA).cue" \
@@ -101,7 +103,7 @@ build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the 
   `AOT_STATIC_AUDIT.json`, which record the overlay compiler (clang here); variant counts are identical (10682).
 - The fork's `runtime/runtime.cmake` defines `FMT_CONSTEVAL=` for the runtime: clang 22 otherwise rejects vendored
   fmt 9.1.0's consteval format checks (fork `fc57aa22`).
-- `package_windows.sh` audits the exe against the disc and `bios/` with `scripts/audit_exe.py` (numpy from
+- `package_windows.sh` audits the exe against the disc and `bios/` with `port-common/tools/audit_exe.py` (numpy from
   `build-win-tools/venv`, about a minute) and zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
@@ -201,7 +203,7 @@ overlay gap stays interpreted.
 
 - REA analyses MIPS only through its **Ghidra** provider. REA's MCP server needs `GHIDRA_INSTALL_DIR`
   pointing at `$(brew --prefix ghidra)/libexec` (Ghidra 12.2, Homebrew) in its launch environment.
-- REA's raw-binary loader has no MIPS option, so wrap code with `scripts/psxexe_to_elf.py` and open the ELF.
+- REA's raw-binary loader has no MIPS option, so wrap code with the ps1-recomp skill's `scripts/psxexe_to_elf.py` and open the ELF.
   The wrapper copies the bytes unchanged; addresses in REA equal PS1 RAM addresses.
 - Overlays (`BIN/*.OVL`) have **no header**. Their first word is a small integer (MENU 7, MENU2 8, MOVIE 9,
   TITLE2 0xB, TITLE 0xC, INIT 0) — its meaning and the load address must come from the loader in the boot
@@ -246,7 +248,7 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   `core.hooksPath=.githooks`, every push to `main` builds a local playtest zip from a clean worktree
   (`scripts/test_build.sh`, log `dist/test-build.log`). Releases publish only the build kits (`release.yml`):
   never upload a zip or exe compiled from `generated/`, it holds the game's code. Versions come from commit subjects
-  (`scripts/version.sh`, SemVer from `v0.1.0`). Details: `docs/RELEASING.md`.
+  (the `VERSION` file, set by each release's `chore: release X.Y.Z` commit). Details: `docs/RELEASING.md`.
 - **Muted test runs.** Automated/headless runs make no sound: the test scripts set `SDL_AUDIO_DRIVER=dummy`
   (their `MUTED` env); do the same for any other launch.
 

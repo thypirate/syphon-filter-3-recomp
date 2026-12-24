@@ -1,4 +1,4 @@
-"""Compare two PS1 file manifests created by scripts/extract_disc.py."""
+"""Compare two PS1 file manifests created by the ps1-recomp skill's scripts/extract_disc.py."""
 import argparse
 import csv
 from pathlib import Path

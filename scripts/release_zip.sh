@@ -6,14 +6,14 @@
 #   scripts/release_zip.sh [--test-build] [--allow-dirty] [--no-smoke] [--build-dir DIR] [--root DIR]
 #
 # Run on the Windows machine that has the disc and BIOS (disc/, bios/) and a configured PGXP build (CLAUDE.md
-# "Windows build"; default build dir build-win-pgxp). The version comes from the commits (scripts/version.sh,
-# Semantic Versioning from the feat:/fix:/chore: subjects); the build carries it (PSX_GAME_VERSION, VERSION.txt).
+# "Windows build"; default build dir build-win-pgxp). The version is the VERSION file's (docs/RELEASING.md,
+# "Versions"); the build carries it (PSX_GAME_VERSION, VERSION.txt).
 # Steps:
 #   1. refuse uncommitted changes to tracked files and untracked files in what gets built or packaged
 #      (src/, mods/, packaging/, shaders/): a playtest zip names one commit (--allow-dirty for a local experiment)
 #   2. build, then the boot smoke test (scripts/smoke_boot.py; --no-smoke skips it)
 #   3. package with scripts/package_windows.sh into dist/SyphonFilter3-vX.Y.Z-windows-x64.zip (it refuses an exe
-#      that links a recompiled retail BIOS, or holds bytes of the disc or a retail BIOS: scripts/audit_exe.py)
+#      that links a recompiled retail BIOS, or holds bytes of the disc or a retail BIOS: port-common/tools/audit_exe.py)
 #   4. audit the zip: no disc image, memory card, save state or BIOS other than the bundled OpenBIOS
 #   5. write the .sha256
 # --test-build names the zip SyphonFilter3-vX.Y.Z-<sha>-windows-x64.zip (scripts/test_build.sh, after every push).
@@ -43,13 +43,9 @@ while [[ $# -gt 0 ]]; do
 done
 cd "$ROOT"
 
-# The version counts from the newest vX.Y.Z tag, so have GitHub's tags first (a stale clone computes an older one).
-if ! git fetch -q --no-tags origin 'refs/tags/v*:refs/tags/v*'; then
-    echo "warning: could not fetch the version tags; the version may be stale" >&2
-fi
 HEAD_SHA="$(git rev-parse HEAD)"
 SHORT="$(git rev-parse --short=7 HEAD)"
-VERSION="$("$SELF/version.sh" "$HEAD_SHA")"
+VERSION="$(tr -d '[:space:]' < VERSION)"   # the only version source (docs/RELEASING.md, "Versions")
 NAME="SyphonFilter3-v$VERSION-windows-x64"
 [[ $TEST_BUILD == 1 ]] && NAME="SyphonFilter3-v$VERSION-$SHORT-windows-x64"
 ZIP="dist/$NAME.zip"

@@ -2,7 +2,7 @@
 # Test build: build what is on origin/main from a clean checkout into a playtest zip on this machine
 # (scripts/release_zip.sh --test-build): build-testbuild-tree/dist/SyphonFilter3-vX.Y.Z-<sha>-windows-x64.zip.
 # Nothing is uploaded: the zip holds the game's code, compiled, so only the build kits are published
-# (docs/RELEASING.md). The version is scripts/version.sh's.
+# (docs/RELEASING.md). The version is the VERSION file's at that commit.
 #
 #   scripts/test_build.sh [--wait SHA] [--log FILE]
 #
@@ -68,7 +68,7 @@ if [[ -n "$WAIT" ]]; then
 fi
 git fetch -q --no-tags origin main 'refs/tags/v*:refs/tags/v*'
 SHA="$(git rev-parse origin/main)"
-VERSION="$("$SELF/scripts/version.sh" "$SHA")"
+VERSION="$(git show "$SHA:VERSION" | tr -d '[:space:]')"
 say "test build of $SHA (version $VERSION)"
 if compgen -G "$WT/dist/SyphonFilter3-v*-${SHA:0:7}-windows-x64.zip.sha256" >/dev/null; then
     say "the test build of $SHA is already in $WT/dist"; exit 0

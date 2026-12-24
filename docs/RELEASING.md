@@ -12,22 +12,24 @@ that zip.
 
 ## Versions
 
-Every commit has a [Semantic Version](https://semver.org), worked out from the commit subjects by
-`scripts/version.sh` (`scripts/version.sh [REV]`, `--full` adds the commit: `0.2.1+abc1234`). It starts at the
-newest `vX.Y.Z` tag (`v0.1.0` marks where the scheme began) and walks the commits after it, oldest first:
+The `VERSION` file at the repository root (one line, `X.Y.Z`, a [Semantic Version](https://semver.org)) is the only
+version source. CMake hands it to the build (the runtime's `PSX_GAME_VERSION`); the playtest zip's `VERSION.txt` adds
+the commit (first line `X.Y.Z+<commit>`). `scripts/release_zip.sh`, `scripts/test_build.sh` (the file at the commit
+it builds), `scripts/build_setup_host.sh`, the kit scripts and `release.yml` read it too. Between releases it holds
+the last released version: nothing counts commits, and no tag or script works the version out.
 
-| Subject | Bump | Example |
+A release sets it in one commit, `chore: release X.Y.Z`, that changes `VERSION` to `X.Y.Z` and renames the CHANGELOG's
+`## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (with a new, empty `## [Unreleased]` above it). Pick X.Y.Z from what
+changed since the last release:
+
+| Changes since the last release | Bump | Example |
 |---|---|---|
-| `fix: ...` | patch | 0.2.0 → 0.2.1 |
-| `feat: ...` | minor, patch back to 0 | 0.2.1 → 0.3.0 |
-| `feat!: ...`, `fix!: ...`, or a `BREAKING CHANGE:` line in the body | major (minor while still 0.x) | 0.3.0 → 0.4.0, 1.2.3 → 2.0.0 |
-| `chore: ...` and anything else | none | 0.3.0 → 0.3.0 |
+| fixes only (`fix: ...`) | patch | 0.2.0 → 0.2.1 |
+| a new feature (`feat: ...`) | minor, patch back to 0 | 0.2.1 → 0.3.0 |
+| a breaking change (`feat!: ...`, `BREAKING CHANGE:`) | major (minor while still 0.x) | 0.3.0 → 0.4.0, 1.2.3 → 2.0.0 |
 
-A `Version-Set: X.Y.Z` line in a commit's body sets that commit's version to X.Y.Z, and later commits count on from
-it. It keeps `main` in step with a release made on a release branch (see below).
-
-The build carries its version: the runtime's `PSX_GAME_VERSION` and the first line of the playtest zip's
-`VERSION.txt` (with the commit). The `VERSION` file is only the fallback base for a checkout with no version tag.
+Then run the release workflow (below). Without a version it uses `VERSION`, and it refuses to publish when the tag
+`vX.Y.Z` exists already: the bump was forgotten, and publishing would replace the last release's kits.
 
 ## Test build after every push
 
@@ -66,9 +68,9 @@ changed. Skip one push with `SF3_NO_TEST_BUILD=1 git push`; run it by hand with 
 - Push the framework fork first if `psxrecomp/` points at a new commit
   (`git -C psxrecomp push fork main`), and the launcher fork if `recomp-ui/` moved; then push
   `main`. The kits are made from what is on GitHub.
-- Check the version: `scripts/version.sh` (see "Versions"). Nothing to bump by hand.
-- In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with that version. Its text becomes the
-  release notes.
+- Set the version: commit `chore: release X.Y.Z`, with `VERSION` changed to `X.Y.Z` and the CHANGELOG's
+  `## [Unreleased]` renamed to `## [X.Y.Z] - YYYY-MM-DD` (see "Versions"). That section's text becomes the release
+  notes.
 
 ## 2. Playtest
 
@@ -81,7 +83,7 @@ refuses a zip that holds a disc image, memory card, save state, generated source
 bundled OpenBIOS. `package_windows.sh` also refuses an exe that links a recompiled retail BIOS: the framework links
 one (e.g. `SCPH1001_psx_bios_backend`) whenever its generated C sits in `psxrecomp/generated/`, as it does in a tree
 used for BIOS work, and v0.4.8 shipped that way. Move those files aside or build from a clean worktree; players'
-own BIOS is recompiled on their machine at first start. It then runs `scripts/audit_exe.py`: every 32-byte run of
+own BIOS is recompiled on their machine at first start. It then runs `port-common/tools/audit_exe.py`: every 32-byte run of
 the exe is compared with the disc's data sectors and the retail BIOS dumps in `bios/`, and any shared run (a raw
 EXE or overlay image, a table copied verbatim) stops the packaging with its exe offset and disc file. Runs any
 binary may share (fill, counting tables, digit strings) are ignored. It takes about a minute and needs numpy
@@ -144,13 +146,13 @@ gh run watch                      # follow it
 ```
 
 Run it on the ref the playtested commit is on (`main`, or a release branch) once it is pushed: the kits hold that
-ref's sources and the release is created at the commit the workflow ran on. The version defaults to the commit's
-(`scripts/version.sh`). The workflow builds a Windows, Linux and macOS kit, checks each on Linux x64, Windows x64
-and macOS arm64 (the universal macOS kit is not run on Intel), then creates the release `vX.Y.Z` with the kits,
-their `.sha256` files and the CHANGELOG section as notes, plus a table of the downloads. A full release is marked
-"Latest"; `-f prerelease=true` makes a pre-release instead. Running it again for an existing release replaces the
-kits and keeps the notes. Without `-f publish=true` it only builds and checks the kits (Actions artifacts). The
-new tag is then the base `scripts/version.sh` counts from.
+ref's sources and the release is created at the commit the workflow ran on. The version defaults to the `VERSION`
+file's. The workflow builds a Windows, Linux and macOS kit, checks each on Linux x64, Windows x64 and macOS arm64
+(the universal macOS kit is not run on Intel), then creates the release `vX.Y.Z` with the kits, their `.sha256` files
+and the CHANGELOG section as notes, plus a table of the downloads. A full release is marked "Latest"; `-f
+prerelease=true` makes a pre-release instead. Running it again for an existing release with `-f version=X.Y.Z`
+replaces the kits and keeps the notes. Without `-f publish=true` it only builds and checks the kits (Actions
+artifacts).
 
 If the macOS check never starts ("The job was not acquired by Runner of type hosted even after multiple attempts",
 GitHub's macOS arm64 runners are often busy), nothing is published. Run it again later, or add
@@ -183,22 +185,19 @@ fixes, without the two movie upscale features already on `main`.
 1. Branch from the last commit to ship: `git worktree add -b release/X.Y.Z build-release-tree <commit>` (add
    `/build-release-tree/` to `.git/info/exclude`; it is not in `.gitignore`). Work in the worktree **on the branch**,
    not on a detached HEAD, or the commits never reach the branch.
-2. Cherry-pick the fixes from `main`. Each `fix:` bumps the patch, so to land on a chosen version squash them into
-   one `fix:` commit on the branch (`git reset --soft <base>` then one commit listing the `main` commits); `main`
-   keeps them separate.
-3. Add the `## [X.Y.Z] - YYYY-MM-DD` CHANGELOG section in a `chore: release X.Y.Z` commit, check
-   `scripts/version.sh release/X.Y.Z`, and push the branch (`SF3_NO_TEST_BUILD=1`; the hook only builds `main`).
+2. Cherry-pick the fixes from `main` (or squash them into one `fix:` commit listing the `main` commits; the
+   version comes from `VERSION` alone, so the number of commits does not matter).
+3. Set the version on the branch: a `chore: release X.Y.Z` commit with `VERSION` = `X.Y.Z` and the `## [X.Y.Z] -
+   YYYY-MM-DD` CHANGELOG section (see "Versions"), and push the branch (`SF3_NO_TEST_BUILD=1`; the hook only builds
+   `main`).
 4. Playtest it like a test build, in the worktree: a copy of `scripts/test_build.sh` with `WT` set to
    `build-release-tree` and `SHA` to the branch, or `scripts/release_zip.sh --root build-release-tree --build-dir <build dir>` once
    the worktree has `generated/` and a configured build.
 5. Publish from the branch: `gh workflow run release.yml --ref release/X.Y.Z -f version=X.Y.Z -f publish=true
    -f prerelease=false`.
-6. Bring the CHANGELOG section into `main` as a `chore:` commit: replace the `[Unreleased]` entries it covers with
-   the `[X.Y.Z]` section. Do not merge the branch. The tag stays off `main`, so `main` would keep counting from the
-   previous tag (after v0.4.10 it reached 0.7.0). Put a `Version-Set:` line in that commit's body so `main` follows
-   the release: `Version-Set: X.Y.Z` if everything on `main` up to it shipped, otherwise the version it now has as
-   counted from the release (one minor more if unreleased `feat:`s remain, one patch more if only `fix:`es). Check
-   with `scripts/version.sh`.
+6. Bring the release into `main` as a `chore:` commit: `VERSION` = `X.Y.Z`, and the `[X.Y.Z]` CHANGELOG section
+   in place of the `[Unreleased]` entries it covers (entries for what did not ship stay under `[Unreleased]`).
+   Do not merge the branch.
 7. Once the release workflow has passed, delete the branch (`git push origin --delete release/X.Y.Z`,
    `git branch -D release/X.Y.Z`) and the worktree (`git worktree remove build-release-tree`). The tag keeps the
    commits.
