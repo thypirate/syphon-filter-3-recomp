@@ -238,6 +238,8 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   (`port-common/cmake/stage_shaders.cmake`); `scripts/package_source_kit.sh` puts them in the kit's `shaders/`.
   Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
   `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
+  `smooth-motion/` holds the part of `src/sf3_scene.c` that is the same in every game (static functions, included by
+  that file; its records and hooks stay there): change it there and run the Smooth Motion identity gate in every port.
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having
   observed execution.

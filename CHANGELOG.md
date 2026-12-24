@@ -46,6 +46,10 @@ launcher.
 
 - **Unused developer debug commands removed from the scene module.** Scene debug subcommands and counters that no test script used are gone, along with the per-frame bookkeeping they needed. No change in play; the commands the test scripts use reply as before.
 
+- **Part of the Smooth Motion code is now shared with the other ports.** The functions of the scene module that are
+  the same in all four games moved to `port-common/smooth-motion/`. No change in play: the compiler makes the same
+  machine code for the module as before.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added
