@@ -3,7 +3,7 @@
 # game on the player's machine from the player's own disc.
 #
 #   scripts/package_source_kit.sh --platform windows-x64|linux-x64|macos-universal \
-#       --version X.Y.Z [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules] \
+#       [--version X.Y.Z] [--out-dir dist] [--deps-cache DIR] [--no-vendor] [--allow-moved-submodules] \
 #       [--setup-host DIR | --no-setup-host] [--kit-cache DIR] [--allow-dirty]
 #
 # Writes dist/SyphonFilter3-v<version>-<platform>-build-kit.{zip|tar.gz} (one folder, SyphonFilter3-<version>/)
@@ -97,6 +97,8 @@ fi
 # without them an offline build left every overlay outside the shipped cache interpreted. Linux and macOS stage a
 # different interpreter (python-build-standalone), not these zips.
 if [[ "${PLATFORM}" == windows-x64 ]]; then VENDOR_DEPS+=(psx_python_embed_win64 psx_tcc_win64); fi
+# Default: the VERSION file, the only version source (docs/RELEASING.md, "Versions").
+[[ -n "${VERSION}" ]] || VERSION="$(tr -d '[:space:]' < "${ROOT}/VERSION" 2>/dev/null || true)"
 VERSION="${VERSION#v}"
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]] || die "--version must be X.Y.Z (got '${VERSION}')"
 

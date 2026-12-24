@@ -138,7 +138,7 @@ syphon-filter-3-recomp/
 ├── recomp-ui/                     the launcher (submodule: thypirate/recomp-ui fork)
 ├── port-common/                   shared post-effect presets (submodule: thypirate/psx-port-common)
 ├── CHANGELOG.md, PROGRESS.md      changes per release; coverage and feature status
-└── VERSION                        base version before the first vX.Y.Z tag (scripts/version.sh)
+└── VERSION                        the version: the only source, set by each release
 ```
 
 

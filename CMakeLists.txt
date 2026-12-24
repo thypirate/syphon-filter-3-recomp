@@ -70,25 +70,10 @@ if(SF3_PGXP)
     set(_SF3_PGXP_ARG PGXP)
 endif()
 
-# Release version: scripts/version.sh (SemVer from the commit subjects, docs/RELEASING.md) when git can run it,
-# else the VERSION file (source kits without .git). The framework takes it as the VERSION_FILE: a Release build
-# without -DPSX_GAME_VERSION uses it, and a PSX_GAME_VERSION that differs from it (a sticky cache) is warned about.
+# Release version: the VERSION file, the only version source (docs/RELEASING.md, "Versions"). The framework takes
+# it as the VERSION_FILE: a Release build without -DPSX_GAME_VERSION uses it, and a PSX_GAME_VERSION that differs
+# from it (a sticky cache) is warned about.
 set(_SF3_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
-if(WIN32)
-    find_program(SF3_BASH bash PATHS "$ENV{ProgramFiles}/Git/bin" NO_DEFAULT_PATH)
-endif()
-find_program(SF3_BASH bash)
-# Not System32's bash.exe: that is WSL, which has no view of this checkout's git.
-if(SF3_BASH AND NOT SF3_BASH MATCHES "[Ss]ystem32" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
-    execute_process(COMMAND "${SF3_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        OUTPUT_VARIABLE _sf3_version OUTPUT_STRIP_TRAILING_WHITESPACE
-        RESULT_VARIABLE _sf3_version_rc ERROR_QUIET)
-    if(_sf3_version_rc EQUAL 0 AND _sf3_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
-        set(_SF3_VERSION_FILE "${CMAKE_CURRENT_BINARY_DIR}/sf3_version.txt")
-        file(WRITE "${_SF3_VERSION_FILE}" "${_sf3_version}\n")
-    endif()
-endif()
 
 set(_SF3_SETUP_ARGS "")
 if(SF3_SETUP_HOST)

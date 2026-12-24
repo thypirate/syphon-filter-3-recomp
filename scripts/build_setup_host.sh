@@ -41,7 +41,7 @@ done
 [[ -n "${OUT}" ]] || die "--out DIR is required"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) die "the setup launcher is built on Windows only" ;; esac
 if [[ -z "${VERSION}" ]]; then
-  VERSION="$(bash "${ROOT}/scripts/version.sh" 2>/dev/null || cat "${ROOT}/VERSION" 2>/dev/null || true)"
+  VERSION="$(tr -d '[:space:]' < "${ROOT}/VERSION" 2>/dev/null || true)"
 fi
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || die "no version (pass --version X.Y.Z)"
 

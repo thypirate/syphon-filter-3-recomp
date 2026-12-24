@@ -3,8 +3,8 @@
 This file lists notable changes to the Syphon Filter 3 recompilation, for players and contributors.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
-[Semantic Versioning](https://semver.org) and come from the commit subjects (`scripts/version.sh`, starting at
-`v0.1.0`; see `docs/RELEASING.md`). Releases are on the GitHub Releases page; the first was v0.4.8. Changes from
+[Semantic Versioning](https://semver.org); the `VERSION` file holds the current one, set by each release's
+`chore: release X.Y.Z` commit (see `docs/RELEASING.md`). Releases are on the GitHub Releases page; the first was v0.4.8. Changes from
 before v0.4.8 are grouped by the date they landed, newest first.
 
 Settings written as `SF3_...=value` are environment variables for test runs. Players set the same options in the
