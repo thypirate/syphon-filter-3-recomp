@@ -5,7 +5,7 @@
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/thypirate/recomp-ui.git
-	branch = feat/smaa
+	branch = master
 [submodule "port-common"]
 	path = port-common
 	url = https://github.com/thypirate/psx-port-common.git
