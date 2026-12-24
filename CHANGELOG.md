@@ -47,8 +47,8 @@ launcher.
 - **Unused developer debug commands removed from the scene module.** Scene debug subcommands and counters that no test script used are gone, along with the per-frame bookkeeping they needed. No change in play; the commands the test scripts use reply as before.
 
 - **Part of the Smooth Motion code is now shared with the other ports.** The functions of the scene module that are
-  the same in all four games moved to `port-common/smooth-motion/`. No change in play: the compiler makes the same
-  machine code for the module as before.
+  the same in all four games, or differ in a line or two, moved to `port-common/smooth-motion/`. No change in play: the
+  compiler makes the same machine code for the module as before.
 
 - **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
   the build kit no longer carries official box art, disc art or console logos for other consoles.
