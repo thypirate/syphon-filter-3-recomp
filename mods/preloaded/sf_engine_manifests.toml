@@ -1,0 +1,34 @@
+# Values of this port's manifests made from the shared Syphon Filter engine templates
+# (port-common/sf-engine/manifests). Each table is one module this port ships; its keys override the
+# template's defaults.toml. After a change here or in port-common, regenerate and commit the manifests:
+#   python3 port-common/tools/sf_manifests.py --port .          (--check: fail when one differs)
+
+[game]
+n = 3
+game_id = "SCUS-94640"
+author = "syphon-filter-3-recomp"
+
+[character-geometry]
+weld_description = "Joins corners of separately drawn parts that land on the same PS1 pixel. Off by default: precise culling closes those slivers now, and in close-ups the weld also joined corners of different parts (a forelock and a forehead) and opened dark lines across faces."
+weld_default = "false"
+
+[distant-characters]
+package = "draw-distance"
+feature_id = "draw-distance"
+group = "Graphics"
+
+[mouse-aim]
+description = "Aim with relative mouse motion in single-player gameplay. Click to capture. Press Escape to release."
+
+[near-clip]
+description = "Draws world polygons that pass behind the camera instead of dropping them, so walls next to the camera do not vanish. SF3_NEAR_CLIP=0 turns it off for a test run."
+feature_description = "Walls running past the camera stay drawn instead of disappearing."
+feature_group = "Graphics"
+
+[right-stick-camera]
+description = "Orbit the follow camera with the right stick in single-player gameplay. Release the stick to return to the follow view."
+orbit_description = "Use the right stick to orbit the follow camera instead of steering the character. Classic keeps the original controls."
+
+[widescreen]
+description = "Wider 3D gameplay up to 21:9. Menus and briefings stay 4:3 and the HUD stays centred."
+aspect_comment = ""

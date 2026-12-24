@@ -134,3 +134,8 @@ endforeach()
 # .gitignore) and next to the exe; a file of the same name committed in shaders/ (none today) is this game's own.
 include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/stage_shaders.cmake")
 psx_port_stage_shaders(psx-runtime)
+
+# Enhancements whose code is shared by the Syphon Filter ports (port-common/sf-engine, MIT): each src/sfN_<module>.c
+# here holds only this game's table (hook sites, offsets, names) and passes it to the shared module.
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/sf_engine.cmake")
+psx_port_add_sf_engine(psx-runtime character_geometry widescreen mouse_aim right_stick_camera)

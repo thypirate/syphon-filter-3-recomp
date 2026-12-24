@@ -36,6 +36,12 @@ launcher.
   The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
   `git submodule update --init --recursive` fetches it.
 
+- **Engine enhancements come from a shared source.** Character geometry, widescreen, near clip, mouse aim and the
+  right-stick camera now use one shared copy in [psx-port-common](https://github.com/thypirate/psx-port-common)
+  (`port-common/sf-engine/`, the modules this game uses); this repository keeps only the game's own table of
+  addresses and values. The mod manifests are written from shared templates (`port-common/tools/sf_manifests.py`,
+  values in `mods/preloaded/sf_engine_manifests.toml`). Every option does what it did before.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added
