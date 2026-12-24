@@ -1,0 +1,43 @@
+# Values of Syphon Filter 3 for port-common/tools/smooth_gate.py (the Smooth Motion identity gate; usage in that file).
+# Savestates: a library as make_level_saves.py writes it (set1 = title, menu, levels 0-9; set2 = levels 10-18).
+# A state loads only on a build with the same recompiled code and framework; a refused state ends the gate with exit 2.
+scene = "sf3_scene"
+prefix = "SF3_"
+disc = "disc/Syphon Filter 3 (USA).cue"
+
+[env] # Smooth Motion and the wide view as players get them; SF3 has no governor, PSX_LATE_PRESENT=0 stops its late skip
+SF3_60FPS = "1"
+SF3_WIDESCREEN = "16:9"
+
+[[scenes]] # "before" skips the opening; then run, turn the camera, strafe
+name = "tokyo"
+saves = "set1"
+slot = 1
+before = "30x(cross*8 none*12) none*60"
+route = "none*20 up*50 up+right*30 right*30 l1*20 up+left*30"
+
+[[scenes]]
+name = "jungle"
+saves = "set1"
+slot = 2
+before = "30x(cross*8 none*12) none*60"
+route = "none*20 up*50 up+right*30 right*30 l1*20 up+left*30"
+
+[[scenes]]
+name = "africa1"
+saves = "set1"
+slot = 4
+before = "30x(cross*8 none*12) none*60"
+route = "none*20 up*50 up+left*30 left*30 r1*20 up+right*30"
+
+[[scenes]] # split screen, player 1 moves
+name = "two-player"
+saves = "set2p"
+slot = 0
+route = "none*20 up*50 up+right*30 right*30 l1*20 up+left*30"
+
+[[scenes]] # the opening scene, with its black bars and camera cuts
+name = "africa2-opening"
+saves = "set1"
+slot = 5
+route = "none*180"
