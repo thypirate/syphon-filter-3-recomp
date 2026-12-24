@@ -262,3 +262,17 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
 - Bump the `psxrecomp` submodule deliberately, and record why in `scratchpad.md`. The submodule pointers are the only
   record of the framework commits; `scripts/package_source_kit.sh` refuses a submodule checked out elsewhere.
 - Python that reads disc data runs with `-I`; extractor output goes in `analysis/`, never next to scripts.
+
+## Smooth Motion identity gate
+
+Run it before and after a change to the Smooth Motion code that must not alter anything (about 4-5 minutes). It compares
+every picture, in-betweens included, and the guest state. Exit 0 = identical, 1 = different, 2 = incomplete, never a pass.
+`--saves` is the `scripts/make_level_saves.py` library; both builds must load those states.
+
+```sh
+python -I port-common/tools/smooth_gate.py check --values scripts/smooth_gate.toml --saves <library> \
+  --base <old build>.exe --new build-win-pgxp/SyphonFilter3_Recompiled.exe --out analysis/smooth-gate/<label>
+```
+
+Run it a second time with `--env SF3_SUBDIV_WHOLE=0 --env SF3_SUBDIV_WHOLE_CLAMPED=0` to reach the polygon-splitting code.
+It does not cover compiled overlay code, the governor, Vulkan or scene functions its scenes never run.
