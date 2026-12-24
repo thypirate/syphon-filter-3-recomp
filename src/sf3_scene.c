@@ -72,6 +72,8 @@ typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp, call; uint16_
  * plane; grp: the drawing call's instance (spin_fit: one rigid part), f: its focal lengths (gte_focal); affine:
  * a screen-space vertex (subdivision) the native frame textures affinely; sprite: an effect sprite's corner (SPR_* bits,
  * sprite_sort); call: the renderer call of this frame that transformed it (split views, below; 0: unknown) */
+static uint32_t s_call = 1;           /* this frame's renderer calls (world, character, object entries), from 1 */
+#define SCENE_TAG_CALL(v) ((v).call = s_call)
 #include "../port-common/smooth-motion/scene_tags.h" /* tags, vertex cache, subdivision sources */
 
 /* Two-player split screen. The arena draws the frame twice, once per player, each into its half of the frame (draw
@@ -82,7 +84,6 @@ typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp, call; uint16_
  * is fitted per half. The half is known when the lists are walked (the draw area); vertices the lists do not draw
  * (staged, subdivision corners) learn it from their renderer call: every call draws into one view only. */
 #define CALL_CAP 8192u
-static uint32_t s_call = 1;           /* this frame's renderer calls (world, character, object entries), from 1 */
 static uint8_t s_call_view[CALL_CAP]; /* each call's view as the walk saw it: bit 0 left, bit 1 right */
 static uint64_t view_tok(uint64_t tok, uint8_t view) { return view && tok ? mix(tok, 0x5649u + view) | 1u : tok; }
 static uint8_t call_view(uint32_t call) { /* 1 or 2: the call's half; 0 none or both (not usable) */
@@ -140,28 +141,6 @@ static int bound(uint32_t addr, uint32_t word, SrcV* out) {
     return 0;
 }
 
-/* Every vertex the renderers transform this frame, drawn or not (back-face culled, clipped, off screen): sealed
- * into the frame's map after the drawn ones, so a vertex the next frame draws has an older position even when the
- * older frame did not draw it (a turning character's silhouette, a wall coming round the camera). */
-#define STAGE_CAP 32768u
-static SrcV s_stage[STAGE_CAP];
-static uint32_t s_nstage;
-static SrcV gte_vertex(const struct CPUState* cpu, uint32_t k, uint64_t tok) {
-    SrcV s;
-    memset(&s, 0, sizeof s);
-    PGXPProjection p;
-    s_tag.sources++;
-    /* Behind the camera too (signed z): the in-between clips at the near plane after interpolating. */
-    if (pgxp_get_gte_projection(k, cpu->gte_data[12 + k], &p) && fabsf(p.z) > 0.01f) {
-        s.tok = tok ? tok : 1;
-        s.call = s_call;
-        s.p.x = p.x; s.p.y = p.y; s.p.z = p.z;
-        s.nz = p.near_z;
-        s.sz = (uint16_t)cpu->gte_data[17 + k];
-        if (s_nstage < STAGE_CAP) s_stage[s_nstage++] = s;
-    } else s_tag.no_projection++;
-    return s;
-}
 
 #define T0 8
 #define T1 9
@@ -509,6 +488,8 @@ typedef struct {
     int16_t odx[MAP_SIZE], ody[MAP_SIZE]; /* the draw offset it was drawn with (MAP_NO_OFFSET: not drawn) */
     Deriv dv[DERIV_CAP * 2];   /* the frame's subdivision corners by token (open addressing; tok 0 = free) */
 } Rec;
+static struct { uint64_t overwritten, retargeted, kept; } s_vret; /* debug: textures a later copy overwrites (retarget) */
+#define SCENE_NOTE_OVERWRITTEN() (s_vret.overwritten++)
 #include "../port-common/smooth-motion/scene_frame.h" /* drawn positions, maps, motion field, spins */
 
 static Rec* s_rec;              /* SLOTS records, allocated at activation */
@@ -522,13 +503,9 @@ static uint16_t s_pkt_cur;
 static uint32_t s_fills, s_fill_last[3]; /* debug: fills walked, the last one's words */
 static uint64_t s_copy[8];
 static uint32_t s_ncopy, s_copy_wh;
-/* The frame's VRAM copies (GP0 0x80), in command order; at: triangles recorded before it. See retarget(). */
-#define VCOPY_CAP 64
-typedef struct { int16_t sx, sy, dx, dy, w, h; uint32_t at; uint8_t list; uint16_t pkt; } VCopy;
-static VCopy s_vcopy[VCOPY_CAP], s_vcopy_last[VCOPY_CAP];
-static uint32_t s_nvcopy, s_nvcopy_last;
+static VCopy s_vcopy_last[VCOPY_CAP]; /* debug: the last frame's copies (s_vcopy) */
+static uint32_t s_nvcopy_last;
 static uint8_t s_vcopy_lost; /* a copy not recorded (full, or wrapping the VRAM edge): no retargeting this frame */
-static struct { uint64_t overwritten, retargeted, kept; } s_vret;
 static int s_retarget_on = 1; /* debug: mod_cmd sf3_scene c0/c1 */
 
 static void display_width_refresh(void);
@@ -1285,31 +1262,9 @@ static void direct_gp0(struct CPUState* cpu, uint32_t a) {
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Sealing a frame (emulation thread) and its VRAM snapshot (render thread)                                     */
 
-/* Textures a later copy of the same frame overwrites. SF3 copies each character's face (16x64 halfwords, from a bank
- * at y 320) into one shared slot at (896,0) right before drawing that character (list 3). The in-betweens sample the
- * VRAM snapshot taken at the frame's end, which holds only the last copy: every other character drew with that one's
- * face (a pale, bearded face on a dark-skinned guard, in the in-betweens only). A textured polygon whose texels or
- * CLUT a later copy overwrites samples instead the source of the copy that filled them before it was drawn: the same
- * words, unchanged in the snapshot as long as no later copy writes there. Otherwise it is left as it was. */
-/* The copy that wrote area a (inclusive x0 y0 x1 y1) last before triangle i, if a later one overwrites it and the
- * earlier one wrote all of it from a source no later copy touches; -1: not overwritten, -2: overwritten, kept. */
-static int filled_by(uint32_t i, const int a[4]) {
-    int later = 0, last = -1;
-    for (uint32_t c = 0; c < s_nvcopy; c++) {
-        const VCopy* v = &s_vcopy[c];
-        if (!rect_hit(a, v->dx, v->dy, v->w, v->h)) continue;
-        if (v->at > i) later = 1;
-        else last = (int)c;
-    }
-    if (!later) return -1;
-    s_vret.overwritten++;
-    if (last < 0 || !rect_in(a, s_vcopy[last].dx, s_vcopy[last].dy, s_vcopy[last].w, s_vcopy[last].h)) return -2;
-    const VCopy* f = &s_vcopy[last];
-    const int src[4] = {a[0] + f->sx - f->dx, a[1] + f->sy - f->dy, a[2] + f->sx - f->dx, a[3] + f->sy - f->dy};
-    for (uint32_t c = (uint32_t)last + 1; c < s_nvcopy; c++)
-        if (rect_hit(src, s_vcopy[c].dx, s_vcopy[c].dy, s_vcopy[c].w, s_vcopy[c].h)) return -2;
-    return last;
-}
+/* Repoints the polygons whose texture a later copy overwrites (filled_by, scene_frame.h). SF3 copies each character's
+ * face (16x64 halfwords, from a bank at y 320) into one shared slot at (896,0) right before drawing that character
+ * (list 3): without this a guard with dark skin had another one's pale, bearded face, in the in-betweens only. */
 static void retarget(Rec* r) {
     if (!s_nvcopy || s_vcopy_lost || !s_retarget_on) return;
     for (uint32_t i = 0; i < r->ntris; i++) {
@@ -1757,10 +1712,16 @@ static int far_at(float x, float y, float* dx, float* dy) {
     return 1;
 }
 
-/* This game's part of scene_pair.h, with the functions it declares: */
+/* This game's part of scene_pair.h, with the functions it declares. (The flicker clip_box stops was seen in the Tokyo
+ * hotel corridor, on the wall left of the painting: user savestate slot 4.) */
 typedef struct { P3 p; float u, v, c[3], sz_bias; char how; int8_t src; /* the triangle's corner, -1 a cut point */ } ClipV;
 static struct { uint64_t overlays, blended, unpaired; uint32_t last_old, last_new; } s_fade;
 #define SCENE_FADES_ENV "SF3_SMOOTH_FADES" /* 1 / 0 overrides the launcher for a test run */
+static int same_list(const Tri* a, const Tri* b) { return a->list == b->list; }
+#define SCENE_OWN_WINDOW(t) 0
+#define SCENE_NOTE_CUT(c) ((c)->src = -1) /* odump: a cut point has no newer position of its own */
+#define SCENE_NOTE_OUT(n) (s_out_path[n] = 0) /* odump: not drawn by render_pair's own paths */
+#define SCENE_SPIN_SKIP(grp) 0
 #include "../port-common/smooth-motion/scene_pair.h" /* pairing, spinning parts, screen fades */
 
 /* Screen-space primitives (no projected vertex: the HUD, character blob shadows, wall pieces the game clipped at the
@@ -1773,14 +1734,6 @@ static struct { uint64_t overlays, blended, unpaired; uint32_t last_old, last_ne
  * "3" two slots away and sat between slots, over its neighbours, for both in-betweens (98-106 of 158 in-betweens at
  * a countdown save; now 0). */
 static int pairable(const Tri* t) { return !t->proj && t->kind != 4 && t->kind != 0; }
-static int same_look(const Tri* a, const Tri* b) {
-    if (a->list != b->list || a->kind != b->kind || a->textured != b->textured || a->m.semi != b->m.semi) return 0;
-    if (!a->textured) return 1;
-    if (a->m.texpage != b->m.texpage || a->m.clut_x != b->m.clut_x || a->m.clut_y != b->m.clut_y) return 0;
-    for (int k = 0; k < 3; k++)
-        if (a->u[k] != b->u[k] || a->v[k] != b->v[k]) return 0;
-    return 1;
-}
 static const Tri* pair_old(const Rec* old, const Tri* t) {
     const Tri* best = NULL;
     int best_d = (int)FIELD_MAX + 1, replaced = 0;
@@ -2000,7 +1953,6 @@ static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok
 #define SPIN_MAX_REL 0.01 /* the fit's largest error: 1% of the part's spread (rms distance from its centre), plus a pixel
                             * at the vertex's depth (without geometry correction the corners are whole-pixel words) */
 static uint64_t s_spin_old, s_spin_nw;
-static int s_spin_on = 1; /* debug: mod_cmd sf3_scene spin0 / spin1 */
 static int s_spin_far = 1; /* render_pair's far path (was debug spinf0 / spinf1) */
 static int s_spin_under = 1; /* debug: spinu0 / spinu1 (underlay) */
 static int s_spin_drop = 1; /* debug: spind0 / spind1 (render_pair: untextured pieces the GPU would drop) */
@@ -2010,10 +1962,6 @@ static struct {
     uint64_t rebuilt, fallback;
     double turn[2];
 } s_spins; /* path: screen-space (far), affinely subdivided, from projections, other */
-static const Spin* spin_group(uint32_t grp) {
-    const Spin* g = s_spin_on ? spin_find(grp, 0) : NULL;
-    return g && g->ok == 1 ? g : NULL;
-}
 /* debug "spinwatch GRP PATH": the next pair whose fit of GRP fails (ok 0 with 6 corners), written to PATH. */
 static uint32_t s_watch_grp;
 static char s_watch_path[512];
@@ -2191,81 +2139,11 @@ static void lerp_p(const Rec* nw, const Tri* t, int k, const P3* q, const P3* p,
     out->z = (float)(q->z + (p->z - q->z) * alpha);
 }
 
-/* Near-plane clipping in between, as the native frames do it (gpu.c native_wide_projective_draw, near_z of the
- * projection): the homogeneous projection (x*z, y*z, z) is linear in view space, so the polygon is cut at
- * z = near_z by linear interpolation of position, texture coordinates and colour, and drawn as one or two
- * triangles. Without it, a wall passing the camera was drawn in between from the game's clamped screen shape. */
-static int clip_near(const ClipV in[3], float nz, ClipV out[4]) {
-    int n = 0;
-    for (int k = 0; k < 3; k++) {
-        const ClipV* a = &in[k];
-        const ClipV* b = &in[(k + 1) % 3];
-        const int ain = a->p.z >= nz, bin = b->p.z >= nz;
-        if (ain) out[n++] = *a;
-        if (ain != bin) {
-            const float f = (nz - a->p.z) / (b->p.z - a->p.z);
-            ClipV* c = &out[n++];
-            c->p.x = a->p.x + (b->p.x - a->p.x) * f;
-            c->p.y = a->p.y + (b->p.y - a->p.y) * f;
-            c->p.z = nz;
-            c->u = a->u + (b->u - a->u) * f;
-            c->v = a->v + (b->v - a->v) * f;
-            c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
-            for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
-            c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
-            c->src = -1;
-        }
-    }
-    return n;
-}
-/* The native frame cuts such a polygon at the draw area's edges too, in the same homogeneous space
- * (gpu_projective_clip.h, from gl_renderer_draw_projected_triangle), so the colour and texture coordinates it
- * interpolates across the screen start from their true values at the screen edge. Cut at the near plane alone, an
- * in-between interpolated them on screen from a corner far off it: a wall beside the camera whose corner behind it
- * is lit differently came out darker in between than in the game frames, a 20 Hz flicker while standing still
- * (Tokyo hotel corridor, wall left of the painting, user savestate slot 4). dx, dy: the screen offset of
- * (x / z, y / z); x0..y1: the box, in output pixels. */
-static int clip_box(ClipV* poly, int n, double dx, double dy, double x0, double x1, double y0, double y1) {
-    ClipV tmp[12];
-    for (int plane = 0; plane < 4 && n; plane++) {
-        int m = 0;
-        for (int k = 0; k < n && m < 11; k++) {
-            const ClipV* a = &poly[(k + n - 1) % n];
-            const ClipV* b = &poly[k];
-            double d[2];
-            for (int s = 0; s < 2; s++) {
-                const P3* p = s ? &b->p : &a->p;
-                d[s] = plane == 0 ? p->x + (dx - x0) * p->z
-                     : plane == 1 ? (x1 - dx) * p->z - p->x
-                     : plane == 2 ? p->y + (dy - y0) * p->z
-                                  : (y1 - dy) * p->z - p->y;
-            }
-            if ((d[0] >= 0) != (d[1] >= 0)) {
-                const float f = (float)(d[0] / (d[0] - d[1]));
-                ClipV* c = &tmp[m++];
-                c->p.x = a->p.x + (b->p.x - a->p.x) * f;
-                c->p.y = a->p.y + (b->p.y - a->p.y) * f;
-                c->p.z = a->p.z + (b->p.z - a->p.z) * f;
-                c->u = a->u + (b->u - a->u) * f;
-                c->v = a->v + (b->v - a->v) * f;
-                c->sz_bias = a->sz_bias + (b->sz_bias - a->sz_bias) * f;
-                for (int j = 0; j < 3; j++) c->c[j] = a->c[j] + (b->c[j] - a->c[j]) * f;
-                c->how = has_old(a->how) && has_old(b->how) ? 'L' : 'T';
-                c->src = -1;
-            }
-            if (d[1] >= 0) tmp[m++] = *b;
-        }
-        memcpy(poly, tmp, (size_t)m * sizeof *tmp);
-        n = m;
-    }
-    return n;
-}
 static int s_clip_box = 1; /* A/B: SF3_CLIP_BOX=0 cuts at the near plane only */
 static struct { uint64_t tris, out; } s_clip;
 static uint64_t s_scr_near; /* in-between triangles drawn at the GPU's positions beside the camera */
 
 int gpu_texture_correction_enabled(void); /* gpu.h: the session's perspective-correct texturing */
-static int s_persp;
 int gr_texture_filter(void); /* gpu_render.h: the renderer's texture filter (PSX_TEXTURE_FILTER_*) */
 
 static uint64_t s_t0;
@@ -2321,22 +2199,6 @@ static uint32_t triset_find(uint64_t k) { /* the newer frame's index, UINT32_MAX
 static struct { uint32_t old, anchor; } s_late[LATE_CAP];
 static uint32_t s_nlate, s_late_at;
 static uint8_t s_late_mark[MAX_TRIS];
-/* Native-wide: a packet's clip widens to the wide surface's sides, except the inner edge of a split-screen half (its
- * draw area exactly the left or right half of the frame: the two-player arenas), which the native frames keep too
- * (psxrecomp gpu_gl_renderer.c wide_split_cols). Without it the left player's view spilled over the right margin and
- * the right player's view stopped at the 4:3 edge. ox: output column of display column 0; [cx0, cx1]: the wide
- * output columns. */
-static void wide_clip_x(const PsxPresentationMaterial* m, int ox, int cx0, int cx1, int* c0, int* c2) {
-    const int native_w = cx1 + 1 - cx0 - 2 * (ox - cx0);
-    *c0 = cx0;
-    *c2 = cx1;
-    if (native_w < 2 || (native_w & 1)) return;
-    const int half = native_w / 2;
-    if (m->clip[0] == 0 && m->clip[2] == half - 1)
-        *c2 = ox + half - 1;
-    else if (m->clip[0] == half && m->clip[2] == native_w - 1)
-        *c0 = ox + half;
-}
 
 /* only < 0: every older-only triangle but the late ones; else that one late triangle. */
 static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, int y, int cx0, int cx1, int h,
@@ -2429,7 +2291,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         PsxPresentationMaterial m = t->m;
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
         if (wide_w > 0 && t->band != 3)
-            wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
+            wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
         if (c0 < cx0) c0 = cx0;
         if (c1 < y) c1 = y;
         if (c2 > cx1) c2 = cx1;
@@ -2627,7 +2489,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     PsxPresentationMaterial m = t->m;
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
     if (wide_w > 0 && t->band != 3)
-        wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
+        wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
     if (c0 < cx0) c0 = cx0;
     if (c1 < y) c1 = y;
     if (c2 > cx1) c2 = cx1;
@@ -2793,7 +2655,7 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     PsxPresentationMaterial m = t->m;
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
     if (wide_w > 0)
-        wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
+        wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
     if (c0 < cx0) c0 = cx0;
     if (c1 < y) c1 = y;
     if (c2 > cx1) c2 = cx1;
@@ -2832,77 +2694,9 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     return n + 1;
 }
 
-/* Screen fades. Switching night vision on (Select; 0x80121A80 0 -> 3) fades the picture in with a full-screen flat
- * untextured subtractive quad (semi mode 2, list 4, display 0..384 x 0..240 at the draw offset) whose grey falls by
- * about 0x15 per game frame: EA D5 C0 AA 95 80 6A 55 40 2A 15 00 (observed with sf3_scene "at 300 20", user savestate
- * cards_e). In-engine cutscenes fade to black and back with the same quad, the grey rising 00 15 2A .. EA, then an
- * opaque black quad, then falling again. The ramp is linear; the uneven steps on screen are the subtraction clipping a
- * dark scene at black. The in-betweens drew the newer frame's grey, so the picture moved in 20 Hz steps. With smooth
- * fades on, such an
- * overlay present in both game frames at the same place takes the grey between the two, so the fade moves at 60 fps.
- * An overlay is a flat untextured semi-transparent quad or rectangle without projection that covers at least half of
- * the display; it pairs with the older frame's overlay of the same list, kind, blend mode and screen corners. One the
- * older frame lacks (the first frame of a fade, a one-frame flash) is drawn as the newer frame has it, as before.
- * Launcher: Mods > Smooth Motion > Screen fades (auto: smooth, but the original steps when vertex correction is off,
- * the Classic picture); SF3_SMOOTH_FADES=1 / 0 overrides it; mod_cmd sf3_scene fade0 / fade1 / fade. */
-static int fade_same(const Tri* a, const Tri* b) {
-    return a->list == b->list && a->kind == b->kind && a->m.semi == b->m.semi && fade_overlay(a) && same_place(a, b);
-}
 
 /* x, y, w, h: the native display region. wide_w > 0: a native-wide present, output columns [0, wide_w) with the
  * display's column 0 at wide_off (psx_presentation_gpu_wide_layout); otherwise output at the display region. */
-/* Turn one original triangle, clip in homogeneous view space, then submit it with the original UVs and colors.
- * The projection and scene depth use the same turned Z. A validated GTE SZ at the source adds only its
- * quantization bias, interpolated across newly clipped edges. */
-static uint32_t spin_emit(const Spin* g, const Tri* t, PsxPresentationMaterial m, uint64_t texture, double alpha,
-                          int ox, int y, uint32_t identity, uint32_t n) {
-    ClipV in[3] = {0}, out[12];
-    float uv[3][2] = {{0}};
-    if (t->textured) {
-        m.texture_version = texture;
-        tri_limits(t, s_persp, &m, uv);
-        m.filter = tri_filter(t);
-    }
-    for (int k = 0; k < 3; k++) {
-        spin_turn(g, &t->p[k], alpha, &in[k].p);
-        in[k].u = uv[k][0];
-        in[k].v = uv[k][1];
-        in[k].how = 'L';
-        vertex_color(t, k, in[k].c);
-        const float bias = t->native_sz[k] - t->p[k].z;
-        if (t->native_sz[k] > 0 && t->native_sz[k] < UINT16_MAX && fabsf(bias) <= 1.0f)
-            in[k].sz_bias = bias;
-    }
-    const int dx = t->dx + ox, dy = t->dy + y;
-    int vertices = clip_near(in, fmaxf(t->near_z, 1.0f), out);
-    vertices = clip_box(out, vertices, dx, dy, m.clip[0] - 1.0, m.clip[2] + 2.0,
-                        m.clip[1] - 1.0, m.clip[3] + 2.0);
-    const int scene_depth = t->depth == PSX_PRESENTATION_SCENE_DEPTH;
-    for (int j = 1; j + 1 < vertices; j++) {
-        const ClipV* corners[3] = {&out[0], &out[j], &out[j + 1]};
-        PsxPresentationTriangle* triangle = &s_out_tri[n];
-        memset(triangle, 0, sizeof *triangle);
-        triangle->identity = identity;
-        triangle->resource = n;
-        triangle->flags = (s_persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
-        for (int k = 0; k < 3; k++) {
-            const ClipV* a = corners[k];
-            PsxPresentationDrawVertex* v = &triangle->vertices[k];
-            v->x = a->p.x / a->p.z + dx;
-            v->y = a->p.y / a->p.z + dy;
-            v->reciprocal_z = 1.0f / a->p.z;
-            v->depth = scene_depth ? fmaxf(1.0f, a->p.z + a->sz_bias) : a->p.z;
-            v->uv[0] = a->u;
-            v->uv[1] = a->v;
-            memcpy(v->color, a->c, sizeof a->c);
-            v->color[3] = 1.0f;
-        }
-        emit_depth(triangle, t);
-        s_out_fix[n] = 0; s_out_path[n] = 0;
-        s_out_mat[n++] = m;
-    }
-    return n;
-}
 
 /* Draws a newer frame makes onto the picture on screen. The game draws most of a frame into the hidden buffer, but
  * some of it into the buffer being shown, at the start of its list: the AUG scope's black box (a 0x60 rectangle at
@@ -3151,7 +2945,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
          * inner edge: wide_clip_x); fills keep their rect. */
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
         if (wide_w > 0 && (t->band != 3 || band))
-            wide_clip_x(&m, ox, cx0, cx1, &c0, &c2);
+            wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
         if (c0 < cx0) c0 = cx0;
         if (c1 < y) c1 = y;
         if (c2 > cx1) c2 = cx1;
