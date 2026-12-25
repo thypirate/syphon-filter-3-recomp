@@ -50,6 +50,12 @@ launcher.
   the same in all four games, or differ in a line or two, moved to `port-common/smooth-motion/`. No change in play: the
   compiler makes the same machine code for the module as before.
 
+- **Unused A/B test switches are gone from the Smooth Motion code.** They only compared a fix with the picture before it,
+  and nothing used them any more: the environment variables `SF3_CLIP_BOX`, `SF3_WELD`, `SF3_RESHOW` and
+  `SF3_FIELD_FAR`, and the `sf3_scene` debug subcommands `w0/w1`, `f0/f1`, `o0/o1`, `ap0/ap1`, `g0/g1`, `n0/n1`,
+  `weld0/weld1`, `far0/far1`, `reshow0/reshow1` and the on/off forms of `spin`. No change in play: the fixes stay on, and
+  the status replies `weld`, `far`, `reshow`, `gone` and `spin` read as before.
+
 - **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
   the build kit no longer carries official box art, disc art or console logos for other consoles.
 
