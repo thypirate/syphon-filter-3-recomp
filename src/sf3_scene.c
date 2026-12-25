@@ -74,7 +74,13 @@ typedef struct { uint64_t tok; P3 p; float nz, f[2]; uint32_t grp, call; uint16_
  * sprite_sort); call: the renderer call of this frame that transformed it (split views, below; 0: unknown) */
 static uint32_t s_call = 1;           /* this frame's renderer calls (world, character, object entries), from 1 */
 #define SCENE_TAG_CALL(v) ((v).call = s_call)
+#define SCENE_FORGET_CALL(v) ((v).call = 0)
+#define SCENE_BIND_SLOT(addr) hash_addr(addr, BIND_SIZE)
 #include "../port-common/smooth-motion/scene_tags.h" /* tags, vertex cache, subdivision sources */
+/* A packet sent again in later frames (BIND_AGES) in this game: night vision draws each character's silhouette from the
+ * last three frames as a thermal trail (0x8001B10C's flat path, bound at 0x8001B938; cyan the newest, sent a frame after
+ * it was built, then blue, then dark blue). Without the older ages the layers were untagged screen pieces matched to the
+ * older frame by guesswork, and cracked and shimmered in between. */
 
 /* Two-player split screen. The arena draws the frame twice, once per player, each into its half of the frame (draw
  * areas the left and the right half), with the same rooms, instances and models through each player's camera: every
@@ -97,50 +103,6 @@ static void call_begin(void) {
 /* The renderers keep transformed vertices in a cache (8-byte entries) and build packets from it later, through
  * arithmetic (packed depth|y|x words), so the tag cannot ride on the word itself: it is kept here by the cache
  * entry's address, and bound to the packet word's address when the packet is complete. */
-#define SPR_CORNER 1u /* SrcV.sprite bits (sprite_sort) */
-#define SPR_FIRST 2u
-#define SPR_LAST 4u
-#define BIND_SIZE 65536u
-static BindEnt s_bind[BIND_SIZE];
-
-/* A binding stays readable for BIND_AGES frames: the game sends some packets again in later frames without rebuilding
- * them. Night vision draws each character's silhouette from the last three frames as a thermal trail (0x8001B10C's
- * flat path, bound at 0x8001B938; cyan the newest, sent a frame after it was built, then blue, then dark blue).
- * Each age is its own instance (the tag mixed with the age): the trail's blue layer moves from the older frame's
- * blue layer, not from the cyan one with the same tag. Unbound, the layers were untagged screen pieces matched to the
- * older frame by guesswork and cracked and shimmered in between. */
-static void bind(uint32_t addr, const SrcV* v) {
-    if (!v->tok) return;
-    const uint32_t word = psx_mod_read_word(addr);
-    uint32_t h = hash_addr(addr, BIND_SIZE);
-    for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
-        BindEnt* e = &s_bind[h];
-        if (!bind_live(e) || e->addr == addr) {
-            e->gen = s_gen; e->addr = addr; e->word = word; e->v = *v;
-            s_tag.bound++;
-            return;
-        }
-    }
-    s_tag.bind_full++;
-}
-static int bound(uint32_t addr, uint32_t word, SrcV* out) {
-    uint32_t h = hash_addr(addr, BIND_SIZE);
-    for (uint32_t n = 0; n < 64; n++, h = (h + 1) & (BIND_SIZE - 1)) {
-        const BindEnt* e = &s_bind[h];
-        if (!bind_live(e)) return 0;
-        if (e->addr == addr) {
-            if (e->word != word) return 0; /* rewritten since (e.g. near-plane clipping) */
-            *out = e->v;
-            if (e->gen != s_gen) {
-                out->tok = aged_tok(out->tok, s_gen - e->gen);
-                out->call = 0; /* an older frame's call */
-            }
-            return 1;
-        }
-    }
-    return 0;
-}
-
 
 #define T0 8
 #define T1 9
@@ -423,7 +385,6 @@ static void sub_link(struct CPUState* cpu, uint32_t a) { /* sw s3,(a1): sub-quad
 /* ------------------------------------------------------------------------------------------------------------ */
 /* Frame records: every primitive of one frame, as triangles                                                     */
 
-#define SLOTS 6
 #define MAX_TRIS 24576
 
 typedef struct {
@@ -490,22 +451,12 @@ typedef struct {
 } Rec;
 static struct { uint64_t overwritten, retargeted, kept; } s_vret; /* debug: textures a later copy overwrites (retarget) */
 #define SCENE_NOTE_OVERWRITTEN() (s_vret.overwritten++)
+#define SCENE_OTHER_COMMAND(w, left) unsupported(w)
+#define SCENE_RELEASE_EXTRA(slot, seq) ((void)0)
 #include "../port-common/smooth-motion/scene_frame.h" /* drawn positions, maps, motion field, spins */
 
-static Rec* s_rec;              /* SLOTS records, allocated at activation */
-static Rec* s_fill;             /* its record */
-static _Atomic uint64_t s_rt_latest; /* newest frame whose snapshot completed, in render-thread order */
-static uint64_t s_release[SLOTS];    /* render thread: texture version to release when the slot is reused */
-
-static uint32_t s_last_unsupported;
-static uint8_t s_list_cur, s_kind_cur; /* list index within the frame, primitive kind being parsed */
-static uint16_t s_pkt_cur;
-static uint32_t s_fills, s_fill_last[3]; /* debug: fills walked, the last one's words */
-static uint64_t s_copy[8];
-static uint32_t s_ncopy, s_copy_wh;
 static VCopy s_vcopy_last[VCOPY_CAP]; /* debug: the last frame's copies (s_vcopy) */
 static uint32_t s_nvcopy_last;
-static uint8_t s_vcopy_lost; /* a copy not recorded (full, or wrapping the VRAM edge): no retargeting this frame */
 static int s_retarget_on = 1; /* debug: mod_cmd sf3_scene c0/c1 */
 
 static void display_width_refresh(void);
@@ -854,111 +805,6 @@ static void line(uint32_t p0, uint32_t p1, uint32_t c0, uint32_t c1, uint32_t cm
         }
         t->drawn = 7;
     }
-}
-
-/* Parse one packet's GP0 words. Returns 0 on a command this stage cannot present. */
-static int packet(const uint32_t* w, const uint32_t* a, uint32_t n) {
-    uint32_t i = 0;
-    while (i < n) {
-        const uint32_t cmd = w[i] >> 24, left = n - i;
-        if (cmd >= 0x20 && cmd < 0x40) {
-            const int nv = (cmd & 8) ? 4 : 3, tex = (cmd >> 2) & 1, gour = (cmd >> 4) & 1;
-            const uint32_t need = 1u + (uint32_t)(nv * (1 + tex) + (gour ? nv - 1 : 0));
-            if (left < need) return 0;
-            s_kind_cur = 1;
-            polygon(w + i, a + i);
-            i += need;
-        } else if (cmd >= 0x60 && cmd < 0x80) {
-            const int size = (cmd >> 3) & 3, tex = (cmd >> 2) & 1;
-            const uint32_t need = 2u + (uint32_t)tex + (size == 0 ? 1u : 0u);
-            if (left < need) return 0;
-            const uint32_t xy = w[i + 1], uv = tex ? w[i + 2] : 0;
-            int rw = 1, rh = 1;
-            if (size == 0) { rw = (int)(w[i + 2 + tex] & 0x3FF); rh = (int)((w[i + 2 + tex] >> 16) & 0x1FF); }
-            else if (size == 2) rw = rh = 8;
-            else if (size == 3) rw = rh = 16;
-            if (s_e1 & 0x3000) return 0; /* flipped rectangles */
-            s_kind_cur = 2;
-            if (rw && rh)
-                rect_tris(sext11(xy), sext11(xy >> 16), rw, rh, (int)(uv & 255), (int)((uv >> 8) & 255), w[i],
-                          tex, cmd, (uint16_t)(uv >> 16));
-            i += need;
-        } else if (cmd >= 0x40 && cmd < 0x60) {
-            const int gour = (cmd >> 4) & 1, poly = (cmd >> 3) & 1;
-            s_kind_cur = 3;
-            uint32_t c0 = w[i], p0 = w[i + 1];
-            i += 2;
-            for (int seg = 0; ; seg++) {
-                if (i >= n) return poly ? 1 : 0; /* a polyline may end with the packet */
-                if (poly && seg && (w[i] & 0xF000F000u) == 0x50005000u) { i++; break; }
-                uint32_t c1 = c0;
-                if (gour) { c1 = w[i++]; if (i >= n) return 0; }
-                const uint32_t p1 = w[i++];
-                line(p0, p1, c0, c1, cmd, gour);
-                c0 = c1;
-                p0 = p1;
-                if (!poly) break;
-            }
-        } else if (cmd == 0x02) {
-            if (left < 3) return 0;
-            s_fills++;
-            s_kind_cur = 4;
-            s_fill_last[0] = w[i]; s_fill_last[1] = w[i + 1]; s_fill_last[2] = w[i + 2];
-            const int x = (int)(w[i + 1] & 0x3F0), y = (int)((w[i + 1] >> 16) & 0x1FF);
-            const int fw = (int)(((w[i + 2] & 0x3FF) + 15) & ~15u), fh = (int)((w[i + 2] >> 16) & 0x1FF);
-            for (int q = 0; q < 2 && fw && fh; q++) {
-                Tri* t = new_tri();
-                if (!t) return 0;
-                t->dx = (int16_t)-t->ax; /* fills address VRAM directly: no offset, no draw area */
-                t->dy = (int16_t)-t->ay;
-                t->m.clip[0] = (int16_t)(x - t->ax);
-                t->m.clip[1] = (int16_t)(y - t->ay);
-                t->m.clip[2] = (int16_t)(x + fw - 1 - t->ax);
-                t->m.clip[3] = (int16_t)(y + fh - 1 - t->ay);
-                t->m.flags = 0;
-                t->band = 3; /* a clear of the whole frame fills the wide surface too (glb_wide_clear) */
-                const int xs[2][3] = {{x, x + fw, x}, {x + fw, x, x + fw}};
-                const int ys[2][3] = {{y, y, y + fh}, {y, y + fh, y + fh}};
-                for (int k = 0; k < 3; k++) {
-                    t->sx[k] = (int16_t)xs[q][k];
-                    t->sy[k] = (int16_t)ys[q][k];
-                    t->rgb[k] = w[i] & 0xFFFFFFu;
-                }
-            }
-            i += 3;
-        } else if (cmd == 0x80) { /* VRAM copy: a texture side effect unless it writes into the frame's area */
-            if (left < 4) return 0;
-            const uint32_t dx = w[i + 2] & 0x3FF, dy = (w[i + 2] >> 16) & 0x1FF;
-            const uint32_t cw = w[i + 3] & 0x3FF, ch = (w[i + 3] >> 16) & 0x1FF;
-            s_copy[s_ncopy++ % 8] = (uint64_t)w[i + 1] | (uint64_t)w[i + 2] << 32;
-            s_copy_wh = w[i + 3];
-            if (w[i + 1] != w[i + 2]) { /* src == dst: a no-op the game uses as a sync */
-                const uint32_t sx = w[i + 1] & 0x3FF, sy = (w[i + 1] >> 16) & 0x1FF;
-                const uint32_t rw = ((cw - 1) & 0x3FF) + 1, rh = ((ch - 1) & 0x1FF) + 1; /* 0 = the whole extent */
-                if (s_nvcopy < VCOPY_CAP && sx + rw <= 1024 && dx + rw <= 1024 && sy + rh <= 512 && dy + rh <= 512) {
-                    VCopy* c = &s_vcopy[s_nvcopy++];
-                    c->sx = (int16_t)sx; c->sy = (int16_t)sy; c->dx = (int16_t)dx; c->dy = (int16_t)dy;
-                    c->w = (int16_t)rw; c->h = (int16_t)rh;
-                    c->at = s_fill ? s_fill->ntris : 0;
-                    c->list = s_list_cur; c->pkt = s_pkt_cur;
-                } else s_vcopy_lost = 1;
-            }
-            const uint32_t x1 = s_e3 & 0x3FF, y1 = (s_e3 >> 10) & 0x1FF, x2 = s_e4 & 0x3FF, y2 = (s_e4 >> 10) & 0x1FF;
-            if (w[i + 1] != w[i + 2] && dx <= x2 && dx + cw > x1 && dy <= y2 && dy + ch > y1) {
-                s_last_unsupported = cmd; /* src == dst: a no-op the game uses as a sync */
-                return 0;
-            }
-            i += 4;
-        } else if (cmd == 0xE1) { s_e1 = w[i++]; }
-        else if (cmd == 0xE2) { s_e2 = w[i++]; }
-        else if (cmd == 0xE3) { s_e3 = w[i++]; }
-        else if (cmd == 0xE4) { s_e4 = w[i++]; }
-        else if (cmd == 0xE5) { s_e5 = w[i++]; }
-        else if (cmd == 0xE6) { s_e6 = w[i++]; }
-        else if (cmd == 0x00 || cmd == 0x01 || (cmd >= 0x03 && cmd < 0x20) || (cmd >= 0xE0 && cmd < 0xF0)) i++;
-        else { s_last_unsupported = cmd; return 0; } /* lines, VRAM copies/transfers */
-    }
-    return 1;
 }
 
 /* Effect sprites: fire, smoke and the other particle effects. The effect draw loop (0x80013154, its node list at
@@ -1407,17 +1253,6 @@ static void seal(Rec* r) {
     }
 }
 
-static void snapshot_ready(void* user, uint64_t version) { /* render thread, in command order */
-    const uint64_t seq = (uint64_t)(uintptr_t)user;
-    Rec* r = &s_rec[seq % SLOTS];
-    const uint32_t slot = (uint32_t)(seq % SLOTS);
-    if (s_release[slot]) psx_presentation_gpu_release(s_release[slot]);
-    s_release[slot] = version;
-    if (atomic_load(&r->seq) != seq || !version) return;
-    r->texture = version;
-    atomic_store(&s_rt_latest, seq);
-}
-
 static struct { uint64_t frames, sealed, snap_refused; } s_cap;
 
 static void frame_end(struct CPUState* cpu, uint32_t a) {
@@ -1722,6 +1557,10 @@ static int same_list(const Tri* a, const Tri* b) { return a->list == b->list; }
 #define SCENE_NOTE_CUT(c) ((c)->src = -1) /* odump: a cut point has no newer position of its own */
 #define SCENE_NOTE_OUT(n) (s_out_path[n] = 0) /* odump: not drawn by render_pair's own paths */
 #define SCENE_SPIN_SKIP(grp) 0
+#define SCENE_VIEWS 3 /* the whole frame, the split screen's halves */
+#define SCENE_NOTE_SAMPLES(os, ns, n) ((void)0)
+#define SCENE_NOTE_CAMERA(m) ((void)0)
+#define SCENE_LIST_PLACE(r, t) ((t)->list)
 #include "../port-common/smooth-motion/scene_pair.h" /* pairing, spinning parts, screen fades */
 
 /* Screen-space primitives (no projected vertex: the HUD, character blob shadows, wall pieces the game clipped at the
@@ -1761,22 +1600,8 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
     return replaced && best_d ? NULL : best;
 }
 
-/* A projected vertex in between: its tag's older position lerped to the newer one ('L'), or the newer one when the
- * older frame has no usable position (T: tag missing, A: ambiguous, P: no tag). */
-static struct { uint64_t tried, rebuilt; } s_der;
-
-/* Level geometry the older frame never transformed (turning brings it in at the screen edge): its older position
- * follows from the camera's motion. The projection records are linear in view space (gte.cpp: x*z.. = OFX*z +
- * h*MAC1, OFY*z + h*MAC2, z), and level geometry is static, so between two frames every level vertex's older
- * record is one affine map of its newer one. The map is fitted, per frame pair, to the level vertices both frames
- * hold (weighted by 1/z, so the error is in screen pixels; one pass dropping the outliers: doors, lifts), and
- * applied to the level vertices that only the newer frame has. A split screen's halves are two cameras: one map per
- * view (Tri.view), each fitted to its own half's vertices. */
-typedef struct { uint64_t old_seq, nw_seq; int ok, inv_ok; double m[3][4], inv[3][4]; uint32_t n; float median; } RepFit;
-static RepFit s_repv[3];
+/* The camera map of t's view (scene_pair.h). */
 static const RepFit* rep_of(const Tri* t) { return &s_repv[t->view < 3 ? t->view : 0]; }
-static struct { uint64_t fits, ok; } s_reps;
-static float s_rep_e[REP_SAMPLES];
 static int cmp_float(const void* a, const void* b) {
     const float x = *(const float*)a, y = *(const float*)b;
     return x < y ? -1 : x > y;
@@ -1794,55 +1619,6 @@ static float rep_errors(const double m[3][4], uint32_t n) { /* screen px; return
     qsort(sorted, n, sizeof *sorted, cmp_float);
     return n ? sorted[n / 2] : 1e9f;
 }
-static void rep_fit_view(const Rec* old, const Rec* nw, uint8_t view) {
-    RepFit* const rp = &s_repv[view];
-    const uint64_t os = atomic_load(&old->seq), ns = atomic_load(&nw->seq);
-    if (rp->old_seq == os && rp->nw_seq == ns) return;
-    rp->old_seq = os;
-    rp->nw_seq = ns;
-    rp->ok = rp->inv_ok = 0;
-    s_reps.fits++;
-    uint32_t n = 0;
-    for (uint32_t i = 0; i < nw->ntris && n < REP_SAMPLES; i++) {
-        const Tri* t = &nw->tris[i];
-        if (!t->world || t->ax != nw->ax || t->ay != nw->ay || t->view != view) continue;
-        for (int k = 0; k < 3 && n < REP_SAMPLES; k++) {
-            if (!(t->world & (1u << k)) || !t->tok[k] || t->p[k].z < 16.0f) continue;
-            const uint32_t hh = map_find(old, t->tok[k]);
-            if (hh == MAP_SIZE || old->key[hh] != t->tok[k] || old->amb[hh] == 1 || old->val[hh].z < 16.0f) continue;
-            s_rep_a[n] = t->p[k];
-            s_rep_b[n] = old->val[hh];
-            n++;
-        }
-    }
-    static uint8_t use[REP_SAMPLES];
-    memset(use, 1, n);
-    double m[3][4];
-    if (!rep_solve(use, n, m)) return;
-    const float med = rep_errors(m, n);
-    const float lim = fmaxf(1.0f, 3.0f * med);
-    for (uint32_t i = 0; i < n; i++) use[i] = s_rep_e[i] <= lim;
-    if (!rep_solve(use, n, m)) return;
-    rp->median = rep_errors(m, n);
-    rp->n = n;
-    if (rp->median > 1.0f) return; /* not one camera motion: leave it to the field */
-    memcpy(rp->m, m, sizeof m);
-    rp->ok = 1;
-    s_reps.ok++;
-    /* The inverse (older record -> newer) carries level geometry that only the older frame drew forward. */
-    const double a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0],
-                 h = m[2][1], k = m[2][2];
-    const double det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
-    if (fabs(det) < 1e-9) return;
-    const double r[3][3] = {{(e * k - f * h) / det, (c * h - b * k) / det, (b * f - c * e) / det},
-                            {(f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det},
-                            {(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det}};
-    for (int o = 0; o < 3; o++) {
-        for (int j = 0; j < 3; j++) rp->inv[o][j] = r[o][j];
-        rp->inv[o][3] = -(r[o][0] * m[0][3] + r[o][1] * m[1][3] + r[o][2] * m[2][3]);
-    }
-    rp->inv_ok = 1;
-}
 static void rep_fit(const Rec* old, const Rec* nw) {
     uint8_t views = 1; /* the whole frame's map always, as before; a half's when the newer frame has that half */
     for (uint32_t i = 0; i < nw->ntris && views != 7; i++)
@@ -1852,8 +1628,6 @@ static void rep_fit(const Rec* old, const Rec* nw) {
         else s_repv[v].ok = s_repv[v].inv_ok = 0;
     }
 }
-/* The older frame's position of a tagged vertex: 'L' its own, 'D' rebuilt from its subdivision parents, 'R'
- * level geometry moved back with the camera, 'A' ambiguous, 'T' none. */
 /* The older frame's copy of a triangle: the one with the same three tags (once in that frame). A vertex shared by
  * several triangles can be drawn up to a pixel apart in each (the GPU's weld), so its older position is taken from
  * the same triangle where the older frame drew it: the in-between then starts and ends on each triangle's own
@@ -1884,53 +1658,6 @@ static const Tri* otri_find(const Rec* old, const Tri* t) {
     for (uint32_t n = 0; n < OTRI_SIZE && s_otri[h].key; n++, h = (h + 1) & (OTRI_SIZE - 1))
         if (s_otri[h].key == k) return s_otri[h].idx == OTRI_DUP ? NULL : &old->tris[s_otri[h].idx];
     return NULL;
-}
-static char old_vertex(const Rec* old, const Rec* nw, const Tri* t, uint64_t tok, const P3* pn, int world, P3* q) {
-    const Tri* ot = otri_find(old, t);
-    for (int j = 0; ot && j < 3; j++)
-        if (ot->tok[j] == tok) {
-            *q = ot->p[j];
-            /* The older frame's GPU drew this corner away from its projection (far; a packet it draws from its words,
-             * not sat): the in-between starts where that frame showed it. From the projection, a corner drawn 280 px
-             * from it beside the camera swung the wall's edge across the screen: a black wedge at the left edge for one
-             * in-between (men's room turn). The newer frame's far corners are drawn from their words likewise. */
-            if ((ot->far >> j & 1) && !ot->sat && q->z > 0.5f) {
-                q->x = ot->gx[j] * q->z;
-                q->y = ot->gy[j] * q->z;
-            }
-            q->x += (float)(ot->dx - t->dx) * q->z;
-            q->y += (float)(ot->dy - t->dy) * q->z;
-            return 'L';
-        }
-    const uint32_t hh = map_find(old, tok);
-    if (hh != MAP_SIZE && old->key[hh] == tok) {
-        /* Copies at different places in the older frame: level geometry is static, so its older position follows
-         * from the camera's motion. Drawn at the newer position instead, a door frame's corner left a dark sliver
-         * beside its lerped neighbours in between. */
-        if (old->amb[hh] == 1) {
-            if (!world || !rep_of(t)->ok) return 'A';
-            rep_apply(rep_of(t)->m, pn, q);
-            return 'R';
-        }
-        *q = old->val[hh];
-        float dx, dy;
-        old_offset(old, hh, t, &dx, &dy);
-        q->x += dx * q->z;
-        q->y += dy * q->z;
-        return 'L';
-    }
-    if (deriv_find(nw, tok)) {
-        s_der.tried++;
-        if (old_derived(old, nw, tok, 0, q)) {
-            s_der.rebuilt++;
-            return 'D';
-        }
-    }
-    if (world && rep_of(t)->ok) {
-        rep_apply(rep_of(t)->m, pn, q);
-        return 'R';
-    }
-    return 'T';
 }
 /* Spinning parts. A vertex's in-between position is a straight line from its older to its newer position (the
  * homogeneous projection is linear in view space). That is the motion of anything that moves straight, and of the
@@ -2616,37 +2343,7 @@ static void blend_colors(const Rec* old, const Tri* t, double alpha, float* c[3]
     }
     s_colored++;
 }
-/* A particle's life ends and it is reborn elsewhere (or freed): its last sprite is in the older frame only, the newborn
- * one in the newer frame only. Held to the frames, the fire's dimmest sprites popped out and in at the first
- * in-between of every game frame (in this barrel fire a sprite ends at colour 20 and is reborn at 08, of up to 88).
- * The game fades every sprite in and out over its life, so in between the ending sprite fades out where the older
- * frame drew it, and the reborn one fades in (render_pair). Only for a life the game ends: life 1 at the older frame
- * (it is reborn or freed at the next update, 0x80076B0C) and, for the newborn, a reborn particle (sprite_sort). */
-#define SPR_DIE_CAP 256u
-static struct { uint32_t old, anchor; } s_sdie[SPR_DIE_CAP];
-static uint32_t s_nsdie, s_sdie_at;
-static void sprite_die_build(const Rec* old, const Rec* nw) {
-    s_nsdie = s_sdie_at = 0;
-    triset_build(nw);
-    uint32_t anchor = nw->ntris; /* the newer copy of the next older triangle both frames draw; else the scene's end */
-    for (uint32_t i = nw->ntris; i-- > 0;)
-        if (nw->tris[i].list == nw->main_list) { anchor = i + 1; break; }
-    for (uint32_t i = old->ntris; i-- > 0;) {
-        const Tri* t = &old->tris[i];
-        if (t->ax != old->ax || t->ay != old->ay || !t->tok[0] || !t->tok[1] || !t->tok[2]) continue;
-        const uint32_t a = triset_find(tri_key(t));
-        if (a != UINT32_MAX) {
-            if (nw->tris[a].list == t->list) anchor = a;
-            continue;
-        }
-        if (t->sprite != 7 || !(t->sprite_life & SPR_LAST) || t->proj != 7 || t->zero || s_nsdie >= SPR_DIE_CAP) continue;
-        s_sdie[s_nsdie].old = i;
-        s_sdie[s_nsdie].anchor = anchor;
-        s_nsdie++;
-    }
-    /* collected back to front: put them in draw order (anchor, then the older frame's order) */
-    qsort(s_sdie, s_nsdie, sizeof s_sdie[0], gone_cmp);
-}
+/* In the barrel fire (Kazakhstan) a sprite ends at colour 20 and is reborn at 08, of up to 88 (sprite_die_build). */
 static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, double alpha, int ox, int y, int cx0,
                                 int cx1, int h, int wide_w, uint32_t n) {
     const Tri* t = &old->tris[s_sdie[j].old];
