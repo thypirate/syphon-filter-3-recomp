@@ -98,6 +98,23 @@ scripts.
   the game reads them.
 - `inputs/`: pad schedules for input-locked runs.
 
+## Privacy
+
+These rules apply to every agent. Where they differ from `CLAUDE.md` or a brief, the stricter rule wins.
+
+- **Secrets.** Do not read, print, copy or send `.env` files, key files, tokens, credentials or an agent's own login
+  file. If you find a secret in the project, stop and report the file and line, never the value. If one leaks, the owner
+  rotates it first: removing a commit does not unsend it.
+- **Personal data.** No personal email, home folder path or absolute local path in commits, issues, PRs, kits or web
+  requests. Commits use the GitHub noreply address.
+- **Owner's files.** Recordings, screenshots, saves and local notes are private. Do not publish one, or quote it in a
+  public place, unless the owner names it.
+- **Outside services.** Do not upload project files, disc data, BIOS files, savestates or decompiled code to a website,
+  converter, paste site or AI tool. The agent the owner started is the only one that reads the project.
+- **Scope.** Stay in your worktree and the paths your brief names. Do not change global settings or install packages
+  without asking.
+- **Before a push or a release**, check the diff and the kit for the points above, and report what you checked.
+
 ## Working alongside Claude (Codex)
 
 Codex builds the planned features; Claude writes a brief for each one, tests the result, reviews the diff and
