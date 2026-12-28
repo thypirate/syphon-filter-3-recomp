@@ -107,9 +107,14 @@ build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the 
   `build-win-tools/venv`, about a minute) and zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
-- psx-beetle on Windows (since 2026-12-13): `psxrecomp/beetle-psx` is a junction to the checkout shared with SF2,
-  `D:/workspace/beetle-psx` (5759277b + the hook patches + the `PSX_BEETLE_CDC_VERSION` tweak, `libmednafen_psx.a`
-  built with `make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0`). Build the oracle with the pack:
+- psx-beetle on Windows: the Beetle checkout shared by the ports, which `psxrecomp/beetle-psx` pointed to, is gone.
+  The `psx-beetle.exe` built from it on 2026-12-13 is still in the main checkout, but a rebuild needs this port's own
+  copy first: `libretro/beetle-psx-libretro` at 5759277b in `analysis/oracle/beetle-psx-src` (gitignored), the 7
+  `psxrecomp/docs/beetle_*.patch` hooks (order: `psxrecomp/docs/beetle-linux.md`) and the `PSX_BEETLE_CDC_VERSION`
+  tweak (below, "psx-beetle"). Build `libmednafen_psx.a` there with the pack's
+  `mingw32-make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0`, remove the old junction and make a new one:
+  `New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`. Then build
+  the oracle with the pack:
   `cmake -S psxrecomp/runtime -B psxrecomp/runtime/build-win-beetle -G Ninja -DCMAKE_BUILD_TYPE=Release
   -DPSX_DEBUG_TOOLS=ON -DPSX_EXECUTION_PROFILE=ENHANCED -DBUILD_TESTING=OFF -DPSX_RECOMP_UI=OFF` then
   `cmake --build psxrecomp/runtime/build-win-beetle --target psx-beetle`. The `beetle_*.py` scripts use it when it
