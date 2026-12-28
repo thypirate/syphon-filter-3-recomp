@@ -26,6 +26,9 @@ launcher.
 - **No more flash of the scene on a black screen, and no HUD blink, with Smooth Motion.** Now and then two in-between
   frames were drawn without the game's last layers: the HUD, or the black of a fade. While a level's opening scene was
   being skipped in Kabul, the scene flashed up on the black screen.
+- **Player 2's half no longer goes black in two-player split screen with Smooth Motion.** While both players moved, the
+  right half was now and then black for two in-between frames, or cut off at its right edge in a wide view. In heavy
+  scenes both halves also dropped to the game's 20 fps for a moment. Both halves now stay complete and smooth.
 
 ### Changed
 
