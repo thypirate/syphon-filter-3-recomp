@@ -40,10 +40,20 @@ Then run the release workflow (below). Without a version it uses `VERSION`, and 
 
 ## Test build after every push
 
-Each push to `main` builds a playtest zip of it on the machine with the disc and BIOS. Enable it once per clone:
+Each push to `main` builds a playtest zip of it on the machine with the disc and BIOS. Enable it once per clone.
+First run `git config --global core.hooksPath`.
+
+If it prints nothing, Git has no global hook folder:
 
 ```bash
 git config core.hooksPath .githooks
+```
+
+If it prints a folder, do not run that command: it switches the global hooks off for this clone, including any secret
+check before a push. The global pre-push hook must call `.githooks/pre-push` itself. The maintainer's hook does so with:
+
+```bash
+git config secretcheck.chain .githooks
 ```
 
 `.githooks/pre-push` then starts `scripts/test_build.sh` in the background, hidden and at below-normal priority, so
