@@ -115,18 +115,19 @@ These rules apply to every agent. Where they differ from `CLAUDE.md` or a brief,
   without asking.
 - **Before a push or a release**, check the diff and the kit for the points above, and report what you checked.
 
-## Working alongside Claude (Codex)
+## Working alongside Claude (Codex, GitHub Copilot, OpenCode)
 
-Codex builds the planned features; Claude writes a brief for each one, tests the result, reviews the diff and
-commits it after the owner has playtested and OK'd it.
+Claude, Codex, GitHub Copilot and OpenCode can all implement the planned features. Only Claude and Codex plan (write the
+brief for each one) and review the diff. Only Codex does refinement. Claude tests the result and commits it after the
+owner has playtested and OK'd it.
 
 - **Your task**: `briefs/<item>.md` (local, not in git). Read it, then `CLAUDE.md` and the "Session handoff" in
   `scratchpad.md`.
 - **Your own worktree and branch**: `git worktree add -b feat/<name> build-<name>-tree main` (add
   `/build-<name>-tree/` to `.git/info/exclude`). Never edit the main checkout or another agent's worktree.
   Framework (`psxrecomp`) or launcher (`recomp-ui`) changes go on a branch of that submodule inside your worktree.
-- **Your own debug ports and build dir**: Codex uses 4510-4519. Stop only processes you started, by PID, never by
-  image name (other sessions run the same exe).
+- **Your own debug ports and build dir**: Codex uses 4510-4519, Copilot 4480-4489, OpenCode 4490-4499. Stop only
+  processes you started, by PID, never by image name (other sessions run the same exe).
 - **Muted, read-only test runs**: `SDL_AUDIO_DRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, `PSX_REPLAY_RECORD_BOOT=0`.
   Copy savestates and memory cards into a scratch folder first; never write into `saves/` or the originals.
 - **Files**: the brief lists the files you may change. Ask (through the owner) before touching others, above all
