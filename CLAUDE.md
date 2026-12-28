@@ -107,18 +107,20 @@ build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the 
   `build-win-tools/venv`, about a minute) and zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
-- psx-beetle on Windows: the Beetle checkout shared by the ports, which `psxrecomp/beetle-psx` pointed to, is gone.
-  The `psx-beetle.exe` built from it on 2026-12-13 is still in the main checkout, but a rebuild needs this port's own
-  copy first: `libretro/beetle-psx-libretro` at 5759277b in `analysis/oracle/beetle-psx-src` (gitignored), the 7
+- psx-beetle on Windows (since 2026-12-28): this port has its own patched Beetle copy in
+  `analysis/oracle/beetle-psx-src` (gitignored): `libretro/beetle-psx-libretro` at 5759277b, the framework's 7
   `psxrecomp/docs/beetle_*.patch` hooks (order: `psxrecomp/docs/beetle-linux.md`) and the `PSX_BEETLE_CDC_VERSION`
-  tweak (below, "psx-beetle"). Build `libmednafen_psx.a` there with the pack's
-  `mingw32-make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0`, remove the old junction and make a new one:
-  `New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`. Then build
-  the oracle with the pack:
+  tweak (below, "psx-beetle"; saved as `analysis/oracle/beetle_cdc_version.patch`). `psxrecomp/beetle-psx` is a junction
+  to it. Don't build into another port's copy. In a new checkout or worktree make the junction with
+  `New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`.
+  After a change in the copy, build its library there with the pack's
+  `mingw32-make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0` and copy `mednafen_psx_libretro.dll` (an ar
+  archive) to `libmednafen_psx.a`. Then build the oracle with the pack:
   `cmake -S psxrecomp/runtime -B psxrecomp/runtime/build-win-beetle -G Ninja -DCMAKE_BUILD_TYPE=Release
   -DPSX_DEBUG_TOOLS=ON -DPSX_EXECUTION_PROFILE=ENHANCED -DBUILD_TESTING=OFF -DPSX_RECOMP_UI=OFF` then
   `cmake --build psxrecomp/runtime/build-win-beetle --target psx-beetle`. The `beetle_*.py` scripts use it when it
-  exists. Beetle reports its frame in `ping` (no `frame` command); run it with `SDL_VIDEODRIVER=dummy`.
+  exists. Beetle reports its frame in `ping` (no `frame` command); run it with `SDL_VIDEODRIVER=dummy` and
+  `SDL_RENDER_DRIVER=software`.
 - Not yet set up on Windows: REA/Ghidra for SF3 (REA runs in WSL, see the REA notes). The recomp-ui launcher is
   built in (submodule `recomp-ui/`).
 
