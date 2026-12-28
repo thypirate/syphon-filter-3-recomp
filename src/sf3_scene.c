@@ -867,7 +867,7 @@ static void ev(char c, uint32_t a, uint32_t b) {
  * with fewer, under the record's lock: the provider closes a record (post 2) before its first use, so the render
  * thread never reads a record being appended to; lists arriving after that leave the stand-in (counted late). A frame
  * whose lists after the scene came before its seal (the GPU was idle) gets no stand-in: its own HUD is already in the
- * record, and any later list of it is appended at once. */
+ * record, and any later list of it is appended at once. All of them are the next frame's stand-in (post_own). */
 static Rec* s_post;          /* the sealed frame taking after-seal lists, or NULL */
 static uint64_t s_post_seq;  /* its frame number (a record reused since is no longer it) */
 static uint8_t s_post_list;  /* its list number of the first after-seal list */
@@ -927,6 +927,32 @@ static void post_end(void) {
     s_hud_ay = s_post->ay;
     s_post = NULL;
 }
+/* A frame whose HUD lists came before its seal (from triangle `from` of its record): they start the set that becomes the
+ * next frame's stand-in, numbered from the list after the scene; lists it still sends after the seal follow them
+ * (post_list). Without them that stand-in was empty or partial, and when the next frame's lists were late, both its
+ * in-betweens lacked the HUD or the black of a fade (AFGHAN2 level save, opening skipped: the scene flashed on the black
+ * screen; also LONDON2 and SNOWCAMP, 2026-12-25). No set when one of the lists draws tagged geometry or outside the
+ * frame's area, as in post_list. */
+static void post_own(const Rec* r, uint32_t from) {
+    const uint8_t base = (uint8_t)(r->main_list + 1);
+    uint32_t n = 0;
+    uint8_t lists = 0;
+    int last = -1;
+    for (uint32_t i = from; i < r->ntris; i++) {
+        const Tri* t = &r->tris[i];
+        if (t->list < base) continue;
+        if (n == HUD_CAP || t->ax != r->ax || t->ay != r->ay || t->tok[0] || t->tok[1] || t->tok[2] ||
+            t->m.clip[1] < 0 || t->m.clip[3] > 255) return;
+        s_hud_next[n] = *t;
+        s_hud_next[n++].list = (uint8_t)(t->list - base);
+        if (t->list != last) lists++;
+        last = t->list;
+    }
+    s_nhud_next = n;
+    s_hud_next_lists = lists;
+    s_post_rel = (uint8_t)(s_post_list - base);
+    s_post_list = base;
+}
 /* At the seal: the stand-in (see above). */
 static void post_prefill(Rec* r, uint8_t first) {
     s_post_base = r->ntris;
@@ -938,6 +964,7 @@ static void post_prefill(Rec* r, uint8_t first) {
         if (r->tris[i].list > r->main_list && r->tris[i].ax == r->ax && r->tris[i].ay == r->ay) {
             s_postc.own++;
             s_post_swapped = 1;
+            post_own(r, i);
             return;
         }
     uint32_t n = s_nhud;
@@ -1521,6 +1548,28 @@ static int same_list(const Tri* a, const Tri* b) { return a->list == b->list; }
  * "3" two slots away and sat between slots, over its neighbours, for both in-betweens (98-106 of 158 in-betweens at
  * a countdown save; now 0). */
 static int pairable(const Tri* t) { return !t->proj && t->kind != 4 && t->kind != 0; }
+/* After the scene (the HUD) an untextured piece does not move more than SHAPE_JUMP px from a piece of another shape
+ * (same shape: each edge points the same way and is at most twice as long or short, +2 px). With look alone, a flat piece
+ * that is new or changed shape in a game frame paired with any other flat piece within FIELD_MAX, and its corners moved
+ * from there: an enemy's view cone on the radar was drawn torn when it turned to another side of the box, and a new bar
+ * of the ARMOR / DANGER display slid down from the bar above it (JUNGLE and JUNGLE3 level saves, 2026-12-25). Such a
+ * piece is now drawn as the newer frame has it. The shape test is SF1's (7640461) and SF2's, but not its use there: they
+ * skip the pieces of another shape and take the next nearest, and here that drew the radar's turning arrows from another
+ * arrow's place. Small jumps stay paired (the radar opening, an arrow turning), and so do the flat particles in the
+ * scene's own list, which tumble. Textured pieces already match by texture coordinates. */
+#define SHAPE_JUMP 8
+static int same_shape(const Tri* a, const Tri* b) {
+    for (int k = 1; k < 3; k++) {
+        const int e[2][2] = {{a->sx[k] - a->sx[0], a->sy[k] - a->sy[0]}, {b->sx[k] - b->sx[0], b->sy[k] - b->sy[0]}};
+        for (int c = 0; c < 2; c++) {
+            const int x = e[0][c], y = e[1][c];
+            if ((x > 0) != (y > 0) || (x < 0) != (y < 0)) return 0;
+            const int ax = abs(x), ay = abs(y);
+            if (ax > 2 * ay + 2 || ay > 2 * ax + 2) return 0;
+        }
+    }
+    return 1;
+}
 static const Tri* pair_old(const Rec* old, const Tri* t) {
     const Tri* best = NULL;
     int best_d = (int)FIELD_MAX + 1, replaced = 0;
@@ -1545,6 +1594,8 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
             if (!d) break;
         }
     }
+    if (best && best_d > SHAPE_JUMP && t->list > old->main_list && t->kind == 1 && !t->textured && !same_shape(t, best))
+        return NULL;
     return replaced && best_d ? NULL : best;
 }
 
