@@ -14,6 +14,12 @@ launcher.
 
 ### Fixed
 
+- **Smooth Motion no longer switches off after a load.** When the game was running late just as a fast load began, it could
+  go on counting as late afterwards. No in-between frames were drawn, and the game stayed at 20 fps until you paused it
+  or loaded again.
+- **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 4K with 2x
+  supersampling or 8K, it switched itself off without a message and the game ran at 20 fps. The in-between frames are
+  now drawn there too, as many as the graphics card has time for.
 - **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
   `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
   settings.
@@ -32,7 +38,7 @@ launcher.
 
 ### Changed
 
-- **Framework updated to PSXRecomp a200c8eac.** When the game writes the same display mode again (most games do it
+- **Framework updated to PSXRecomp 2e7536b1.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
   back as a neutral pad when it ends, so a held direction no longer carries into a savestate.
 
