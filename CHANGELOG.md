@@ -52,7 +52,10 @@ launcher.
 
 ### Changed
 
-- **Framework updated to PSXRecomp 2e7536b1.** When the game writes the same display mode again (most games do it
+- **No folder window after a build.** When the Windows build finishes, the game's folder no longer opens in Explorer.
+  The build window still shows where the game is.
+
+- **Framework updated to PSXRecomp 442e1058.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
   back as a neutral pad when it ends, so a held direction no longer carries into a savestate.
 

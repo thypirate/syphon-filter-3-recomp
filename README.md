@@ -72,7 +72,7 @@ from your own disc. No game code, disc data or BIOS dump is included.
    `SyphonFilter3-vX.Y.Z-windows-x64-build-kit.zip`, `...-linux-x64-build-kit.tar.gz` or
    `...-macos-universal-build-kit.zip`.
 2. Build. Windows: double-click **`SyphonFilter3.exe`** and pick your `.cue` (keep the `.bin` next to it). It
-   builds the game, opens the folder that holds it and starts it. The compiler is downloaded for you.
+   builds the game, shows where it is and starts it. The compiler is downloaded for you.
    (`Build_From_Disc.cmd` still works too; it needs Python.) Linux and macOS:
    `./build_from_disc.sh "/path/to/Syphon Filter 3 (USA).cue"`; `BUILD_FROM_DISC.txt` in the kit lists what they
    need.
