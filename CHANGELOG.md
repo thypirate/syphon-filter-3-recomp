@@ -20,6 +20,12 @@ launcher.
 - **Smooth Motion in two-player split screen with widescreen.** In 16:9 or a wider view the split screen stayed at
   the game's 20 fps: no in-between frames were drawn (4:3 was not affected). Both players' views move at 60 fps
   again.
+- **No more torn shapes on the radar and stray bars under ARMOR with Smooth Motion.** When an enemy turned, their red
+  view cone on the radar was drawn torn for two in-between frames. When the DANGER or target bar appeared, a coloured
+  bar slid down to it from the ARMOR bar. Such pieces now change with the game's own frames.
+- **No more flash of the scene on a black screen, and no HUD blink, with Smooth Motion.** Now and then two in-between
+  frames were drawn without the game's last layers: the HUD, or the black of a fade. While a level's opening scene was
+  being skipped in Kabul, the scene flashed up on the black screen.
 
 ### Changed
 
