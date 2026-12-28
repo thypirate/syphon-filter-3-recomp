@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # After a push to main, build a playtest zip of it in the background, on this machine only (scripts/test_build.sh
 # waits for the push to land, so the push itself is not held up; nothing is uploaded). Enable once per
-# clone with `git config core.hooksPath .githooks`; skip one push with `SF3_NO_TEST_BUILD=1 git push`.
+# clone as docs/RELEASING.md says ("Test build after every push"): setting core.hooksPath here switches off a global
+# hook folder and its secret check. Skip one push with `SF3_NO_TEST_BUILD=1 git push`.
 # Progress: dist/test-build.log in the main checkout.
 [[ -n "${SF3_NO_TEST_BUILD:-}" ]] && exit 0
 sha=""

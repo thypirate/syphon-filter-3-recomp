@@ -248,8 +248,9 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   main's submodule pointer moved, push the fork first so main never references a commit GitHub lacks. History
   was rewritten on 2026-11-29 to drop the once-tracked `scratchpad.md`; nothing disc-derived has ever been
   committed. Non-commercial use only (PolyForm NC): players bring their own disc and BIOS. With
-  `core.hooksPath=.githooks`, every push to `main` builds a local playtest zip from a clean worktree
-  (`scripts/test_build.sh`, log `dist/test-build.log`). Releases publish only the build kits (`release.yml`):
+  `.githooks/pre-push` enabled, every push to `main` builds a local playtest zip from a clean worktree
+  (`scripts/test_build.sh`, log `dist/test-build.log`). Do not set `core.hooksPath` in this repo when Git has a global
+  hook folder: that switches the secret check off. Releases publish only the build kits (`release.yml`):
   never upload a zip or exe compiled from `generated/`, it holds the game's code. Versions come from commit subjects
   (the `VERSION` file, set by each release's `chore: release X.Y.Z` commit). Details: `docs/RELEASING.md`.
 - **Muted test runs.** Automated/headless runs make no sound: the test scripts set `SDL_AUDIO_DRIVER=dummy`
