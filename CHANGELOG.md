@@ -49,6 +49,9 @@ launcher.
 - **Player 2's half no longer goes black in two-player split screen with Smooth Motion.** While both players moved, the
   right half was now and then black for two in-between frames, or cut off at its right edge in a wide view. In heavy
   scenes both halves also dropped to the game's 20 fps for a moment. Both halves now stay complete and smooth.
+- **No more broken pictures at a camera cut with Smooth Motion.** When the view jumped to another camera in the same
+  place, for example after a failed mission in Kabul or between two shots of a level's opening scene, two in-between
+  frames showed a torn view from between the two cameras. The old view now stays until the game shows the new one.
 
 ### Changed
 
