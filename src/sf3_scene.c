@@ -544,6 +544,18 @@ static uint8_t split_view(const Tri* t) {
     if (t->m.clip[0] == half && t->m.clip[2] == w - 1) return 2;
     return 0;
 }
+/* The side a split-screen half's own fade widens to, as widened() counts them (1 left, 2 right, 0 none): a flat quad
+ * over the whole half, which the GPU carries over that half's outer margin (gpu.c gp0_exec_mono_quad). */
+static int half_widened(const Tri* t, int w, int h) {
+    if (t->band != 1 || !t->view) return 0;
+    int lo_x = t->sx[0], hi_x = t->sx[0], lo_y = t->sy[0], hi_y = t->sy[0];
+    for (int k = 1; k < 3; k++) {
+        lo_x = t->sx[k] < lo_x ? t->sx[k] : lo_x; hi_x = t->sx[k] > hi_x ? t->sx[k] : hi_x;
+        lo_y = t->sy[k] < lo_y ? t->sy[k] : lo_y; hi_y = t->sy[k] > hi_y ? t->sy[k] : hi_y;
+    }
+    const int left = t->view == 2 ? w / 2 : 0;
+    return lo_x + t->dx <= left && hi_x + t->dx >= left + w / 2 && lo_y + t->dy <= 0 && hi_y + t->dy >= h ? t->view : 0;
+}
 static Tri* new_tri(void) {
     if (!s_fill || s_fill->ntris >= MAX_TRIS) {
         if (s_fill) s_fill->unsupported++;
@@ -2797,7 +2809,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
         if (t->zero && (!original || n + 14 > MAX_TRIS)) continue;
         PsxPresentationMaterial m = t->m;
-        const int band = wide_w > 0 && t->band ? widened(t, w, h) : 0; /* the sides it widens to */
+        const int band = wide_w > 0 && t->band ? widened(t, w, h) | half_widened(t, w, h) : 0; /* the sides it widens to */
         /* Draw area relative -> the display region, clipped to it. Native-wide draws past the draw area's x range
          * into the revealed margins (the wide mirror's scissor is the whole wide width, except a split-screen half's
          * inner edge: wide_clip_x); fills keep their rect. */
