@@ -20,8 +20,7 @@ Motion at 60 fps, in a window, with camera wall collision on.
                        PGXP depth buffer (on for Smooth) is under PGXP tuning.
   Mods                 Widescreen (Aspect ratio 4:3, 16:9 or up to 21:9; side bars), Camera Wall Collision
                        (off = the original camera), Character Geometry (Corrected,
-                       Original, Anchored, Smooth; Weld seams), Near Wall Drawing,
-                       Fast Mission Loads.
+                       Original; Weld seams), Near Wall Drawing.
 
 Existing saved choices remain yours. Keep your native memory cards and settings
 when updating the application.

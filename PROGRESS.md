@@ -132,7 +132,6 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Characters: original PS1 shape with perspective-correct textures | ✅ option |
 | Camera collision (no camera inside walls) | ✅ default |
 | Near-plane clipping (no polygons vanishing near the camera) | ✅ |
-| Fast mission loading | ✅ |
 | Analog controller, two players | ✅ |
 | Launcher settings instead of `.cmd` files | ✅ the `recomp-ui` launcher is built in |
 | Releases | ✅ build-from-disc kits for Windows, Linux and macOS (no game code in a release); local test build after every push |
