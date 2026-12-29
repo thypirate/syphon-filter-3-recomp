@@ -2258,12 +2258,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
         if (wide_w > 0 && t->band != 3)
             wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
-        if (c0 < cx0) c0 = cx0;
-        if (c1 < y) c1 = y;
-        if (c2 > cx1) c2 = cx1;
-        if (c3 > y + h - 1) c3 = y + h - 1;
-        if (c2 < c0 || c3 < c1) continue;
-        m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        if (!clip_store(&m, c0, c1, c2, c3, cx0, cx1, y, y + h - 1)) continue;
         const int persp = !scr && s_persp;
         float uv[3][2];
         if (t->textured) {
@@ -2287,11 +2282,7 @@ static uint32_t underlay(const Rec* old, const Rec* nw, double alpha, int ox, in
         }
         for (int q = 0; q + 2 < nv && n < cap; q++) {
             const ClipV* tv[3] = {&co[0], &co[q + 1], &co[q + 2]};
-            PsxPresentationTriangle* o = &s_out_tri[n];
-            memset(o, 0, sizeof *o);
-            o->identity = (1ull << 32) | i;
-            o->resource = n;
-            o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+            PsxPresentationTriangle* o = out_begin(n, (1ull << 32) | i, persp, t);
             for (int k = 0; k < 3; k++) {
                 PsxPresentationDrawVertex* v = &o->vertices[k];
                 v->x = tv[k]->p.x / tv[k]->p.z + t->dx + ox;
@@ -2455,12 +2446,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
     if (wide_w > 0 && t->band != 3)
         wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
-    if (c0 < cx0) c0 = cx0;
-    if (c1 < y) c1 = y;
-    if (c2 > cx1) c2 = cx1;
-    if (c3 > y + h - 1) c3 = y + h - 1;
-    if (c2 < c0 || c3 < c1) return n;
-    m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+    if (!clip_store(&m, c0, c1, c2, c3, cx0, cx1, y, y + h - 1)) return n;
     const int persp = s_persp && (t->textured != 1 || t->gpu_persp);
     float uv[3][2];
     if (t->textured) {
@@ -2470,11 +2456,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
     } else {
         for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
     }
-    PsxPresentationTriangle* o = &s_out_tri[n];
-    memset(o, 0, sizeof *o);
-    o->identity = (3ull << 32) | s_gone[j].old;
-    o->resource = n;
-    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+    PsxPresentationTriangle* o = out_begin(n, (3ull << 32) | s_gone[j].old, persp, t);
     emit_depth(o, t);
     for (int k = 0; k < 3; k++) {
         PsxPresentationDrawVertex* v = &o->vertices[k];
@@ -2482,10 +2464,7 @@ static uint32_t gone_emit(const Rec* old, const Rec* nw, uint32_t j, double alph
         v->y = ya[k] + a->dy + y;
         v->reciprocal_z = 1.0 / p[k].z;
         v->depth = presentation_depth(t, k, p[k].z);
-        v->uv[0] = uv[k][0];
-        v->uv[1] = uv[k][1];
-        vertex_color(t, k, v->color);
-        v->color[3] = 1.0f;
+        out_shade(v, t, k, uv);
     }
     if (s_hl) { /* debug: older-only triangles in green */
         m.flags &= ~PSX_PRESENTATION_TEXTURED;
@@ -2591,12 +2570,7 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
     if (wide_w > 0)
         wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
-    if (c0 < cx0) c0 = cx0;
-    if (c1 < y) c1 = y;
-    if (c2 > cx1) c2 = cx1;
-    if (c3 > y + h - 1) c3 = y + h - 1;
-    if (c2 < c0 || c3 < c1) return n;
-    m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+    if (!clip_store(&m, c0, c1, c2, c3, cx0, cx1, y, y + h - 1)) return n;
     const int persp = s_persp && (t->textured != 1 || t->sat || t->gpu_persp);
     float uv[3][2];
     if (t->textured) {
@@ -2606,11 +2580,7 @@ static uint32_t sprite_die_emit(const Rec* old, const Rec* nw, uint32_t j, doubl
     } else {
         for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
     }
-    PsxPresentationTriangle* o = &s_out_tri[n];
-    memset(o, 0, sizeof *o);
-    o->identity = (4ull << 32) | s_sdie[j].old;
-    o->resource = n;
-    o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+    PsxPresentationTriangle* o = out_begin(n, (4ull << 32) | s_sdie[j].old, persp, t);
     for (int k = 0; k < 3; k++) {
         PsxPresentationDrawVertex* v = &o->vertices[k];
         v->x = t->p[k].x / t->p[k].z + t->dx + ox;
@@ -2724,12 +2694,7 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
             c0 = cx0;
             c2 = cx1;
         }
-        if (c0 < cx0) c0 = cx0;
-        if (c1 < y) c1 = y;
-        if (c2 > cx1) c2 = cx1;
-        if (c3 > y + h - 1) c3 = y + h - 1;
-        if (c2 < c0 || c3 < c1) continue;
-        m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        if (!clip_store(&m, c0, c1, c2, c3, cx0, cx1, y, y + h - 1)) continue;
         if (t->kind == 1 && (t->ax != nw->ax || t->ay != nw->ay)) { /* a copy of the scene: move it with the scene */
             if (!indexed) { ov_index(old, nw, n_main); indexed = 1; }
             const int32_t oi = ov_find(old, t);
@@ -2772,21 +2737,14 @@ static uint32_t overlay_emit(const Rec* old, const Rec* nw, int w, int ox, int y
         } else {
             for (int k = 0; k < 3; k++) uv[k][0] = uv[k][1] = 0;
         }
-        PsxPresentationTriangle* o = &s_out_tri[n];
-        memset(o, 0, sizeof *o);
-        o->identity = (5ull << 32) | i;
-        o->resource = n;
-        o->flags = PSX_PRESENTATION_AFFINE_UV | presentation_mark(t);
+        PsxPresentationTriangle* o = out_begin(n, (5ull << 32) | i, 0, t);
         for (int k = 0; k < 3; k++) {
             PsxPresentationDrawVertex* v = &o->vertices[k];
             v->x = (float)(t->sx[k] + t->dx + sx + ox);
             v->y = (float)(t->sy[k] + t->dy + sy + y);
             v->reciprocal_z = 1.0;
             v->depth = 1.0f;
-            v->uv[0] = uv[k][0];
-            v->uv[1] = uv[k][1];
-            vertex_color(t, k, v->color);
-            v->color[3] = 1.0f;
+            out_shade(v, t, k, uv);
         }
         /* No depth test: the game drew these over the finished frame in list order, and the box scene's PGXP depth
          * would hide it behind the in-between's own copy of the same walls and ground. */
@@ -2876,12 +2834,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         int c0 = m.clip[0] + ox, c1 = m.clip[1] + y, c2 = m.clip[2] + ox, c3 = m.clip[3] + y;
         if (wide_w > 0 && (t->band != 3 || band))
             wide_clip_x(t, &m, ox, cx0, cx1, &c0, &c2);
-        if (c0 < cx0) c0 = cx0;
-        if (c1 < y) c1 = y;
-        if (c2 > cx1) c2 = cx1;
-        if (c3 > y + h - 1) c3 = y + h - 1;
-        if (c2 < c0 || c3 < c1) continue;
-        m.clip[0] = (int16_t)c0; m.clip[1] = (int16_t)c1; m.clip[2] = (int16_t)c2; m.clip[3] = (int16_t)c3;
+        if (!clip_store(&m, c0, c1, c2, c3, cx0, cx1, y, y + h - 1)) continue;
         if (original && n + 14 <= MAX_TRIS) {
             if (source && rebuilt_sub[t->sub_source - 1]) continue;
             if (source) rebuilt_sub[t->sub_source - 1] = 1;
@@ -2900,11 +2853,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
          * frame's: ground pieces near the camera showed seams in every game frame only (convoy, 20 Hz flicker). */
         const int persp = t->proj == 7 && s_persp &&
                           (t->textured != 1 || t->sat || t->gpu_persp);
-        PsxPresentationTriangle* o = &s_out_tri[n];
-        memset(o, 0, sizeof *o);
-        o->identity = i;
-        o->resource = n;
-        o->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+        PsxPresentationTriangle* o = out_begin(n, i, persp, t);
         float uv[3][2];
         if (t->textured) {
             m.texture_version = nw->texture;
@@ -2998,25 +2947,14 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 v->y = yy + t->dy + y;
                 v->reciprocal_z = 1.0 / (z > 1.0f ? z : 1.0f);
                 v->depth = presentation_depth(t, k, z > 1.0f ? z : 1.0f);
-                v->uv[0] = uv[k][0];
-                v->uv[1] = uv[k][1];
-                vertex_color(t, k, v->color);
-                v->color[3] = 1.0f;
+                out_shade(v, t, k, uv);
             }
             {
                 float* c[3] = {o->vertices[0].color, o->vertices[1].color, o->vertices[2].color};
                 blend_colors(old, t, alpha, c);
             }
             if (t->skip) { /* the GPU rejects it in the newer frame: keep it while the older frame drew it */
-                int keep = !fix;
-                if (keep) {
-                    float lx = 1e9f, hx = -1e9f, ly = 1e9f, hy = -1e9f;
-                    for (int k = 0; k < 3; k++) {
-                        lx = fminf(lx, ogx[k]); hx = fmaxf(hx, ogx[k]);
-                        ly = fminf(ly, ogy[k]); hy = fmaxf(hy, ogy[k]);
-                    }
-                    keep = hx - lx <= 1023.0f && hy - ly <= 511.0f;
-                }
+                const int keep = !fix && size_fits(ogx, ogy);
                 if (!keep) continue;
             }
             s_scr_near++;
@@ -3092,22 +3030,12 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                 }
                 for (int q = 0; q + 2 < nv && n < MAX_TRIS; q++) {
                     const ClipV* tv[3] = {&co[0], &co[q + 1], &co[q + 2]};
-                    PsxPresentationTriangle* oc = &s_out_tri[n];
-                    memset(oc, 0, sizeof *oc);
-                    oc->identity = i;
-                    oc->resource = n;
-                    oc->flags = (persp ? 0 : PSX_PRESENTATION_AFFINE_UV) | presentation_mark(t);
+                    PsxPresentationTriangle* oc = out_begin(n, i, persp, t);
                     uint8_t fix = 0;
                     for (int k = 0; k < 3; k++) {
                         PsxPresentationDrawVertex* v = &oc->vertices[k];
-                        v->x = tv[k]->p.x / tv[k]->p.z + t->dx + ox;
-                        v->y = tv[k]->p.y / tv[k]->p.z + t->dy + y;
-                        v->reciprocal_z = 1.0 / tv[k]->p.z;
+                        out_clipped(v, tv[k], t, ox, y);
                         v->depth = tv[k]->p.z;
-                        v->uv[0] = tv[k]->u;
-                        v->uv[1] = tv[k]->v;
-                        for (int j = 0; j < 3; j++) v->color[j] = tv[k]->c[j];
-                        v->color[3] = 1.0f;
                         if (!has_old(tv[k]->how)) fix |= (uint8_t)(1u << k);
                     }
                     if (s_hl) { /* debug: clipped in between */
@@ -3202,10 +3130,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
                         if (band & (left ? 1 : 2)) v->x += left ? -wide_off : wide_off;
                     }
                 }
-                v->uv[0] = uv[k][0];
-                v->uv[1] = uv[k][1];
-                vertex_color(t, k, v->color);
-                v->color[3] = 1.0f;
+                out_shade(v, t, k, uv);
             }
         }
         if (!screen_used) {
@@ -3253,15 +3178,12 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         if (t->skip) {
             int keep = has_old(how[0]) && has_old(how[1]) && has_old(how[2]);
             if (keep) {
-                float lo_x = 1e9f, hi_x = -1e9f, lo_y = 1e9f, hi_y = -1e9f;
+                float qx[3], qy[3];
                 for (int k = 0; k < 3; k++) {
-                    const float qx = s_old_xyz[k][0] / s_old_xyz[k][2], qy = s_old_xyz[k][1] / s_old_xyz[k][2];
-                    if (qx < lo_x) lo_x = qx;
-                    if (qx > hi_x) hi_x = qx;
-                    if (qy < lo_y) lo_y = qy;
-                    if (qy > hi_y) hi_y = qy;
+                    qx[k] = s_old_xyz[k][0] / s_old_xyz[k][2];
+                    qy[k] = s_old_xyz[k][1] / s_old_xyz[k][2];
                 }
-                keep = hi_x - lo_x <= 1023.0f && hi_y - lo_y <= 511.0f;
+                keep = size_fits(qx, qy);
             }
             if (!keep) {
                 how[0] = 'X';
