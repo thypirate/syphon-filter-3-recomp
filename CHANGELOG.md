@@ -100,6 +100,10 @@ launcher.
   `weld0/weld1`, `far0/far1`, `reshow0/reshow1` and the on/off forms of `spin`. No change in play: the fixes stay on, and
   the status replies `weld`, `far`, `reshow`, `gone` and `spin` read as before.
 
+- **Camera collision code is shared.** The camera wall-collision helpers now come from
+  `port-common/sf-engine/sf_camera_collision.h`; play behaviour is unchanged. Unused smoothing modes are
+  no longer part of this module.
+
 - **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
   the build kit no longer carries official box art, disc art or console logos for other consoles.
 
