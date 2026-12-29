@@ -53,9 +53,6 @@ Settings (in the launcher)
                                   corrected like the world and move smoothly,
                                   with no holes in faces. Original: the PS1's
                                   own shape, stepping a pixel at a time.
-                                  Anchored (experimental): the PS1 shape,
-                                  gliding in sub-pixel steps. Smooth
-                                  (experimental): corrected and slightly grown.
     Character Geometry > Weld seams
                                   closes thin slivers where parts meet
     Character Geometry > Character depth test (on)
@@ -65,7 +62,7 @@ Settings (in the launcher)
     Distant Characters > Distant characters: full model
                                   on: far characters keep their full model
                                   instead of the PS1's simpler one
-    Near Wall Drawing, Fast Mission Loads   on by default
+    Near Wall Drawing             on by default
     Smooth Motion > Frame rate    Smooth 60 fps (default) or Original 20 fps.
                                   Smooth 60 fps draws two in-between frames for
                                   each game frame, so the world, characters,

@@ -3,7 +3,7 @@ id = "sf3.enhancement.character-geometry"
 version = "1.0.0"
 name = "Character Geometry"
 author = "syphon-filter-3-recomp"
-description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces. Test overrides: SF3_CHAR_GEOMETRY=corrected/original/anchor/smooth, SF3_CHAR_PGXP=1, SF3_CHAR_DEPTH=0/1, PSX_PGXP_WELD=0/1, PSX_PGXP_CULLING=0/1."
+description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces. Test overrides: SF3_CHAR_GEOMETRY=corrected/original, SF3_CHAR_PGXP=1, SF3_CHAR_DEPTH=0/1, PSX_PGXP_WELD=0/1, PSX_PGXP_CULLING=0/1."
 resolver = "declarative"
 save_compatibility = "shared"
 
@@ -19,9 +19,9 @@ default_enabled = true
 
 [[option]]
 feature = "character-geometry"
-id = "mode"
+id = "character_mode"
 label = "Characters"
-description = "Corrected: the same sub-pixel geometry as the world, no pixel stepping. Original: the exact PS1 shape, which steps a pixel at a time. Anchored (experimental): the PS1 shape, gliding by sub-pixel steps. Smooth (experimental): corrected and slightly grown."
+description = "Corrected: the same sub-pixel geometry as the world, no pixel stepping. Original: the exact PS1 shape, which steps a pixel at a time."
 group = "Video"
 type = "choice"
 default = "corrected"
@@ -33,14 +33,6 @@ label = "Corrected (default)"
 [[option.choice]]
 value = "original"
 label = "Original (PS1 shape)"
-
-[[option.choice]]
-value = "anchored"
-label = "Anchored (experimental)"
-
-[[option.choice]]
-value = "smooth"
-label = "Smooth (experimental)"
 
 [[option]]
 feature = "character-geometry"
