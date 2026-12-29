@@ -52,15 +52,19 @@ launcher.
 - **No more broken pictures at a camera cut with Smooth Motion.** When the view jumped to another camera in the same
   place, for example after a failed mission in Kabul or between two shots of a level's opening scene, two in-between
   frames showed a torn view from between the two cameras. The old view now stays until the game shows the new one.
+- **The pause fade covers the whole picture in two-player split screen with widescreen.** In 16:9 or a wider view only
+  the middle of the picture went dark on pause. The left and right edges kept showing the arena until the menu opened.
+  Each player's half now fades out to its own edge.
 
 ### Changed
 
 - **No folder window after a build.** When the Windows build finishes, the game's folder no longer opens in Explorer.
   The build window still shows where the game is.
 
-- **Framework updated to PSXRecomp 08520b96.** When the game writes the same display mode again (most games do it
+- **Framework updated to PSXRecomp a3d8f0ca.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
-  back as a neutral pad when it ends, so a held direction no longer carries into a savestate.
+  back as a neutral pad when it ends, so a held direction no longer carries into a savestate. Quitting the game no
+  longer writes a freeze report.
 
 - **Options are read with the framework's helpers.** The game reads its launcher options through PSXRecomp's shared
   option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
