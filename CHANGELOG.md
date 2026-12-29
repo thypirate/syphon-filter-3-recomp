@@ -69,10 +69,11 @@ launcher.
 - **No folder window after a build.** When the Windows build finishes, the game's folder no longer opens in Explorer.
   The build window still shows where the game is.
 
-- **Framework updated to PSXRecomp a3d8f0ca.** When the game writes the same display mode again (most games do it
+- **Framework updated to PSXRecomp 12a19be4.** When the game writes the same display mode again (most games do it
   every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
   back as a neutral pad when it ends, so a held direction no longer carries into a savestate. Quitting the game no
-  longer writes a freeze report.
+  longer writes a freeze report. Reading the disc right after the game pauses it now takes as long as on a console.
+  Builds with the Vulkan renderer now follow the dithering setting there too; OpenGL draws the same picture as before.
 
 - **Options are read with the framework's helpers.** The game reads its launcher options through PSXRecomp's shared
   option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
