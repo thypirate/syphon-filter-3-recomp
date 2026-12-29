@@ -11,50 +11,12 @@ endif()
 
 project(SyphonFilter3Recomp LANGUAGES C CXX)
 
-# --- Opt-in product surfaces (OFF by default in the framework) -------------
-# The shared recomp-ui Dear ImGui launcher is where players pick settings: Display and PGXP pages (internal
-# resolution, Smooth rendering), Fullscreen/VSync, and the Mods panel with each sf3.* package's options
-# (widescreen aspect, camera collision, character geometry). It is built from the recomp-ui checkout at the repo
-# root (submodule), or from -DRECOMP_UI_ROOT=<checkout>. Without one the game boots straight in and settings
-# come only from game.toml, settings.toml and env vars.
-# The wizard (WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD) is the first-run disc
-# picker; releases are compiled from the committed generated/ C, so it never
-# needs to generate or rebuild anything on a player's machine.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp-ui/recomp_ui.cmake" OR
-   (RECOMP_UI_ROOT AND EXISTS "${RECOMP_UI_ROOT}/recomp_ui.cmake"))
-    set(PSX_RECOMP_UI ON CACHE BOOL "Build the recomp-ui launcher" FORCE)
-else()
-    message(WARNING "No recomp-ui checkout (recomp-ui/ or -DRECOMP_UI_ROOT): building WITHOUT the launcher")
-    set(PSX_RECOMP_UI OFF CACHE BOOL "No recomp-ui checkout" FORCE)
-endif()
-# Setup launcher (-DSF3_SETUP_HOST=ON): the runtime without any game or BIOS C, plus the first-run setup wizard
-# (codegen_setup.c). The Windows build kit ships it as SyphonFilter3.exe at the kit root: on first start
-# it asks for the player's disc (and an optional SCPH-1001 dump; OpenBIOS otherwise), generates the game C, builds
-# build-release/ with the kit's flavor, and from then on forwards to that exe. It holds none of the game's code.
+# The launcher, the setup launcher (SyphonFilter3.exe in the Windows build kit, codegen_setup.c) and the kit's
+# compiled cache: the same steps in every port, explained in port-common/cmake/port_setup.cmake.
 option(SF3_SETUP_HOST "Build the setup launcher (no game C; first-run generate + rebuild wizard)" OFF)
-if(SF3_SETUP_HOST)
-    set(PSXRECOMP_FORCE_SETUP_HOST ON CACHE BOOL "Setup host: link no game C" FORCE)
-    set(PSX_SETUP_WIZARD ON CACHE BOOL "Advertise first-run setup wizard + Generate & rebuild in recomp-ui" FORCE)
-endif()
-# Build kit: the Windows kit ships kit-cache/ccache (scripts/build_kit_cache.sh), every framework object (runtime,
-# launcher, shared cores, third-party libraries, OpenBIOS) compiled with the kit's flags, so a player's first build
-# compiles little more than the game C. A checkout has none; -DPSXRECOMP_CCACHE_SEED_DIR= turns it off.
-if(NOT DEFINED PSXRECOMP_CCACHE_SEED_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/kit-cache/ccache")
-    set(PSXRECOMP_CCACHE_SEED_DIR "kit-cache/ccache" CACHE PATH "ccache directory shipped with the build kit")
-endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/port-common/cmake/port_setup.cmake")
+psx_port_setup(SF3_SETUP_HOST SyphonFilter3)
 include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
-
-# This project's own mod catalog. The FRAMEWORK stages it -- together with its
-# builtin psx.* packages -- into <exe-dir>/mods/bundled, and refuses to
-# configure if a catalog exists here but is not declared. Shared Internal
-# Resolution is included even with a builtin allowlist, enabled at 4x on fresh
-# profiles, with 1x..32x choices; do not supply a title-local copy of that id.
-# Never copy the catalog by hand: five titles did, and framework 4cc04be3's rename of the staged
-# directory broke all five silently (bead beads-eio.3.101).
-set(PSX_PRELOADED_MODS "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded")
-if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
-    set(PSX_PRELOADED_MODS "NONE")
-endif()
 
 # PGXP hook flavor: sub-pixel vertex positions, perspective-correct textures and the PGXP depth buffer
 # become available ([video] geometry_correction / perspective_texturing, player PGXP settings). The
@@ -66,25 +28,21 @@ if(SF3_PGXP)
     set(_SF3_PGXP_ARG PGXP)
 endif()
 
-# Release version: the VERSION file, the only version source (docs/RELEASING.md, "Versions"). The framework takes
-# it as the VERSION_FILE: a Release build without -DPSX_GAME_VERSION uses it, and a PSX_GAME_VERSION that differs
-# from it (a sticky cache) is warned about.
-set(_SF3_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
-
-set(_SF3_SETUP_ARGS "")
-if(SF3_SETUP_HOST)
-    # SyphonFilter3.exe, never the game's SyphonFilter3_Recompiled name: the release checks refuse that name in a
-    # kit, and the launcher must not be mistaken for the game it builds into build-release/.
-    set(_SF3_SETUP_ARGS EXE_NAME SyphonFilter3
-        ENABLE_SETUP_WIZARD CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c")
-endif()
-
 psxrecomp_add_game_runtime(psx-runtime
     ${_SF3_PGXP_ARG}
-    VERSION_FILE "${_SF3_VERSION_FILE}"
-    PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
-    # Setup launcher only: ENABLE_SETUP_WIZARD + CODEGEN_SETUP_SOURCES (set above SF3_SETUP_HOST).
-    ${_SF3_SETUP_ARGS}
+    # The release version is the VERSION file next to this one, which the framework reads by itself
+    # (docs/RELEASING.md, "Versions").
+    #
+    # This project's own mod catalog. The FRAMEWORK stages it -- together with its
+    # builtin psx.* packages -- into <exe-dir>/mods/bundled, and refuses to
+    # configure if a catalog exists here but is not declared. Shared Internal
+    # Resolution is included even with a builtin allowlist, enabled at 4x on fresh
+    # profiles, with 1x..32x choices; do not supply a title-local copy of that id.
+    # Never copy the catalog by hand: five titles did, and framework 4cc04be3's rename of the staged
+    # directory broke all five silently (bead beads-eio.3.101).
+    PRELOADED_MODS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded"
+    # Setup launcher only: its exe name and the setup wizard (psx_port_setup, above).
+    ${PSX_PORT_SETUP_ARGS}
     WINDOW_TITLE "SyphonFilter3 Recompiled"
     DEFAULT_GAME_CONFIG_PATH "game.toml"
     MAX_PLAYERS 2
@@ -108,18 +66,8 @@ psxrecomp_add_game_runtime(psx-runtime
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_mouse_aim.c"
 )
 
-# Stage runtime configs next to the exe for direct build/ launches. Only copy
-# files that exist — never fail POST_BUILD when game_options.toml is absent.
-foreach(_PSX_RUNTIME_CONFIG game.toml game_options.toml)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}")
-        add_custom_command(TARGET psx-runtime POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}"
-                "$<TARGET_FILE_DIR:psx-runtime>/${_PSX_RUNTIME_CONFIG}"
-            COMMENT "Staging ${_PSX_RUNTIME_CONFIG}"
-            VERBATIM)
-    endif()
-endforeach()
+# Stage game.toml and game_options.toml next to the exe for direct build/ launches.
+psx_port_stage_configs(psx-runtime)
 
 # Stage the post-effect presets: game.toml's [video] post_shader names shaders/polish.pfx and the launcher's Display >
 # Post-effect preset list is every shaders/*.pfx, both under the game root (this folder in a checkout or a kit, as the
