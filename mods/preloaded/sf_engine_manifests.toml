@@ -21,7 +21,7 @@ group = "Graphics"
 description = "Aim with relative mouse motion in single-player gameplay. Click to capture. Press Escape to release."
 
 [near-clip]
-description = "Draws world polygons that pass behind the camera instead of dropping them, so walls next to the camera do not vanish. SF3_NEAR_CLIP=0 turns it off for a test run."
+description = "Draws world polygons that pass behind the camera instead of dropping them, so walls next to the camera do not vanish."
 feature_description = "Walls running past the camera stay drawn instead of disappearing."
 feature_group = "Graphics"
 

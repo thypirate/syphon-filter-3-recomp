@@ -11,16 +11,8 @@ the changes made to them here:
 - `codegen_setup.h`
 - `game.toml`
 - `game_options.toml`
-- `psx_symbols.h`
 - `symbols.toml`
 - `mods/preloaded/README.md`
-- `packaging/linux/AppRun`
-- `packaging/linux/syphonfilter3.desktop`
-- `packaging/release.toml`
-- `packaging/release/START_HERE.txt`
-- `scripts/package_prebuilt_release.sh`
-- `scripts/package_release.sh`
-- `tools/sync_symbols.py`
 
 Any other text carried over from that template stays under the same license.
 

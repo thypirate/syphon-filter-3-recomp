@@ -3,7 +3,7 @@ id = "sf3.enhancement.character-geometry"
 version = "1.0.0"
 name = "Character Geometry"
 author = "syphon-filter-3-recomp"
-description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces. Test overrides: SF3_CHAR_GEOMETRY=corrected/original, SF3_CHAR_PGXP=1, SF3_CHAR_DEPTH=0/1, PSX_PGXP_WELD=0/1, PSX_PGXP_CULLING=0/1."
+description = "With PGXP vertex correction, chooses how characters are drawn and turns on precise culling, so characters get the same sub-pixel geometry as the world without holes in their faces."
 resolver = "declarative"
 save_compatibility = "shared"
 

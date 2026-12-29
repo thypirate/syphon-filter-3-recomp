@@ -117,7 +117,7 @@ the kit folder or its `build-release` folder (it holds folder paths, so replace 
 ```text
 syphon-filter-3-recomp/
 ├── game.toml, game_options.toml   title config: disc identity, video defaults, options, code hook sites
-├── symbols.toml, psx_symbols.h    names of identified game routines and addresses
+├── symbols.toml                   names of identified game routines and addresses
 ├── seeds/, aot/, codegen_setup.*  recompiler inputs (function entry points, overlay list)
 ├── catalog_identity.json, disc_probe.json, .recomp.json   disc identity from the scaffold's probe
 ├── src/                           the port's own C: Smooth Motion (sf3_scene.c), widescreen, camera collision,
@@ -129,9 +129,9 @@ syphon-filter-3-recomp/
 │   └── kit/                       BUILD_FROM_DISC.txt and the build-from-disc scripts for the release kits
 ├── scripts/                       our tools: packaging, boot smoke test, flicker and performance probes,
 │                                  differential runs against Beetle PSX, disc extraction
-├── tools/                         symbol sync and icon export
+├── tools/                         icon export
 ├── inputs/                        scripted pad input for test runs
-├── docs/                          RELEASING.md and notes
+├── docs/                          RELEASING.md, TESTING.md (test variables) and notes
 ├── .github/workflows/            release.yml builds, checks and publishes the build kits; check-release.yml
 │                                  checks a published release holds only kits
 ├── psxrecomp/                     the framework (submodule: thypirate/psxrecomp fork)

@@ -1,5 +1,5 @@
 # SyphonFilter3 — progressive symbol map (partial decomp)
-# Discover → label here → manipulate via PSX_FN_* (tools/sync_symbols.py).
+# Discover → label here.
 # Gate emit=true only when the entry is safe to own for AOT / host hooks.
 # See psxrecomp/docs/SYMBOLS.md. status: confirmed = read from code and checked at run time or
 # against call sites; guessed = role inferred, not yet verified. Names are ours. See PROGRESS.md.
