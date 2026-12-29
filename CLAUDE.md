@@ -106,71 +106,27 @@ build-win-x64-native/SyphonFilter3_Recompiled.exe   # the launcher asks for the 
   `build-win-tools/venv`, about a minute) and zips with `zip` when present, otherwise 7-Zip (`C:\Program Files\7-Zip\7z.exe`); Git Bash
   has `unzip` for the test step.
 - Symlinks need admin or Developer Mode on Windows, so `disc/` and `bios/` hold copies of the dump and BIOS.
-- psx-beetle on Windows (since 2026-12-28): this port has its own patched Beetle copy in
-  `analysis/oracle/beetle-psx-src` (gitignored): `libretro/beetle-psx-libretro` at 5759277b, the framework's 7
-  `psxrecomp/docs/beetle_*.patch` hooks (order: `psxrecomp/docs/beetle-linux.md`) and the `PSX_BEETLE_CDC_VERSION`
-  tweak (below, "psx-beetle"; saved as `analysis/oracle/beetle_cdc_version.patch`). `psxrecomp/beetle-psx` is a junction
-  to it. Don't build into another port's copy. In a new checkout or worktree make the junction with
-  `New-Item -ItemType Junction -Path psxrecomp/beetle-psx -Target <repo>/analysis/oracle/beetle-psx-src`.
-  After a change in the copy, build its library there with the pack's
-  `mingw32-make platform=mingw_x86_64 STATIC_LINKING=1 HAVE_LIGHTREC=0` and copy `mednafen_psx_libretro.dll` (an ar
-  archive) to `libmednafen_psx.a`. Then build the oracle with the pack:
-  `cmake -S psxrecomp/runtime -B psxrecomp/runtime/build-win-beetle -G Ninja -DCMAKE_BUILD_TYPE=Release
-  -DPSX_DEBUG_TOOLS=ON -DPSX_EXECUTION_PROFILE=ENHANCED -DBUILD_TESTING=OFF -DPSX_RECOMP_UI=OFF` then
-  `cmake --build psxrecomp/runtime/build-win-beetle --target psx-beetle`. The `beetle_*.py` scripts use it when it
-  exists. Beetle reports its frame in `ping` (no `frame` command); run it with `SDL_VIDEODRIVER=dummy` and
-  `SDL_RENDER_DRIVER=software`.
 - Not yet set up on Windows: REA/Ghidra for SF3 (REA runs in WSL, see the REA notes). The recomp-ui launcher is
   built in (submodule `recomp-ui/`).
 
-### Windows x64 cross-build on macOS (previous path)
+### Package, PGXP and timing
 
-Homebrew `mingw-w64`; overlays are static in `generated/`, so no overlay toolchain is needed. The framework's
-toolchain file assumes `/usr/x86_64-w64-mingw32`, and MinGW has no zlib, so build a static zlib 1.3.1 into `build-windows-deps/zlib` first (cmake + ninja, `-DCMAKE_SYSTEM_NAME=Windows`):
-
-```bash
-MR=/opt/homebrew/opt/mingw-w64/toolchain-x86_64 Z=$PWD/build-windows-deps/zlib
-cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=psxrecomp/cmake/toolchain-mingw-w64.cmake \
-  -DCMAKE_FIND_ROOT_PATH="$MR/x86_64-w64-mingw32;$MR;$Z" -DZLIB_ROOT=$Z -DZLIB_INCLUDE_DIR=$Z/include \
-  -DZLIB_LIBRARY=$Z/lib/libzlibstatic.a -DCMAKE_BUILD_TYPE=Release -DPSX_DEBUG_TOOLS=OFF -DBUILD_TESTING=OFF \
-  -DPSXRECOMP_REQUIRE_GAME_C=ON -DPSX_EXECUTION_PROFILE=ENHANCED && ninja -C build-windows
-```
-
-The exe imports only system DLLs + UCRT. `scripts/package_windows.sh` assembles `build-windows-x64/` (exe, staged
-config/assets/bios/mods, licences, `shaders/`, `packaging/windows/` HOW_TO_RUN + config.ini, VERSION.txt) and
-zips it as `SyphonFilter3-Windows-x64.zip`. Players run the exe and use the launcher; there are no .cmd launchers
-(removed 2026-12-05 at the user's request). The defaults (game.toml `[video]` baseline + manifest option defaults)
-are "Smooth" (PGXP geometry, perspective textures, stable texture filtering, fine dithering, `shaders/polish.pfx`),
-1440p, 16:9, Smooth Motion 60 fps, windowed, camera collision on. Test runs set env overrides through
-`scripts/flicker_probe.py` (`--no-launcher`). The Windows package is the PGXP flavor (`SF3_PGXP`, ON by default in
-`CMakeLists.txt`); with vertex correction off it renders like the original.
+`scripts/package_windows.sh` makes the local Windows package, always the PGXP flavor (`SF3_PGXP`, ON by default in
+`CMakeLists.txt`); with vertex correction off it renders like the original. Players use the launcher; there are no .cmd
+launchers (removed 2026-12-05 at the user's request). The defaults (game.toml `[video]` baseline + manifest option
+defaults) are "Smooth": PGXP geometry, perspective textures, stable texture filtering, fine dithering,
+`shaders/polish.pfx`, 1440p, 16:9, Smooth Motion 60 fps, windowed, camera collision on. Test runs set env overrides
+through `scripts/flicker_probe.py` (`--no-launcher`). Windows builds are made on Windows; the old macOS cross-build is
+gone from this file (last in commit `53a821f09a`).
 
 PGXP: SF3 packs each projected vertex as x11 | y11 << 11 | (SZ >> 3) << 22 and rebuilds SXY per triangle
-(FUN_8001e07c), which the half-word PGXP engine could not follow (6.8% precise triangles). Fork commit `f980e9dc`
-("pgxp: carry coordinates through bit-field packing") tracks 11-bit coordinate fields at any bit offset: 95.5%
-precise, wall edges move in sub-pixel steps, 60 fps. Measure with `geom_correction` + `screenshot_hires`
-(`screenshot`/`screenshot_file` are native VRAM and blind to PGXP). Details in the scratchpad.
+(FUN_8001e07c). The fork tracks such bit fields (`f980e9dc`): 95.5% precise triangles, 60 fps. Measure with
+`geom_correction` + `screenshot_hires` (`screenshot`/`screenshot_file` are native VRAM and blind to PGXP).
 
-Boot timing vs Beetle (details in the scratchpad): power-on → shell is cycle-exact; native reaches game entry
-200.7 frames earlier, entirely from the CD drive model (Beetle's 97-era controller version triggers two
-ReadTOCs, plus its motor spin-up penalty), not from the game. The game phase runs within ~1.8%.
-Align comparisons at game EXE entry (`0x800FB368`).
-
-Input-locked status (rel = frames after game entry): since fork `17ac4749` (SeekL/SeekP no longer report Read;
-Beetle's standby model) native plays the intro movie and makes the same 18 game-state writes as Beetle, same PCs
-and order, through title, menu, briefing and gameplay (`analysis/oracle/ilock2-seekstat/`). Open divergence: native
-leaves the title on the Cross press at rel 900 (state write at 912), Beetle ignores 900 and 1020 and takes 1140
-(1148); everything after is shifted by that. Beetle also re-reads 50:21:06 once more before the movie ReadS
-(`analysis/oracle/cdcmds5-seekstat/`); native does not.
-
-psx-beetle: built per `psxrecomp/docs/beetle-macos.md`. Beetle checkout `~/Desktop/workspace/beetle-psx`
-(`5759277b` + the 7 `docs/beetle_*.patch` hooks), symlinked as `psxrecomp/beetle-psx`; binary
-`psxrecomp/runtime/build-beetle/psx-beetle`. Its BIOS is SCPH-1001 copied to `analysis/oracle/bios/scph5501.bin`
-(Beetle chooses the BIOS by filename; without it, it silently boots its own OpenBIOS). Beetle ignores `quit`.
-The local checkout also has an uncommitted opt-in tweak in `mednafen/psx/cdc.cpp`: `PSX_BEETLE_CDC_VERSION=94`
-makes Test 0x20 report the SCPH-1001 controller (94/09/19 C0) like the native runtime; default behaviour is
-unchanged. Rebuild after editing Beetle: `make platform=osx STATIC_LINKING=1 HAVE_LIGHTREC=0`, copy
-`mednafen_psx_libretro.dylib` to `libmednafen_psx.a`, then `ninja psx-beetle` in `runtime/build-beetle`.
+Timing vs Beetle (details in the scratchpad): power-on to shell is cycle-exact, native reaches game entry earlier (the
+CD drive model, not the game), and the game phase runs within about 1.8%. Align comparisons at game EXE entry
+(`0x800FB368`). Input-locked, native makes the same 18 game-state writes as Beetle from title to gameplay; one open
+divergence: native leaves the title on the Cross press at rel 900, Beetle takes the one at 1140.
 
 Video baseline (`game.toml [video]`): 720p, vsync off, low-latency input, measured to hold 60.0 fps
 (see scratchpad). The player's Internal resolution setting overrides the title's (4x when unsaved), so
@@ -195,12 +151,8 @@ overlay gap stays interpreted.
   investigation produces evidence.
 - `generated/` (gitignored): recompiled game C, produced locally by `generate` from the player's own disc. It is
   derived from the game's code, so it is never committed; **never hand-edited** either.
-- The kit's build flavor (the cmake options of every player build) is in one file, `packaging/kit/cmake_options.txt`.
-  `Build_From_Disc.cmd`, `build_from_disc.sh`, `scripts/build_kit_cache.sh`, the CI compile check in `release.yml` and
-  the setup launcher's wizard (`codegen_setup.c`'s `rebuild_cmake_options_file`) all pass it to `psxrecomp_cli.py
-  rebuild --cmake-options-file`, and so does `scripts/test_build.sh`. It keeps the mod developer channel off
-  (`-DPSX_MOD_DEVELOPER_CHANNEL=OFF`): mod features labelled `channel = "developer"` never reach players.
-  `scripts/check_kit_options.py` fails when a path's effective options drift; run it after touching any of them.
+- `packaging/kit/cmake_options.txt`: the kit's build flavor, the CMake options of every player build
+  (`port-common/kit/README.md`, "Build flavor"). Run `scripts/check_kit_options.py` after a change to it.
 - `evidence/` (gitignored): exported REA evidence bundles backing claims in `scratchpad.md`. They hold
   decompiled game code, so they stay local like other disc-derived data; `scratchpad.md` cites their IDs.
 - `scripts/`: our own tools. `psxrecomp/tools/` has the framework's — use those, don't reimplement.
@@ -226,6 +178,12 @@ fall back to another emulator. Test tiers: coverage (every function found static
 listed with a reason) → boot smoke (N frames, no unimplemented-instruction/hardware gap) → differential
 (screenshots/RAM at milestones vs Beetle). Tests skip when the disc or BIOS is absent.
 
+`port-common/docs/BEETLE_ON_WINDOWS.md` says how to build and run `psx-beetle`, muted and without a window; the
+`beetle_*.py` scripts use `psxrecomp/runtime/build-win-beetle/psx-beetle.exe` when it exists. This port's source copy,
+`analysis/oracle/beetle-psx-src`, has one more opt-in patch (`analysis/oracle/beetle_cdc_version.patch`, in
+`mednafen/psx/cdc.cpp`): `PSX_BEETLE_CDC_VERSION=94` makes Test 0x20 report the SCPH-1001 controller (94/09/19 C0) like
+the native runtime. Never build into another port's copy.
+
 ## Project Boundaries
 
 - **Never commit** disc images, the BIOS, files extracted from the disc, or runtime dumps. The `.gitignore`
@@ -237,16 +195,11 @@ listed with a reason) → boot smoke (N frames, no unimplemented-instruction/har
   per-game hacks, no printf debugging or log files (use the debug server), unknown is acceptable, guessing
   is not. Framework fixes go to the user's fork `thypirate/psxrecomp` (branch `main`, the submodule's
   branch), never to mstan/psxrecomp upstream, and never as patches in this repo.
-- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`): the post-effect presets
-  (`shaders/*.pfx`, `*.glsl`) shared by the SF1-3 and Porsche ports. The game reads `shaders/` in its game root (this
-  folder: the runtime walks up from build-*/ to the first folder with CMakeLists.txt), so every build copies the
-  shared files into `shaders/` here (untracked, in .gitignore) and next to the exe
-  (`port-common/cmake/stage_shaders.cmake`); `scripts/package_source_kit.sh` puts them in the kit's `shaders/`.
-  Change a preset in psx-port-common and bump the pointer in every port. A file of the same name committed in
-  `shaders/` (`git add -f`; none today) overrides the shared one for this game only.
-  `smooth-motion/` holds the part of `src/sf3_scene.c` that is the same in every game (static functions, included by
-  that file; its records, hooks, `SCENE_*` settings and the functions `scene_frame.h` and `scene_pair.h` declare stay
-  there): change it there and run the Smooth Motion identity gate in every port.
+- `port-common/` is a submodule on `thypirate/psx-port-common` (MIT, branch `main`); its `README.md` describes each part.
+  Change shared code there, then bump the pointer in every port. `shaders/` here gets the shared presets at build time
+  (untracked); a file of the same name committed there (`git add -f`; none today) overrides the shared one for this
+  game only. After a change in `smooth-motion/` (shared part of `src/sf3_scene.c`), run the Smooth Motion identity gate
+  in every port.
 - **Evidence over inference.** A claim in `scratchpad.md` cites an address and an REA Evidence ID or a debug
   server observation. Anything else is listed under open questions. Static analysis never counts as having
   observed execution.
