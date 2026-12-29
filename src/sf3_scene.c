@@ -578,7 +578,6 @@ static Tri* new_tri(void) {
     return t;
 }
 #define WELD_SPREAD 1.05f /* px: the weld moves a vertex by less than a pixel on each axis (below) */
-int gpu_pgxp_weld_enabled(uint64_t* hits); /* gpu.h */
 
 static int s_drawn_precise; /* polygon(): the GPU draws this packet's corners at their PGXP positions */
 static void vertex(Tri* t, int k, uint32_t word, uint32_t addr, uint32_t rgb, uint32_t uv) {
@@ -735,27 +734,7 @@ static void polygon(const uint32_t* w, const uint32_t* a) {
         }
         if (cmd & 2) t->m.semi = (int16_t)(((tex ? tpage : s_e1) >> 5) & 3);
         if ((s_e1 & 0x200) && !(tex && (cmd & 1)) && (gour || tex)) t->m.flags |= PSX_PRESENTATION_DITHER;
-        s_weld_tri = 0;
-        if (gte_geometry_correction_enabled() && gpu_pgxp_weld_enabled(NULL)) {
-            float qx[3], qy[3], longest = 0;
-            for (int k = 0; k < 3; k++) {
-                const int a = tris[q][k];
-                int32_t x16 = pxs[a] * 65536, y16 = pys[a] * 65536;
-                if (xya[a]) (void)pgxp_peek_precise_vertex(xya[a], xy[a], pxs[a], pys[a], &x16, &y16);
-                qx[k] = (float)x16 / 65536.0f;
-                qy[k] = (float)y16 / 65536.0f;
-            }
-            for (int k = 0; k < 3; k++) {
-                const float ex = qx[(k + 1) % 3] - qx[k], ey = qy[(k + 1) % 3] - qy[k];
-                if (ex * ex + ey * ey > longest) longest = ex * ex + ey * ey;
-            }
-            if (longest >= 16.0f)
-                for (int k = 0; k < 3; k++) {
-                    const int a = tris[q][k], b = tris[q][(k + 1) % 3], c = tris[q][(k + 2) % 3];
-                    if ((pxs[a] != pxs[b] || pys[a] != pys[b]) && (pxs[a] != pxs[c] || pys[a] != pys[c]))
-                        s_weld_tri |= 1 << k;
-                }
-        }
+        mark_welded_corners(tris[q], xy, xya, pxs, pys);
         for (int k = 0; k < 3; k++) {
             const int v = tris[q][k];
             vertex(t, k, xy[v], xya[v], col[v], uv[v]);
