@@ -1733,16 +1733,27 @@ static int same_list(const Tri* a, const Tri* b) { return a->list == b->list; }
  * "3" two slots away and sat between slots, over its neighbours, for both in-betweens (98-106 of 158 in-betweens at
  * a countdown save; now 0). */
 static int pairable(const Tri* t) { return !t->proj && t->kind != 4 && t->kind != 0; }
-/* After the scene (the HUD) an untextured piece does not move more than SHAPE_JUMP px from a piece of another shape
- * (same shape: each edge points the same way and is at most twice as long or short, +2 px). With look alone, a flat piece
- * that is new or changed shape in a game frame paired with any other flat piece within FIELD_MAX, and its corners moved
- * from there: an enemy's view cone on the radar was drawn torn when it turned to another side of the box, and a new bar
- * of the ARMOR / DANGER display slid down from the bar above it (JUNGLE and JUNGLE3 level saves, 2026-12-25). Such a
- * piece is now drawn as the newer frame has it. The shape test is SF1's (7640461) and SF2's, but not its use there: they
- * skip the pieces of another shape and take the next nearest, and here that drew the radar's turning arrows from another
- * arrow's place. Small jumps stay paired (the radar opening, an arrow turning), and so do the flat particles in the
- * scene's own list, which tumble. Textured pieces already match by texture coordinates. */
+/* After the scene (the HUD) look alone is not enough: the radar's markers, the bars and the letters all look like others
+ * of their kind. Three rules decide which older piece a HUD piece moves from. A piece without one is drawn as the newer
+ * frame has it.
+ * 1. A flat quad pairs as a whole: its first triangle with a first one, its second with a second one, by the distance
+ *    over all four corners, and a single triangle only with a single triangle. The two triangles used to pair on their
+ *    own. A marker (2x2 px, falling 2 px) took its first triangle from the older marker's second one and was drawn
+ *    torn, and half of a new marker came from the view cone, a white star (182 of 2,086 pairs with moving markers).
+ * 2. A flat piece moves at most SHAPE_JUMP px from a piece of another shape (same_shape: each edge points the same way
+ *    and is at most twice as long or short, +2 px) and at most HUD_JUMP px from one of its own shape. An enemy's view
+ *    cone that turned to another side of the radar was drawn torn, and the DANGER bar slid 30 px up into the place of
+ *    the HEALTH bar. A piece with a corner that stayed in place is no other piece: a bar shrinks and grows at any speed.
+ *    The nearest piece decides, whatever its shape: skipping the other shapes drew the radar's turning arrows from
+ *    another arrow's place, and left more pieces without a partner.
+ * 3. A textured piece moves with its label: the nearest older piece whose neighbours made the same step (with_label), or
+ *    HUD_JUMP px at most if it has no neighbours. A label that changed showed letters sliding in from the same letter of
+ *    another word or line (the A of ARMOR from HEALTH).
+ * The scene's own list keeps the plain rule: its flat particles tumble. */
 #define SHAPE_JUMP 8
+#define HUD_JUMP 12
+#define LABEL_NEAR 16 /* triangles before and after: 8 letters each way */
+#define LABEL_GAP 32 /* px between two pieces of one label; a split screen has both players' labels on one line */
 static int same_shape(const Tri* a, const Tri* b) {
     for (int k = 1; k < 3; k++) {
         const int e[2][2] = {{a->sx[k] - a->sx[0], a->sy[k] - a->sy[0]}, {b->sx[k] - b->sx[0], b->sy[k] - b->sy[0]}};
@@ -1755,7 +1766,52 @@ static int same_shape(const Tri* a, const Tri* b) {
     }
     return 1;
 }
-static const Tri* pair_old(const Rec* old, const Tri* t) {
+/* How far corner k moved from q to t, and the farthest of the three (it may stop at limit). */
+static int corner_jump(const Tri* t, const Tri* q, int k) {
+    const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx)), ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
+    return ex > ey ? ex : ey;
+}
+static int tri_jump(const Tri* t, const Tri* q, int limit) {
+    int d = 0;
+    for (int k = 0; k < 3 && d < limit; k++) {
+        const int e = corner_jump(t, q, k);
+        if (e > d) d = e;
+    }
+    return d;
+}
+/* The offset to the other triangle of t's quad: 1, -1, or 0 for a single triangle. */
+static int quad_half(const Rec* r, const Tri* t) {
+    const Tri* end = r->tris + r->ntris;
+    if (t + 1 < end && t[1].pkt == t->pkt && t[1].list == t->list && t[1].kind == t->kind) return 1;
+    if (t > r->tris && t[-1].pkt == t->pkt && t[-1].list == t->list && t[-1].kind == t->kind) return -1;
+    return 0;
+}
+/* The textured piece t came from q, d px away: do the pieces drawn just before and after it on its line (the rest of
+ * the label) come from the pieces around q, by the same step? */
+static int with_label(const Rec* old, const Rec* nw, const Tri* t, const Tri* q, int d) {
+    const int mx = t->sx[0] + t->dx - q->sx[0] - q->dx, my = t->sy[0] + t->dy - q->sy[0] - q->dy;
+    const int64_t ti = t - nw->tris, qi = q - old->tris;
+    int with = 0, without = 0;
+    for (int way = -1; way <= 1; way += 2) {
+        int x = t->sx[0] + t->dx;
+        for (int j = way; abs(j) <= LABEL_NEAR && ti + j >= 0 && ti + j < (int64_t)nw->ntris; j += way) {
+            const Tri* n = t + j;
+            const int nx = n->sx[0] + n->dx;
+            if (!n->textured || n->list != t->list || n->sy[0] + n->dy != t->sy[0] + t->dy || abs(nx - x) > LABEL_GAP) break;
+            x = nx;
+            if (n->pkt == t->pkt) continue; /* its own other half */
+            int same = qi + j >= 0 && qi + j < (int64_t)old->ntris && same_look(n, q + j);
+            for (int k = 0; k < 3 && same; k++)
+                same = n->sx[k] + n->dx - q[j].sx[k] - q[j].dx == mx && n->sy[k] + n->dy - q[j].sy[k] - q[j].dy == my;
+            if (same) with++;
+            else without++;
+        }
+    }
+    return with + without ? with > without : d <= HUD_JUMP;
+}
+static const Tri* pair_old(const Rec* old, const Rec* nw, const Tri* t) {
+    const int hud = t->list > old->main_list, flat = hud && t->kind == 1 && !t->textured, text = hud && t->textured;
+    const int half = flat ? quad_half(nw, t) : 0;
     const Tri* best = NULL;
     int best_d = (int)FIELD_MAX + 1, replaced = 0;
     for (uint32_t c = 0; c < s_ncand; c++) {
@@ -1767,21 +1823,25 @@ static const Tri* pair_old(const Rec* old, const Tri* t) {
                 replaced = 1;
             continue;
         }
-        int d = 0;
-        for (int k = 0; k < 3 && d < best_d; k++) {
-            const int ex = abs((t->sx[k] + t->dx) - (q->sx[k] + q->dx)), ey = abs((t->sy[k] + t->dy) - (q->sy[k] + q->dy));
-            if (ex > d) d = ex;
-            if (ey > d) d = ey;
+        if (flat && quad_half(old, q) != half) continue;
+        int d = tri_jump(t, q, best_d);
+        if (half && d < best_d) {
+            const int e = tri_jump(t + half, q + half, best_d);
+            if (e > d) d = e;
         }
-        if (d < best_d) {
+        if (d < best_d && (!d || !text || with_label(old, nw, t, q, d))) {
             best_d = d;
             best = q;
             if (!d) break;
         }
     }
-    if (best && best_d > SHAPE_JUMP && t->list > old->main_list && t->kind == 1 && !t->textured && !same_shape(t, best))
-        return NULL;
-    return replaced && best_d ? NULL : best;
+    if (!best || !best_d) return best;
+    if (replaced) return NULL;
+    if (flat) {
+        if (best_d > SHAPE_JUMP && !(same_shape(t, best) && same_shape(t + half, best + half))) return NULL;
+        if (best_d > HUD_JUMP && corner_jump(t, best, 0) && corner_jump(t, best, 1) && corner_jump(t, best, 2)) return NULL;
+    }
+    return best;
 }
 
 /* The camera map of t's view (scene_pair.h). */
@@ -3161,7 +3221,7 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         if (!screen_used && gone_turned(old, nw, t, o, how)) continue; /* faces away in between */
         int paired = 0;
         if (s_pair_on && pairable(t) && !band) {
-            const Tri* q = t->kind != 3              ? pair_old(old, t)
+            const Tri* q = t->kind != 3              ? pair_old(old, nw, t)
                            : s_line_old[i] != UINT32_MAX ? &old->tris[s_line_old[i]]
                                                          : NULL;
             if (q) {

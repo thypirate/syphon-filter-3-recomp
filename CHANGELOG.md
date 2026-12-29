@@ -43,6 +43,11 @@ launcher.
 - **No more torn shapes on the radar and stray bars under ARMOR with Smooth Motion.** When an enemy turned, their red
   view cone on the radar was drawn torn for two in-between frames. When the DANGER or target bar appeared, a coloured
   bar slid down to it from the ARMOR bar. Such pieces now change with the game's own frames.
+- **Radar markers stay whole, and HUD bars and letters no longer slide in from elsewhere, with Smooth Motion.** Small
+  markers that moved on the radar were now and then drawn torn, and a new white marker could show as a star. When the
+  list of bars changed, the DANGER or target bar slid up into the place of HEALTH, and single letters slid out of another
+  word. Subtitles that changed their text could do the same. A marker now moves in one piece, a letter moves only with
+  its word, and a bar changes place at once.
 - **No more flash of the scene on a black screen, and no HUD blink, with Smooth Motion.** Now and then two in-between
   frames were drawn without the game's last layers: the HUD, or the black of a fade. While a level's opening scene was
   being skipped in Kabul, the scene flashed up on the black screen.
