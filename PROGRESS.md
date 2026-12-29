@@ -20,7 +20,7 @@ rewritten by hand. "Decomp" progress below therefore tracks two things:
 | Code still interpreted in gameplay | ✅ Negligible: the game's object stubs only (~118 calls / 2 min) |
 | Level overlays covered | ✅ All five: GENERIC, JUNGLE3, AFRICA1, AFRICA2 and ARENA1 (all 20 arenas) |
 | Functions identified and documented | 🟡 ~50 key routines (renderers, camera, loaders, frame loop) |
-| Symbol map (`symbols.toml`) | 🟡 46 routines named (`emit = false`); `psx_symbols.h` regenerated |
+| Symbol map (`symbols.toml`) | 🟡 46 routines named (`emit = false`) |
 | File formats | 🟡 `.FOG` and overlay headers decoded; `.HOG` and `.RFF` not yet |
 | Frame rate | ✅ Smooth Motion: 60 fps from two in-between frames per 20 fps game frame (on by default, OpenGL); game logic unchanged |
 

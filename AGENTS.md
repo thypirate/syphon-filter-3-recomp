@@ -44,7 +44,6 @@ build-serialisation rules apply to their machine, not this one. The framework's 
 ./psxrecomp/tools/ci/build_emitters.sh
 python3 psxrecomp/psxrecomp_cli.py generate --config game.toml --project-root . --disc "disc/Syphon Filter 3 (USA).cue"
 python3 psxrecomp/psxrecomp_cli.py rebuild  --config game.toml --project-root . --build-dir build-release --no-pgo
-python3 tools/sync_symbols.py                       # symbols.toml -> psx_symbols.h
 
 # Ahead-of-time overlay compile (config in aot/overlays.json)
 python3 psxrecomp/tools/aot_overlay_pipeline.py {extract,static,release} --profile aot/overlays.json \

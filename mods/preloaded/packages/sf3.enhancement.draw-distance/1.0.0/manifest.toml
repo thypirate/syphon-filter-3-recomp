@@ -3,7 +3,7 @@ id = "sf3.enhancement.draw-distance"
 version = "1.0.0"
 name = "Distant Characters"
 author = "syphon-filter-3-recomp"
-description = "Draws distant characters with their full model, so they no longer change shape as they come closer. The level's scenery keeps the original draw distance. SF3_FULL_MODELS=0/1 overrides it for a test run."
+description = "Draws distant characters with their full model, so they no longer change shape as they come closer. The level's scenery keeps the original draw distance."
 resolver = "declarative"
 save_compatibility = "shared"
 
