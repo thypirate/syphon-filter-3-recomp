@@ -20,6 +20,11 @@ launcher.
 - **Smooth Motion uses the framework's own rule for closing gaps between triangles**, instead of a copy of it. The
   picture stays the same.
 
+### Fixed
+
+- **`HOW_TO_RUN.txt` is now next to the built game after every kind of build.** Only `Build_From_Disc.cmd` copied it into
+  `build-release`; the setup window and `--prepare` did not.
+
 ## [1.4.0] - 2026-12-30
 
 ### Added
