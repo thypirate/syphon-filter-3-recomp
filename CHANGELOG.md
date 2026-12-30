@@ -19,6 +19,9 @@ launcher.
   keep working, and save states made with your own BIOS are not affected by this change.
 - **Smooth Motion uses the framework's own rule for closing gaps between triangles**, instead of a copy of it. The
   picture stays the same.
+- **The left stick now moves through the in-game menu**, one step per push. Before, only the D-pad did.
+- **The launcher has its own pictures of the controller and the memory card.** They replace product photos that showed
+  another company's logos.
 
 ### Fixed
 
