@@ -24,141 +24,32 @@ Load one set with --memcard-dir <library>/setN, or copy its scph1001/ into a bui
 import argparse
 import hashlib
 import json
-import os
 import shutil
-import socket
-import subprocess
 import sys
 import time
 import traceback
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "port-common" / "tools"))
+import game_session as session  # noqa: E402
+from game_session import shot, state_request, wait_for, wait_frames  # noqa: E402
+
 STATE, LEVEL, PENDING = 0x80121B88, 0x8012E2C4, 0x80158DD0
 CROSS = 0xBFFF
 LEVELS = ("TOKYO JUNGLE JUNGLE3 AFRICA1 AFRICA2 AFGHAN2 LONDON1 JUNGLE2 LONDON2 LONDON3 AFGHAN1 AFGHAN3 "
           "TRIAGE1 TRIAGE2 SNOWCAMP RIDGE MCAVES SENATE SENATE2").split()
-ROOT = Path(__file__).resolve().parent.parent
 STATE_STEM = "state_800FB368_slot"
 
 
-class Client:
-    def __init__(self, port):
-        self.port, self.next_id = port, 1
-
-    def call(self, cmd, timeout=15, **args):
-        req = {"cmd": cmd, "id": self.next_id, **args}
-        self.next_id += 1
-        with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as sock:
-            sock.sendall((json.dumps(req) + "\n").encode())
-            buf = b""
-            while True:
-                chunk = sock.recv(65536)
-                buf += chunk
-                whole = buf.strip()
-                if whole.startswith(b"{"):
-                    try:
-                        return json.loads(whole)
-                    except json.JSONDecodeError:
-                        pass
-                first = whole.split(b"\n", 1)[0].strip()
-                if first.startswith(b"{") and first.endswith(b"}") and b"\n" in whole:
-                    try:
-                        return json.loads(first)
-                    except json.JSONDecodeError:
-                        pass
-                if not chunk:
-                    raise ConnectionError(f"no reply to {cmd}")
-
-    def ok(self, cmd, **args):
-        reply = self.call(cmd, **args)
-        if not reply.get("ok", True) or reply.get("error"):
-            raise RuntimeError(f"{cmd}: {reply}")
-        return reply
-
-    def word(self, addr, size=4):
-        r = self.call("read_ram", addr=f"0x{addr:08X}", len=size)
-        data = r.get("hex") or r.get("data") or ""
-        return int.from_bytes(bytes.fromhex(data[: size * 2]), "little")
-
-    def frame(self):
-        return self.call("frame", timeout=5).get("frame", 0)
-
+class Client(session.Client):
     def sample(self):
         return {"frame": self.frame(), "state": self.word(STATE), "level": self.word(LEVEL, 2),
                 "pending": self.word(PENDING)}
 
 
-def wait_for(pred, seconds, interval=0.02):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        v = pred()
-        if v:
-            return v
-        time.sleep(interval)
-    raise TimeoutError(f"timed out after {seconds}s")
-
-
-class Game:
-    """One muted, pad-blocked, headless runtime with its own save folder; quits (or kills) only its own PID."""
-
-    def __init__(self, exe, out, port, bios, disc, seed_saves=None):
-        self.exe, self.out, self.port = Path(exe), Path(out), port
-        out.mkdir(parents=True, exist_ok=True)
-        self.saves = out / "saves"
-        (self.saves / "scph1001").mkdir(parents=True, exist_ok=True)
-        for src in seed_saves or ():
-            shutil.copyfile(src, self.saves / "scph1001" / Path(src).name)
-        env = {**os.environ, "PSX_DEBUG_SERVER": "1", "SDL_AUDIODRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy"}
-        for key in ("JOYSTICK_ALLOW_BACKGROUND_EVENTS", "XINPUT_ENABLED", "JOYSTICK_RAWINPUT", "JOYSTICK_HIDAPI",
-                    "JOYSTICK_WGI", "DIRECTINPUT_ENABLED", "JOYSTICK_DIRECTINPUT", "JOYSTICK_GAMEINPUT"):
-            env["SDL_" + key] = "0"
-        # Some pads (a Steam Controller) get past those switches: ignore every device but one that does not exist.
-        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0001/0x0001"
-        with socket.socket() as test:  # fail early if another process owns the port
-            test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            test.bind(("127.0.0.1", port))
-        self.args = [str(self.exe), "--headless", "--no-launcher", "--bios", str(bios), "--disc", str(disc),
-                     "--debug-port", str(port), "--memcard-dir", str(self.saves)]
-        self.log = (out / "runtime.log").open("w")
-        self.proc = subprocess.Popen(self.args, cwd=self.exe.parent, env=env, stdout=self.log,
-                                     stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
-        self.client = Client(port)
-
-        def up():
-            if self.proc.poll() is not None:
-                raise RuntimeError(f"runtime exited {self.proc.returncode}")
-            try:
-                return self.client.frame() > 0
-            except OSError:
-                return False
-        wait_for(up, 120, 0.25)
-
-    def close(self):
-        if self.proc.poll() is None:
-            try:
-                self.client.call("quit", timeout=8)
-            except (OSError, ValueError):
-                pass
-            try:
-                self.proc.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=20)
-        self.log.close()
-        return self.proc.returncode
-
-
-def state_request(c, op, slot):
-    gen = c.ok("savestate_status")["generation"]
-    ack = c.ok("savestate", op=op, slot=slot)
-
-    def done():
-        s = c.ok("savestate_status")
-        return s if s["generation"] != gen and not s["pending"] else None
-    status = wait_for(done, 60, 0.002)
-    if not status.get("last_ok") or status.get("last_slot") != slot or status.get("last_op") != op:
-        raise RuntimeError(f"savestate {op} {slot}: {status}")
-    return {"ack": ack, "status": status}
+class Game(session.Game):
+    client_class = Client
 
 
 def wait_state(c, value, seconds, interval=0.02):
@@ -211,23 +102,6 @@ def where(level):
 
 def pair(folder, slot):
     return [folder / "scph1001" / f"{STATE_STEM}{slot:02}.{ext}" for ext in ("pst", "thumb")]
-
-
-def shot(c, out, stem):
-    path = (out / f"{stem}.png").resolve()
-    path.unlink(missing_ok=True)
-    reply = c.call("screenshot_file", path=path.as_posix(), timeout=30)
-    if not reply.get("ok", False):
-        raise RuntimeError(f"screenshot_file: {reply}")
-    # The file is written after the reply, on the next presented frame.
-    wait_for(lambda: path.is_file() and path.stat().st_size > 33, 10, 0.05)
-    time.sleep(0.05)
-    return path
-
-
-def wait_frames(c, n):
-    target = c.frame() + n
-    wait_for(lambda: c.frame() >= target, 120, 0.02)
 
 
 def capture(c, level, slot, log, out):

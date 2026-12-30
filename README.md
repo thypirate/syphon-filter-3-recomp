@@ -129,7 +129,6 @@ syphon-filter-3-recomp/
 │   └── kit/                       BUILD_FROM_DISC.txt and the build-from-disc scripts for the release kits
 ├── scripts/                       our tools: packaging, boot smoke test, flicker and performance probes,
 │                                  differential runs against Beetle PSX, disc extraction
-├── tools/                         icon export
 ├── inputs/                        scripted pad input for test runs
 ├── docs/                          RELEASING.md, TESTING.md (test variables) and notes
 ├── .github/workflows/            release.yml builds, checks and publishes the build kits; check-release.yml
