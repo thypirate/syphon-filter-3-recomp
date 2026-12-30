@@ -24,6 +24,8 @@ launcher.
 
 - **`HOW_TO_RUN.txt` is now next to the built game after every kind of build.** Only `Build_From_Disc.cmd` copied it into
   `build-release`; the setup window and `--prepare` did not.
+- **Build kits no longer hold screenshots.** The README picture and the framework's pictures of other games are left out,
+  and the release check now refuses any picture that is not on its list.
 
 ## [1.4.0] - 2026-12-30
 
