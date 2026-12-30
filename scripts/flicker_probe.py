@@ -23,16 +23,18 @@ import argparse
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "port-common" / "tools"))
+from game_session import Client  # noqa: E402
+
 # Test runs make no sound: SDL's dummy audio driver (SDL3 reads SDL_AUDIO_DRIVER, SDL2 SDL_AUDIODRIVER).
 MUTED = {"SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
 
-ROOT = Path(__file__).resolve().parent.parent
 EXE = (ROOT / "build-win-pgxp" / "SyphonFilter3_Recompiled.exe" if sys.platform == "win32"
        else ROOT / "build-release" / "SyphonFilter3_Recompiled")
 DISC = ROOT / "disc" / "Syphon Filter 3 (USA).cue"
@@ -56,21 +58,7 @@ COMMON = {"PSX_SUPERSAMPLE": "1", "PSX_AA_MODE": "off", "PSX_DYNRES": "0", "PSX_
 
 
 def call(port, cmd, timeout=15, **args):
-    """One JSON command per connection (scripts/smoke_boot.py Client, one-line replies only)."""
-    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
-        sock.sendall((json.dumps({"cmd": cmd, "id": 1, **args}) + "\n").encode())
-        buf = b""
-        while True:
-            chunk = sock.recv(65536)
-            buf += chunk
-            line = buf.strip().split(b"\n", 1)[0]
-            if line.startswith(b"{"):
-                try:
-                    return json.loads(line)
-                except json.JSONDecodeError:
-                    pass
-            if not chunk:
-                raise ConnectionError(f"no reply to {cmd}: {buf[:200]!r}")
+    return Client(port).call(cmd, timeout=timeout, **args)
 
 
 def read_u32(port, addr):

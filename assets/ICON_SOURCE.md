@@ -1,6 +1,7 @@
 # App icon source
 
-The app icon (`psxrecomp.ico`, `psxrecomp.png`, `psxrecomp.svg`) is our own drawing. `tools/icon/emblem.py` draws it
+The app icon (`psxrecomp.ico`, `psxrecomp.png`, `psxrecomp.svg`) is our own drawing. `make_icon.py` from the
+[psx-recomp-skills](https://github.com/thypirate/psx-recomp-skills) repository (`skills/ps1-recomp/scripts/`) draws it
 from plain shapes (polygons, a circle, lines and blurs); it reads no image, and no logo, cover art or other game
 artwork is used in it.
 
@@ -30,7 +31,11 @@ its own placeholder. A player can show their own cover by putting a PNG, JPG or 
 
 ## Regenerating
 
-`tools/icon/emblem.py 3 OUTDIR` draws the 1024 px masters (`emblem_navy.png`, `emblem_small.png`), then
-`tools/icon/export.py NAVY_MASTER SMALL_MASTER assets PREVIEW.png` writes the `.ico`/`.png`/`.svg` and a preview. Run
-emblem.py with `uv run --with pillow python -I` and export.py with `uv run --with pillow --with imagequant python -I`
-(libimagequant shrinks the PNG and SVG). The output is the same on every run.
+Run from this repository's root, with Pillow and imagequant (for example
+`uv run --with pillow --with imagequant python -I ...`):
+
+```bash
+python -I make_icon.py --glyph 3 --label "Syphon Filter 3" --out assets --preview icon-preview.png
+```
+
+The output is the same on every run.
