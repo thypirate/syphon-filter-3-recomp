@@ -7,8 +7,15 @@ Syphon Filter 3 Recompiled - Windows x64 (needs Windows 10 or later)
 3. Press Play. Your choices are saved; next time just press Play.
 
 The defaults are the recommended setup: "Smooth" rendering at 1440p, 16:9,
-Smooth Motion at 60 fps, in a window, camera wall collision on. Change anything in the launcher before you
-press Play; settings apply on the next launch.
+Smooth Motion at 60 fps, in a window, camera wall collision on. Change anything
+in the launcher before you press Play; launcher settings apply on the next
+launch.
+
+Game menu: press F10, Ctrl+L or Select+L3 while you play. It has the display,
+graphics, sound and main game settings, and changes are saved. Some settings
+restart the game when the menu closes, and the menu says so: save first. The
+full menu needs the OpenGL renderer (the default); the other renderers show a
+smaller one. F7 opens the save states screen.
 
 Settings (in the launcher)
 
@@ -26,13 +33,20 @@ Settings (in the launcher)
   Settings > PGXP
     PGXP vertex correction        on = Smooth (no wobble), off = PS1 geometry
     Perspective-correct textures  on = no swimming textures on big walls
-    PGXP tuning > PGXP depth buffer   on by default for Smooth; turn it off here to compare
+    PGXP tuning > PGXP depth buffer
+                                  on by default for Smooth; turn it off here to
+                                  compare
 
   Mods
     Widescreen > Aspect ratio     16:9 (default), 4:3 (original), or Fit to
                                   window (up to 21:9). Wide views widen 3D
-                                  gameplay; menus, briefings and movies stay
-                                  4:3 and the HUD stays centred.
+                                  gameplay; menus and briefings stay 4:3 and
+                                  the HUD stays centred.
+    Widescreen > Movies in widescreen
+                                  Full width (default) enlarges the story
+                                  movies to the width of the screen, uncropped.
+                                  Logos and the title stay 4:3. Or Original
+                                  size.
     Widescreen > Side bars on 4:3 screens
                                   Black (original), or fill the bars beside
                                   4:3 screens with a dimmed copy of the

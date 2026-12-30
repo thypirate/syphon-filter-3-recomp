@@ -26,20 +26,23 @@ Static recompilation of **Syphon Filter 3** (USA, SCUS-94640) built on
 - **Controller**: DualShock analog mode with a deadzone, for one or two players. Memory card saves and save states
   work.
 - **Releases**: build kits for Windows, Linux and macOS that build the game on your computer from your own disc
-  (the latest is [v1.3.1](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.3.1), see
+  (the latest is [v1.4.0](https://github.com/thypirate/syphon-filter-3-recomp/releases/tag/v1.4.0), see
   [CHANGELOG.md](CHANGELOG.md) for what changed). Releases hold no
   game code. On Windows, `SyphonFilter3.exe` in the kit builds and starts the game, with no Python install. The Mac
   build is tested on an Apple M1; Linux and macOS builds have not been played through.
 
 # Features
 
-You set everything in the game's launcher. The defaults are the recommended setup.
+You set everything in the game's launcher, and the main settings in the in-game menu too. The defaults are the
+recommended setup.
 
 - **High resolution**: up to 4K and beyond, windowed or fullscreen.
 - **Widescreen up to 21:9** in gameplay. Story movies fill the width of the screen; menus, logos and the title stay 4:3.
 - **60 fps Smooth Motion**: gameplay looks like 60 fps, while the game runs at its original speed with no extra
   input lag.
 - **Smooth graphics**: no more PS1 wobble or warped textures. Pick "Faithful" for the original look.
+- **In-game menu** in the game's own style (F10, Ctrl+L or Select + L3): display, graphics, audio, game and system pages.
+  The full menu needs the OpenGL renderer; other renderers keep the small menu.
 - **Right-stick camera**, optional.
 - **Mouse aim and remappable controls**, both optional.
 

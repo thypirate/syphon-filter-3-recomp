@@ -1,6 +1,6 @@
 # Progress
 
-Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-19 (v1.0.2).
+Status of the Syphon Filter 3 (USA, SCUS-94640) port. Last updated 2026-12-30 (v1.4.0).
 
 This project is a **static recompilation**, not a source decompilation: [PSXRecomp](psxrecomp/) translates
 the game's MIPS code into C automatically, so the game runs natively without the original code being
@@ -126,7 +126,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 
 | Feature | Status |
 |---|---|
-| Widescreen 16:9 and up to 21:9 in 3D gameplay | ✅ (menus, briefings and movies stay 4:3; side bars black or filled) |
+| Widescreen 16:9 and up to 21:9 in 3D gameplay | ✅ (story movies fill the width; menus, briefings and the title stay 4:3; side bars black or filled) |
 | Geometry correction (PGXP), perspective-correct textures | ✅ |
 | Characters: full sub-pixel correction without face holes (precise culling) | ✅ default |
 | Characters: original PS1 shape with perspective-correct textures | ✅ option |
@@ -134,11 +134,12 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 | Near-plane clipping (no polygons vanishing near the camera) | ✅ |
 | Analog controller, two players | ✅ |
 | Launcher settings instead of `.cmd` files | ✅ the `recomp-ui` launcher is built in |
+| In-game menu (F10) and save states screen (F7) in the game's style | ✅ |
 | Releases | ✅ build-from-disc kits for Windows, Linux and macOS (no game code in a release); local test build after every push |
 | Higher draw distance | ➖ removed 2026-12-11: scenery keeps the original distance (faithful port) |
 | Character depth test (held guns stay in front of the leg) | ✅ default |
 | Distant characters keep their full model | ✅ on by default (the PS1's simpler far model is skipped) |
-| 60 fps (Smooth Motion) | ✅ on by default: in-between frames for world, characters, objects, fire and particles, HUD, scopes and screen fades; 4:3 to 21:9; OpenGL only; in-betweens are skipped when the GPU can't keep up |
+| 60 fps (Smooth Motion) | ✅ on by default: in-between frames for world, characters, objects, fire and particles, HUD, scopes and screen fades; one player and split screen; 4:3 to 21:9; OpenGL only; in-betweens are skipped when the GPU can't keep up |
 | Render thread | ✅ on by default: steadier 60 fps, no sound cuts on heavy levels |
 | Mouse aim, right-stick camera, key and button remapping | ✅ options |
 | Performance display (F) | ✅ frame rate, frame times, sound buffer, renderer |
@@ -148,7 +149,7 @@ Names are ours. "Observed" means read from code or bytes; anything still uncerta
 
 ## Next steps
 
-1. After v1.0: a Vulkan renderer option, and selective decompilation of the routines the enhancements rely on.
+1. A Vulkan renderer option, and selective decompilation of the routines the enhancements rely on.
 2. Keep `symbols.toml` in step with new findings; promote entries to `emit = true` only where a host hook needs them.
 3. Decode `.HOG` and `.RFF`.
 
