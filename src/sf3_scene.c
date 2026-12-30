@@ -2799,11 +2799,11 @@ static int render_pair(const Rec* old, const Rec* nw, double frame_alpha, int x,
         const Spin* spin = spin_group(source && source->grp ? source->grp : t->grp);
         const int rebuild = spin && spin->near;
         const int original = rebuild && spin_has_original(nw, t, source);
-        /* Missing source geometry keeps the existing hold. A zero-area game packet can still carry a source
-         * polygon that turns back into view, so test the source before applying the endpoint's cull. */
         const double alpha = rebuild || spin_near(t) ? 1.0 : frame_alpha;
         /* A packet whose corners the game collapsed onto a line or a point (a hidden polygon) covers nothing on
          * the GPU, so it draws nothing in between either (its projection would still span an area). */
+        /* Missing source geometry keeps the existing hold. A zero-area game packet can still carry a source
+         * polygon that turns back into view, so test the source before applying the endpoint's cull. */
         if (t->zero && (!original || n + 14 > MAX_TRIS)) continue;
         PsxPresentationMaterial m = t->m;
         const int band = wide_w > 0 && t->band ? widened(t, w, h) | half_widened(t, w, h) : 0; /* the sides it widens to */

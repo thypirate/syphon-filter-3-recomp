@@ -20,7 +20,8 @@ include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
 
 # PGXP hook flavor: sub-pixel vertex positions, perspective-correct textures and the PGXP depth buffer
 # become available ([video] geometry_correction / perspective_texturing, player PGXP settings). The
-# committed generated/ C already carries the PGXP_*() hook sites, so only the compile define changes.
+# generated/ C (from psxrecomp_cli.py generate) already carries the PGXP_*() hook sites, so only the compile
+# define changes.
 # ON by default: every player build and package is this flavor; -DSF3_PGXP=OFF only for a plain test build.
 option(SF3_PGXP "Build the runtime as the PGXP hook flavor" ON)
 set(_SF3_PGXP_ARG "")
@@ -49,9 +50,9 @@ psxrecomp_add_game_runtime(psx-runtime
     # No LAUNCHER_BOXART: the launcher ships no cover art. Players can add their own in
     # build-release/artwork/SCUS-94640/ (assets/ICON_SOURCE.md).
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
-    # Committed game C (psxrecomp_cli.py generate; git add generated). Release
-    # CI configures with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without
-    # it fails instead of building a setup host.
+    # Game C that psxrecomp_cli.py generate writes from the disc (generated/ is gitignored, never committed).
+    # Game builds (scripts/test_build.sh) configure with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without it
+    # fails instead of building a setup host.
     GEN_MARKER "generated/SCUS_946.40_dispatch.c"
     GEN_FULL_GLOB "generated/SCUS_946.40_full_*.c"
     GAME_OVERLAY_STATIC_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/overlays_static.c"
