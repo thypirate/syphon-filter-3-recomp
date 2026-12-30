@@ -12,104 +12,80 @@ launcher.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
 ### Added
 
-- **New in-game menu.** F10, Ctrl+L, or Select + L3 on a controller now opens a full menu in the game's own style: metal
-  frame, grid and scope, drawn for this port in coarse pixels. Five pages: Display (fullscreen, window size, scanlines, smoothing, dithering),
-  Graphics (renderer, internal resolution, PGXP, antialiasing, CRT filter), Audio (volume), Game (Smooth Motion, picture
-  shape and steady geometry)
-  and System (pause, restart, return to the launcher, quit). L1 and R1 change page, and the mouse works too. Changes are
-  saved and show in the launcher. Some settings restart the game when the menu closes, and the menu says so: save first.
-  The menu needs the OpenGL renderer; the others keep the small one.
-- **Save states screen in the same style.** F7 shows the slots in the menu's metal frame, with the selected slot's
+- **New in-game menu.** F10, Ctrl+L or Select + L3 opens a full menu in the game's own style, with metal frame, grid and
+  scope. Five pages: Display, Graphics, Audio, Game (Smooth Motion, picture shape and steady geometry) and System. L1
+  and R1 change page; the mouse works too. Changes are saved. Some settings restart the game when the menu closes, and
+  the menu says so: save first. It needs the OpenGL renderer; the others keep the small menu.
+- **Save states screen in the same style.** F7 shows the slots in the menu's metal frame, and the selected slot's
   picture in the scope window. The keys and buttons are the same as before.
-- **Launcher in the same style.** The launcher, its settings and the first-start setup that builds the game from your
-  disc use the menu's frame, grid, colours and font. Everything is where it was.
+- **Launcher in the same style.** The launcher and the first-start setup use the menu's frame, grid, colours and font.
+  Everything is where it was.
 
 ### Fixed
 
-- **Smooth Motion no longer switches off after a load.** When the game was running late just as a fast load began, it could
-  go on counting as late afterwards. No in-between frames were drawn, and the game stayed at 20 fps until you paused it
-  or loaded again.
-- **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 4K with 2x
-  supersampling or 8K, it switched itself off without a message and the game ran at 20 fps. The in-between frames are
-  now drawn there too, as many as the graphics card has time for.
-- **Where saves live.** `BUILD_FROM_DISC.txt` and the last line `build_from_disc.sh` prints said saves live in
-  `build-release/`. Memory cards and save states are in `saves/` at the top of the kit; `build-release/` holds the
-  settings.
-- **Smooth Motion in two-player split screen with widescreen.** In 16:9 or a wider view the split screen stayed at
-  the game's 20 fps: no in-between frames were drawn (4:3 was not affected). Both players' views move at 60 fps
-  again.
+- **Smooth Motion no longer switches off after a load.** When the game ran late just as a fast load began, it could stay
+  at 20 fps until you paused or loaded again. The in-between frames now come back by themselves.
+- **Smooth Motion works again at very high resolutions.** Above 16x the original resolution, for example 8K, it switched
+  itself off and the game ran at 20 fps. It now stays on, with as many in-between frames as the graphics card has time
+  for.
+- **Where saves live.** Memory cards and save states are in `saves/` at the top of the kit. `BUILD_FROM_DISC.txt` and
+  `build_from_disc.sh` named `build-release/`, which holds the settings.
+- **Smooth Motion in two-player split screen with widescreen.** In 16:9 or a wider view the split screen stayed at 20
+  fps (4:3 was not affected). Both players' views move at 60 fps again.
 - **No more torn shapes on the radar and stray bars under ARMOR with Smooth Motion.** When an enemy turned, their red
-  view cone on the radar was drawn torn for two in-between frames. When the DANGER or target bar appeared, a coloured
-  bar slid down to it from the ARMOR bar. Such pieces now change with the game's own frames.
+  view cone on the radar was drawn torn, and a coloured bar could slide down from the ARMOR bar. Such pieces now change
+  with the game's own frames.
 - **Radar markers stay whole, and HUD bars and letters no longer slide in from elsewhere, with Smooth Motion.** Small
-  markers that moved on the radar were now and then drawn torn, and a new white marker could show as a star. When the
-  list of bars changed, the DANGER or target bar slid up into the place of HEALTH, and single letters slid out of another
-  word. Subtitles that changed their text could do the same. A marker now moves in one piece, a letter moves only with
-  its word, and a bar changes place at once.
+  radar markers could be drawn torn, the DANGER or target bar slid into the place of HEALTH, and single letters slid out
+  of another word. A marker now moves in one piece, a letter moves only with its word, and a bar changes place at once.
 - **No more flash of the scene on a black screen, and no HUD blink, with Smooth Motion.** Now and then two in-between
-  frames were drawn without the game's last layers: the HUD, or the black of a fade. While a level's opening scene was
-  being skipped in Kabul, the scene flashed up on the black screen.
+  frames were drawn without the HUD or the black of a fade, for example while a level's opening scene was skipped in
+  Kabul. Both now stay on.
 - **Player 2's half no longer goes black in two-player split screen with Smooth Motion.** While both players moved, the
-  right half was now and then black for two in-between frames, or cut off at its right edge in a wide view. In heavy
-  scenes both halves also dropped to the game's 20 fps for a moment. Both halves now stay complete and smooth.
-- **No more broken pictures at a camera cut with Smooth Motion.** When the view jumped to another camera in the same
-  place, for example after a failed mission in Kabul or between two shots of a level's opening scene, two in-between
-  frames showed a torn view from between the two cameras. The old view now stays until the game shows the new one.
+  right half was now and then black or cut off, and heavy scenes dropped both halves to 20 fps for a moment. Both halves
+  now stay complete and smooth.
+- **No more broken pictures at a camera cut with Smooth Motion.** When the view jumped to another camera, for example
+  after a failed mission in Kabul, two in-between frames showed a torn view from between the two cameras. The old view
+  now stays until the game shows the new one.
 - **The pause fade covers the whole picture in two-player split screen with widescreen.** In 16:9 or a wider view only
-  the middle of the picture went dark on pause. The left and right edges kept showing the arena until the menu opened.
-  Each player's half now fades out to its own edge.
+  the middle of the picture went dark on pause. Each player's half now fades out to its own edge.
+- **The black bars at the start of a two-player match reach the screen edges with widescreen.** In 16:9 or a wider view
+  they covered only the middle of the picture.
 
 ### Changed
 
 - **Fast Mission Loads has been removed.** It did not make mission loads measurably faster.
-- **The experimental Anchored and Smooth character modes are gone.** Corrected remains the default. If you used Original,
-  choose it again once under Mods > Character Geometry > Characters.
-- **No folder window after a build.** When the Windows build finishes, the game's folder no longer opens in Explorer.
-  The build window still shows where the game is.
-
-- **Framework updated to PSXRecomp 12a19be4.** When the game writes the same display mode again (most games do it
-  every frame), the renderer no longer stops to wait for the game. Test runs: injected debug input now hands Player 1
-  back as a neutral pad when it ends, so a held direction no longer carries into a savestate. Quitting the game no
-  longer writes a freeze report. Reading the disc right after the game pauses it now takes as long as on a console.
-  Builds with the Vulkan renderer now follow the dithering setting there too; OpenGL draws the same picture as before.
-
-- **Options are read with the framework's helpers.** The game reads its launcher options through PSXRecomp's shared
-  option helpers instead of its own copies of the same code. Every option does what it did before. For test runs,
-  `SF3_WIDESCREEN` now takes the same values as the other ports: `16_9`, `16:9`, `21_9` or `fit`.
-
-- **Colour presets come from a shared repository.** The eight post-effect files (Polish, Vivid, Cinematic, Crisp)
-  now live in [psx-port-common](https://github.com/thypirate/psx-port-common), MIT, a submodule at `port-common/`.
-  The build copies them into `shaders/`, and kits ship them there as before. The presets look the same.
-  `git submodule update --init --recursive` fetches it.
-
+- **The experimental Anchored and Smooth character modes are gone.** Corrected remains the default. If you used
+  Original, choose it again once under Mods > Character Geometry > Characters.
+- **No folder window after a build.** Explorer no longer opens when the Windows build finishes. The build window still
+  shows where the game is.
+- **Framework updated to PSXRecomp 12a19be4.** The renderer no longer waits when the game sets the same display mode
+  again, and reading the disc right after a pause takes as long as on a console. Quitting the game no longer writes a
+  freeze report. Builds with the Vulkan renderer now follow the dithering setting; OpenGL draws the same picture as
+  before. In test runs, debug input returns a neutral pad when it ends.
+- **Options are read with the framework's helpers.** Every option does what it did before. For test runs,
+  `SF3_WIDESCREEN` now takes `16_9`, `16:9`, `21_9` or `fit`.
+- **Colour presets come from a shared repository.** Polish, Vivid, Cinematic and Crisp now live in
+  [psx-port-common](https://github.com/thypirate/psx-port-common) (MIT), at `port-common/`. They look the same.
 - **Engine enhancements come from a shared source.** Character geometry, widescreen, near clip, mouse aim and the
-  right-stick camera now use one shared copy in [psx-port-common](https://github.com/thypirate/psx-port-common)
-  (`port-common/sf-engine/`, the modules this game uses); this repository keeps only the game's own table of
-  addresses and values. The mod manifests are written from shared templates (`port-common/tools/sf_manifests.py`,
-  values in `mods/preloaded/sf_engine_manifests.toml`). Every option does what it did before.
-
-- **Release kits come from the shared pipeline in psx-port-common.** The kit scripts, the player scripts (`Build_From_Disc.cmd`, `build_from_disc.sh`, `play.sh`) and the release workflow are now one shared copy; this port keeps only its values in `packaging/port.env`. The player scripts pick up fixes the other ports already had: `Build_From_Disc.cmd` takes its arguments in any order, `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, and `play.sh` takes `--bios` and resolves relative paths. The kit no longer carries unused library tests and the PS2 pad picture, like the other ports' kits.
-
-- **Unused developer debug commands removed from the scene module.** Scene debug subcommands and counters that no test script used are gone, along with the per-frame bookkeeping they needed. No change in play; the commands the test scripts use reply as before.
-
-- **Part of the Smooth Motion code is now shared with the other ports.** The functions of the scene module that are
-  the same in all four games, or differ in a line or two, moved to `port-common/smooth-motion/`. No change in play: the
-  compiler makes the same machine code for the module as before.
-
-- **Unused A/B test switches are gone from the Smooth Motion code.** They only compared a fix with the picture before it,
-  and nothing used them any more: the environment variables `SF3_CLIP_BOX`, `SF3_WELD`, `SF3_RESHOW` and
-  `SF3_FIELD_FAR`, and the `sf3_scene` debug subcommands `w0/w1`, `f0/f1`, `o0/o1`, `ap0/ap1`, `g0/g1`, `n0/n1`,
-  `weld0/weld1`, `far0/far1`, `reshow0/reshow1` and the on/off forms of `spin`. No change in play: the fixes stay on, and
-  the status replies `weld`, `far`, `reshow`, `gone` and `spin` read as before.
-
-- **Camera collision code is shared.** The camera wall-collision helpers now come from
-  `port-common/sf-engine/sf_camera_collision.h`; play behaviour is unchanged. Unused smoothing modes are
-  no longer part of this module.
-
-- **No console logo in the launcher.** The launcher no longer shows the PlayStation shapes next to the game title, and
-  the build kit no longer carries official box art, disc art or console logos for other consoles.
+  right-stick camera use one shared copy in `port-common/sf-engine/`; this repository keeps only the game's addresses
+  and values. Every option does what it did before.
+- **Release kits come from the shared pipeline in psx-port-common.** This port keeps only its values in
+  `packaging/port.env`. `build_from_disc.sh` also takes `--bios=`, `--disc` and `--disc=`, `play.sh` takes `--bios`, and
+  `Build_From_Disc.cmd` takes its arguments in any order.
+- **Unused developer debug commands removed from the scene module.** No test script used them. No change in play.
+- **Part of the Smooth Motion code is now shared with the other ports.** The shared functions moved to
+  `port-common/smooth-motion/`. No change in play: the compiler makes the same machine code as before.
+- **Unused A/B test switches are gone from the Smooth Motion code.** The commit history lists them. No change in play:
+  the fixes they compared stay on.
+- **Camera collision code is shared.** The wall-collision helpers now come from
+  `port-common/sf-engine/sf_camera_collision.h`. No change in play; unused smoothing modes are gone.
+- **No console logo in the launcher.** The PlayStation shapes are gone, and so are the official box art, disc art and
+  console logos in the build kit.
 
 ## [1.3.1] - 2026-12-23
 
