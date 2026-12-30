@@ -67,7 +67,7 @@ psxrecomp_add_game_runtime(psx-runtime
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/sf3_mouse_aim.c"
 )
 
-# Stage game.toml and game_options.toml next to the exe for direct build/ launches.
+# Stage game.toml, game_options.toml and HOW_TO_RUN.txt next to the exe for direct build/ launches.
 psx_port_stage_configs(psx-runtime)
 
 # Stage the post-effect presets: game.toml's [video] post_shader names shaders/polish.pfx and the launcher's Display >
