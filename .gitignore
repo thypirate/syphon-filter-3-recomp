@@ -112,3 +112,7 @@ starvation_dump.jsonl
 /why.md
 /docs/HOW-TO-HELP.md
 *.mp4
+
+# Agent skill copies from thypirate/psx-recomp-skills (re-copied after each skills release)
+/.claude/skills/
+/.agents/skills/
