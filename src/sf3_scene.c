@@ -31,8 +31,9 @@
  *
  * Depth-tested polygons carry their native PGXP policy into the in-between render. The private target uses
  * the same scene tolerance and character prepass, and fills clear its depth in draw order.
- * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL only: other
- * renderers keep the native 20 fps. Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
+ * 4:3 and native-wide 16:9 (psx_presentation_gpu_wide_layout), with or without vsync. OpenGL and
+ * Vulkan (there without the depth buffer, in list order); the software renderer keeps the native 20 fps.
+ * Launcher: Mods > Smooth Motion > Frame rate; SF3_60FPS=1 / 0 overrides it.
  * Debug: mod_cmd sf3_scene [reset | r0/r1 render | probe X Y |
  * dump PATH N | alpha A | u0/u1 underlay | lists | copies |
  * c0/c1 copy-aware textures | fade0/fade1/fade screen fades (forced off / on, counters) |
