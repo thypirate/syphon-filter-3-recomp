@@ -12,6 +12,17 @@ launcher.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Smooth Motion now works with the Vulkan renderer**, in 4:3 and 16:9. Before, the game stayed at 20 fps there. Only
+  builds made with the Vulkan SDK installed have this renderer; OpenGL, the default, is unchanged.
+- **Vulkan: walls right beside the camera no longer disappear**, and in 16:9 split screen each player's view stays on
+  its own side.
+
+### Changed
+
+- **Framework updated to PSXRecomp bd1b1261**, which holds the Vulkan fixes above.
+
 ## [1.4.1] - 2026-12-30
 
 ### Fixed
