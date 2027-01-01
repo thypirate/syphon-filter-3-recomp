@@ -95,6 +95,8 @@ starvation_dump.jsonl
 !/.recomp.json
 # RecompLauncher profile: shipped at the top of every build kit.
 !/recomplauncher.json
+# Decomp Buddy listing (decompbuddy.com): shipped at the top of every build kit.
+!/.decompbuddy.json
 
 # REA evidence bundles contain decompiled game code (disc-derived) — local only
 /evidence/
