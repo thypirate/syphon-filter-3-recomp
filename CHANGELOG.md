@@ -12,20 +12,24 @@ launcher.
 
 ## [Unreleased]
 
+## [1.4.2] - 2027-01-02
+
 ### Fixed
 
-- **Smooth Motion now also draws in-between pictures with the Vulkan renderer**, in 4:3 and 16:9. Before, it drew none
-  there. In heavy levels it still skips many of them, so motion is less smooth than with OpenGL. OpenGL, the default,
-  is unchanged and stays the best choice. Only builds made with the Vulkan SDK installed have the Vulkan renderer.
-- **Vulkan: walls right beside the camera no longer disappear**. In 16:9 split screen, each player's view stays on
-  its own side.
+- **Smooth Motion now draws in-between pictures with the Vulkan renderer**, in 4:3 and 16:9. In heavy scenes it can
+  skip many of them, so motion is less smooth than with OpenGL. OpenGL is unchanged, remains the default, and stays the
+  best choice. Only builds made with the Vulkan SDK have the Vulkan renderer.
+- **Vulkan: walls right beside the camera no longer disappear**. In 16:9 split screen, each player's view stays on its
+  own side.
 - **Vulkan: changing the aspect ratio during play can no longer hang the game** or upset the graphics driver. After a
-  serious graphics error, the picture now stops while the game keeps running, instead of a crash. Only builds made with
-  the Vulkan SDK installed have the Vulkan renderer. OpenGL, the default, never had this fault.
+  serious graphics error, the picture stops while the game keeps running instead of crashing. Only builds made with the
+  Vulkan SDK have the Vulkan renderer. OpenGL is the default and never had this fault.
 
 ### Changed
 
 - **Framework updated to PSXRecomp 2dd5406b**, which holds the Vulkan fixes above.
+- **The kit holds `.decompbuddy.json` for the Decomp Buddy app**: it has the name, description and installation steps.
+  The game does not use it.
 
 ## [1.4.1] - 2026-12-30
 

@@ -12,7 +12,7 @@ body:
     attributes:
       label: Kit version
       description: The version of the build kit you downloaded.
-      placeholder: "v1.4.1"
+      placeholder: "v1.4.2"
     validations:
       required: true
   - type: dropdown
