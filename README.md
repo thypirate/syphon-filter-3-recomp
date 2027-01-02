@@ -44,6 +44,9 @@ recommended setup.
   The full menu needs the OpenGL renderer; other renderers keep the small menu.
 - **Right-stick camera**, optional.
 - **Mouse aim and remappable controls**, both optional.
+- **Notice of a new version** in the launcher. The launcher tells you when a new version is out. It asks GitHub at most
+  once a day and downloads nothing. GitHub sees your internet address, as with every visit. You can turn it
+  off under Settings, General.
 
 More options, such as colour presets, are in the launcher's Settings and Mods pages.
 
