@@ -135,6 +135,10 @@ ReShade: not needed. The polish is the game's own shader (shaders\polish.pfx,
 plain GLSL, editable); unlike ReShade it only touches 3D pixels. ReShade
 does work on the OpenGL exe if you want your own effects on top.
 
+New versions: the launcher tells you when a new version is out. It asks GitHub
+at most once a day and downloads nothing. You can turn it off under
+Settings > General.
+
 Updating: memory card saves always carry over to a new zip. Save states carry
 over too, unless an update changes what a save state contains; then the newer
 zip refuses older save states, so save to the memory card at a checkpoint

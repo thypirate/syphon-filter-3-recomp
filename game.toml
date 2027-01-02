@@ -112,6 +112,10 @@ depth24_trailing_margin = 0
 texture_lod = "off"
 anisotropic_filtering = 1
 
+[launcher]
+# Where the launcher looks for a newer release, at most once a day. The player can turn it off.
+update_repo = "thypirate/syphon-filter-3-recomp"
+
 [controller]
 # Analog, locked: Syphon Filter 3 reads the DualShock's left stick for movement (checked 2026-11-29: with the pad
 # held in analog mode, ly=0 walks Gabe forward in the Tokyo hotel lobby). Unlocked, the emulated DualShock powers on

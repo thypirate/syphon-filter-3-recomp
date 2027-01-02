@@ -12,6 +12,11 @@ launcher.
 
 ## [Unreleased]
 
+### Added
+
+- The launcher tells you when a new version is out. It asks GitHub at most once a day and downloads nothing. You can
+  turn it off under Settings, General.
+
 ## [1.4.2] - 2027-01-02
 
 ### Fixed
