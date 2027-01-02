@@ -128,9 +128,9 @@ CD drive model, not the game), and the game phase runs within about 1.8%. Align 
 (`0x800FB368`). Input-locked, native makes the same 18 game-state writes as Beetle from title to gameplay; one open
 divergence: native leaves the title on the Cross press at rel 900, Beetle takes the one at 1140.
 
-Video baseline (`game.toml [video]`): 720p, vsync off, low-latency input, measured to hold 60.0 fps
-(see scratchpad). The player's Internal resolution setting overrides the title's (4x when unsaved), so
-this machine also has `build-release/settings.toml` with `internal_resolution='3x'`.
+Video baseline (`game.toml [video]`): 1440p, vsync off, low-latency input, a render thread of its own. Measured to hold
+60 fps (the numbers are in `game.toml`). A fresh profile starts on this resolution; the player's own Internal resolution
+setting wins once it is saved.
 
 `rebuild` makes a Release binary: no debug TCP listener unless `PSX_DEBUG_SERVER=1` is set (the smoke test
 does this). The debug server takes one JSON command per connection. The runtime's flags are `--headless`,
@@ -218,7 +218,7 @@ the native runtime. Never build into another port's copy.
 ## Conventions
 
 - `scratchpad.md` (local only, gitignored, purged from history: never commit it) is the running log: baseline
-  facts, findings, decisions, progress log, open questions, and a "Session handoff" at the end. Update it at the
+  facts, findings, decisions, progress log, open questions, and a "Session handoff" at the top. Update it at the
   end of each session.
 - Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds, pins,
   docs, config). Body explains why and the evidence.
