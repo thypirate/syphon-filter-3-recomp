@@ -107,6 +107,7 @@ starvation_dump.jsonl
 
 # Local working notes (decision 2026-11-29): kept on disk, not committed.
 /scratchpad.md
+/handoff-archive/
 
 # Local playtest material (recordings, notes): never commit
 /gameplay-recording/
