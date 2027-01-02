@@ -141,6 +141,6 @@ owner has playtested and OK'd it.
 - Commit subjects: `feat: …` (new capability), `fix: …` (wrong behaviour corrected), `chore: …` (builds,
   submodule bumps, docs, config). The body explains why and gives the evidence.
 - Bump the `psxrecomp` submodule deliberately, and record the reason in `scratchpad.md`.
-- Update the "Session handoff" at the end of `scratchpad.md` when a session ends. Read it first when you resume.
+- Update the "Session handoff" at the top of `scratchpad.md` when a session ends. Read it first when you resume.
 - Framework rules (`psxrecomp/CLAUDE.md`): a faithful core over per-game hacks; no printf debugging or log files
   (use the debug server); unknown is acceptable, guessing is not.
