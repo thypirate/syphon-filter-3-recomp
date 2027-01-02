@@ -17,6 +17,11 @@ launcher.
 - The launcher tells you when a new version is out. It asks GitHub at most once a day and downloads nothing. You can
   turn it off under Settings, General.
 
+### Fixed
+
+- **Vulkan: the game no longer uses more and more memory while you play.** Before, memory use grew by about 57 to 89 MB
+  per minute of play. OpenGL, the default, was not affected. Only builds made with the Vulkan SDK have the Vulkan renderer.
+
 ## [1.4.2] - 2027-01-02
 
 ### Fixed
